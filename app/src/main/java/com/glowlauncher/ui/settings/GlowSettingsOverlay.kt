@@ -262,6 +262,12 @@ fun GlowSettingsOverlay(
                     onCheckedChange = { onOpenAccessibilitySettings() }
                 )
                 ToggleRow(
+                    title = "Keyboard opens with app drawer",
+                    subtitle = "Start typing right away; scroll the list to put the keyboard away",
+                    checked = settings.drawerAutoKeyboard,
+                    onCheckedChange = { on -> onUpdateSettings { it.copy(drawerAutoKeyboard = on) } }
+                )
+                ToggleRow(
                     title = "Charging glow",
                     subtitle = "Dock glows and fills with your battery level while plugged in",
                     checked = settings.chargingGlow,

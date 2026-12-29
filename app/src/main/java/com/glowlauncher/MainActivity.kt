@@ -703,6 +703,7 @@ class MainActivity : ComponentActivity() {
                     viewModel.updateSearchQuery("")
                     scope.launch { drawerProgress.snapTo(0f) }
                 },
+                isOpen = progress >= 0.98f,
                 modifier = Modifier.graphicsLayer {
                     translationY = (1f - progress) * containerHeightPx
                     alpha = if (progress <= 0.002f) 0f else 1f

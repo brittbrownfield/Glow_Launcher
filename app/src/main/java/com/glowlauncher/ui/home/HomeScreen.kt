@@ -858,7 +858,8 @@ private fun GlowTickerPill(
                 add(TickerItem.CatchUp("${parts.joinToString(" · ")} to catch up", glow))
             }
             val now = System.currentTimeMillis()
-            games.forEach { game ->
+            // Only games that matter right now: live, starting within 24 hours, or just finished.
+            games.filter { gameIsTimely(it, now) }.forEach { game ->
                 val glow = when (game.state) {
                     GameState.LIVE -> Color(0xFFFF3B5C)
                     else -> teamColor(game.team.colorHex)
@@ -867,50 +868,45 @@ private fun GlowTickerPill(
             }
         }
     }
-    if (items.isEmpty()) return
-    val tickerContext = LocalContext.current
-
-    // Dynamic rotation: Catch Up, live games and today's games are the main loop. Games on
-    // other days only drop in now and then (every other loop), or slowly when nothing else is on.
-    val nowMs = System.currentTimeMillis()
-    val zone = java.time.ZoneId.systemDefault()
-    val today = java.time.LocalDate.now(zone)
-    fun isTimely(item: TickerItem): Boolean = when (item) {
-        is TickerItem.CatchUp -> true
-        is TickerItem.Event -> true
-        is TickerItem.Game -> when (item.game.state) {
-            GameState.LIVE -> true
-            GameState.FINAL -> nowMs - item.game.startMs < 15L * 3_600_000L
-            GameState.UPCOMING ->
-                java.time.Instant.ofEpochMilli(item.game.startMs).atZone(zone).toLocalDate() == today
-        }
+    // Nothing to catch up on, no event soon, no game today: the pill goes away entirely.
+    var lastItems by remember { mutableStateOf(items) }
+    if (items.isNotEmpty()) lastItems = items
+    AnimatedVisibility(
+        visible = items.isNotEmpty(),
+        enter = fadeIn(tween(350)) + expandVertically(tween(350)),
+        exit = fadeOut(tween(300)) + shrinkVertically(tween(300))
+    ) {
+        TickerPillContent(lastItems, onOpenCatchUp, onOpenGame)
     }
-    val main = items.filter(::isTimely)
-    val extra = items.filterNot(::isTimely)
+}
 
+/** Live games, games starting in the next 24 hours, and finals from the last ~6 hours. */
+private fun gameIsTimely(game: TeamGame, nowMs: Long): Boolean = when (game.state) {
+    GameState.LIVE -> true
+    GameState.UPCOMING -> game.startMs - nowMs in -3_600_000L..24L * 3_600_000L
+    GameState.FINAL -> nowMs - game.startMs < 10L * 3_600_000L
+}
+
+@Composable
+private fun TickerPillContent(
+    items: List<TickerItem>,
+    onOpenCatchUp: () -> Unit,
+    onOpenGame: (TeamGame) -> Unit
+) {
+    // Everything here is timely. A lone item just sits there; several rotate, with live
+    // games and events starting soon held longer.
     var currentKey by remember { mutableStateOf(items.first().key) }
-    LaunchedEffect(main.map { it.key }, extra.map { it.key }) {
-        var cycle = 0
-        var extraIndex = 0
+    LaunchedEffect(items.map { it.key }) {
+        if (items.size == 1) {
+            currentKey = items.first().key
+            return@LaunchedEffect
+        }
         while (true) {
-            if (main.isEmpty()) {
-                for (item in extra) {
-                    currentKey = item.key
-                    delay(15_000)
-                }
-            } else {
-                for (item in main) {
-                    currentKey = item.key
-                    val live = (item is TickerItem.Game && item.game.state == GameState.LIVE) ||
-                        (item is TickerItem.Event && item.soon)
-                    delay(if (live) 9_000 else 6_000)
-                }
-                if (extra.isNotEmpty() && cycle % 2 == 1) {
-                    currentKey = extra[extraIndex % extra.size].key
-                    extraIndex++
-                    delay(4_000)
-                }
-                cycle++
+            for (item in items) {
+                currentKey = item.key
+                val hold = (item is TickerItem.Game && item.game.state == GameState.LIVE) ||
+                    (item is TickerItem.Event && item.soon)
+                delay(if (hold) 10_000 else 6_000)
             }
         }
     }

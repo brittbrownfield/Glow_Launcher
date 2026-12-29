@@ -77,6 +77,16 @@ class GlowNotificationService : NotificationListenerService() {
         }
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
+        onNotificationRemoved(sbn)
+        // Swiped away, tapped, "Clear all", or the app withdrew it because it was read there:
+        // either way it's handled, so it shouldn't sit in Catch Up as new.
+        val handled = reason == REASON_CANCEL || reason == REASON_CANCEL_ALL || reason == REASON_CLICK ||
+            reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL || reason == REASON_GROUP_SUMMARY_CANCELED
+        val key = sbn?.key ?: return
+        if (handled) markReadByNotificationKey(key)
+    }
+
     private fun refreshActiveNotifications() {
         refreshUnreadCounts()
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
@@ -155,6 +165,7 @@ class GlowNotificationService : NotificationListenerService() {
         val nowMs = System.currentTimeMillis()
         val postedAt = sbn.postTime.takeIf { it > 0L } ?: nowMs
         val category = CatchUpClassifier.classify(pkg, categoryOverridesRef)
+        if (isDismissed("${notifKey}_${postedAt}")) return
         val item = CatchUpItem(
             id = "${notifKey}_${postedAt}",
             notificationKey = notifKey,
@@ -327,7 +338,53 @@ class GlowNotificationService : NotificationListenerService() {
             persistTrigger.trySend(Unit)
         }
 
+        // Items removed from Catch Up, so re-reading the shade doesn't bring them back.
+        private val dismissedIds = LinkedHashSet<String>()
+        @Volatile private var dismissedPrefs: android.content.SharedPreferences? = null
+
+        private fun loadDismissed(context: Context) {
+            if (dismissedPrefs != null) return
+            val prefs = context.applicationContext.getSharedPreferences("glow_catchup_dismissed", Context.MODE_PRIVATE)
+            synchronized(dismissedIds) {
+                dismissedIds.addAll(prefs.getString("ids", "").orEmpty().split('\n').filter { it.isNotBlank() })
+            }
+            dismissedPrefs = prefs
+        }
+
+        private fun isDismissed(id: String): Boolean = synchronized(dismissedIds) { id in dismissedIds }
+
+        private fun rememberDismissed(ids: Collection<String>) {
+            val snapshot = synchronized(dismissedIds) {
+                dismissedIds.addAll(ids)
+                while (dismissedIds.size > 600) dismissedIds.remove(dismissedIds.first())
+                dismissedIds.joinToString("\n")
+            }
+            dismissedPrefs?.edit()?.putString("ids", snapshot)?.apply()
+        }
+
+        /** Removes items from Catch Up for good (swipe away, Clear all). */
+        fun dismiss(ids: Collection<String>) {
+            if (ids.isEmpty()) return
+            val set = ids.toSet()
+            rememberDismissed(set)
+            synchronized(digestLock) {
+                _catchUpItemsFlow.value = _catchUpItemsFlow.value.filterNot { it.id in set }
+            }
+            requestPersist()
+        }
+
+        fun markReadByNotificationKey(key: String) {
+            var changed = false
+            synchronized(digestLock) {
+                _catchUpItemsFlow.value = _catchUpItemsFlow.value.map {
+                    if (it.notificationKey == key && !it.isCaughtUp) { changed = true; it.copy(isCaughtUp = true) } else it
+                }
+            }
+            if (changed) requestPersist()
+        }
+
         fun ensureStoreInitialized(context: Context) {
+            loadDismissed(context)
             if (digestStoreRef != null) return
             synchronized(digestLock) {
                 if (digestStoreRef != null) return

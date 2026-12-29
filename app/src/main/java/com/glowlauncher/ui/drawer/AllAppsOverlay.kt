@@ -1,5 +1,10 @@
 package com.glowlauncher.ui.drawer
 
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import com.glowlauncher.model.NewsArticle
 import com.glowlauncher.model.CatchUpItem
 import com.glowlauncher.domain.CatchUpClassifier
@@ -113,6 +118,7 @@ fun AllAppsOverlay(
     onOpenCatchUpItem: (CatchUpItem) -> Unit = {},
     onOpenArticle: (NewsArticle) -> Unit = {},
     onCloseDrawer: () -> Unit = {},
+    isOpen: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
@@ -121,6 +127,29 @@ fun AllAppsOverlay(
 
     val baseBorderGlow = Color(uiState.allAppsBorderColorArgb)
     val isSearching = uiState.searchQuery.isNotBlank()
+
+    // Keyboard comes up as soon as the drawer finishes opening; dragging the list puts it away.
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(isOpen, uiState.settings.drawerAutoKeyboard) {
+        if (isOpen && uiState.settings.drawerAutoKeyboard) {
+            delay(60)
+            runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
+        } else if (!isOpen) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
+    LaunchedEffect(gridState) {
+        gridState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                keyboard?.hide()
+                focusManager.clearFocus()
+            }
+        }
+    }
 
     // ---- Search beyond apps: answers, shortcuts, contacts, settings (off the main thread)
     val context = LocalContext.current
@@ -404,7 +433,10 @@ fun AllAppsOverlay(
                                     }
                                 }
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            // Can't take focus while the drawer is closed, so the keyboard never
+                            // pops up over the home screen.
+                            enabled = isOpen,
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
                         )
                     }
                     if (isSearching) {

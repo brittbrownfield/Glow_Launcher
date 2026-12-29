@@ -45,5 +45,7 @@ data class GlowSettings(
     /** Double-tap empty Home space to turn the screen off (uses the accessibility service). */
     val doubleTapToSleep: Boolean = true,
     /** Glow and fill the dock while charging. */
-    val chargingGlow: Boolean = true
+    val chargingGlow: Boolean = true,
+    /** Open the keyboard as soon as the app drawer opens. */
+    val drawerAutoKeyboard: Boolean = true
 )

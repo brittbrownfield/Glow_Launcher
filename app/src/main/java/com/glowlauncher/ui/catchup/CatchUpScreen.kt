@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.catchup
 
+import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.data.calendar.CalendarRepository
 import com.glowlauncher.data.calendar.CalendarEvent
 import kotlinx.coroutines.launch
@@ -125,8 +126,13 @@ fun CatchUpScreen(
         filtered.sortedWith(compareBy<CatchUpItem> { it.isCaughtUp }.thenByDescending { it.timestampMs })
     }
 
+    // Read items fold away into a "N read" row at the bottom instead of lingering in the list.
+    var showRead by remember { mutableStateOf(false) }
+    val readNotifications = remember(visibleNotifications) { visibleNotifications.filter { it.isCaughtUp } }
     // Group by app, apps ordered by their newest unread item.
-    val notificationGroups = remember(visibleNotifications) { CatchUpClassifier.groupByApp(visibleNotifications) }
+    val notificationGroups = remember(visibleNotifications, showRead) {
+        CatchUpClassifier.groupByApp(if (showRead) visibleNotifications else visibleNotifications.filter { !it.isCaughtUp })
+    }
     var expandedApps by remember { mutableStateOf(setOf<String>()) }
 
     val unreadInCurrentView = remember(visibleNotifications) {
@@ -199,13 +205,17 @@ fun CatchUpScreen(
                         )
                     }
 
-                    if (unreadInCurrentView > 0 && selectedCategory != CatchUpCategory.NEWS) {
+                    if (visibleNotifications.isNotEmpty() && selectedCategory != CatchUpCategory.NEWS) {
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(panelGlowColor.copy(alpha = 0.24f))
                                 .border(1.dp, panelGlowColor.copy(alpha = 0.65f), CircleShape)
-                                .clickable { onMarkAllCaughtUp(selectedCategory) }
+                                .clickable {
+                                    // First tap marks everything read; once all is read it clears them out.
+                                    if (unreadInCurrentView > 0) onMarkAllCaughtUp(selectedCategory)
+                                    else GlowNotificationService.dismiss(visibleNotifications.map { it.id })
+                                }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -217,7 +227,7 @@ fun CatchUpScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Clear",
+                                text = if (unreadInCurrentView > 0) "Mark read" else "Clear all",
                                 color = Color.White,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -413,6 +423,9 @@ fun CatchUpScreen(
                             }
                             val shown = if (expanded || group.size == 1) group else listOf(top)
                             shown.forEach { item ->
+                                val removeIds = if (!expanded && group.size > 1) group.map { it.id } else listOf(item.id)
+                                androidx.compose.runtime.key(item.id) {
+                                SwipeToRemove(onRemove = { GlowNotificationService.dismiss(removeIds) }) {
                                 CatchUpNotificationCard(
                                     item = item,
                                     iconBitmap = iconBitmap,
@@ -428,6 +441,8 @@ fun CatchUpScreen(
                                         }
                                     }
                                 )
+                                }
+                                }
                             }
                             if (group.size > 1 && !expanded) {
                                 StackedEdges(glowColor = glowColor, dimmed = unreadInGroup == 0)
@@ -446,6 +461,35 @@ fun CatchUpScreen(
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (readNotifications.isNotEmpty() && selectedCategory != CatchUpCategory.NEWS) {
+                    item(key = "read_toggle") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (showRead) "Hide ${readNotifications.size} read" else "${readNotifications.size} read · Show",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(CircleShape).clickable { showRead = !showRead }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                            Text(
+                                text = "Remove read",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable { GlowNotificationService.dismiss(readNotifications.map { it.id }) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }
@@ -901,4 +945,35 @@ private fun AgendaCard(event: CalendarEvent, nowMs: Long, onOpen: () -> Unit) {
             )
         }
     }
+}
+
+/** Swipe a card either way to remove it from Catch Up. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit) {
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                onRemove()
+                true
+            } else false
+        },
+        positionalThreshold = { total -> total * 0.35f }
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val toEnd = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFFEF4444).copy(alpha = 0.22f))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Text("Remove", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    ) { content() }
 }
