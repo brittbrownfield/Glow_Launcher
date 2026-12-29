@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.home
 
+import com.glowlauncher.ui.components.weatherGlowColor
+import androidx.compose.animation.animateContentSize
 import com.glowlauncher.data.sports.EspnScores
 import com.glowlauncher.model.SportsLeagues
 import com.glowlauncher.model.GameState
@@ -675,11 +677,7 @@ private fun AdaptiveTopHeader(
     onOpenGame: (TeamGame) -> Unit = {}
 ) {
     val snapshot = uiState.weather.snapshot
-    val weatherAccent = when {
-        snapshot == null -> GlowTokens.AmbientDefaultAccent
-        snapshot.isNight -> Color(0xFF38BDF8)
-        else -> Color(0xFFF59E0B)
-    }
+    val weatherAccent = if (snapshot == null) GlowTokens.AmbientDefaultAccent else weatherGlowColor(snapshot)
     val weatherLabel = if (snapshot != null) {
         val sym = OpenMeteoClient.weatherSymbol(snapshot.weatherCode, snapshot.isNight)
         val temp = OpenMeteoClient.formatTemp(snapshot.tempC, uiState.settings.tempUnit)
@@ -695,10 +693,12 @@ private fun AdaptiveTopHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         GlowFrostedPill(
             accentColor = weatherAccent,
+            modifier = Modifier.animateContentSize(),
             onClick = onWeatherClick
         ) {
             Text(
@@ -847,6 +847,8 @@ private fun GlowTickerPill(
             is TickerItem.Game -> current.glow
         },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+        // Grows and shrinks evenly from the center as the text changes.
+        modifier = Modifier.animateContentSize(),
         onClick = {
             when (current) {
                 is TickerItem.CatchUp -> onOpenCatchUp()

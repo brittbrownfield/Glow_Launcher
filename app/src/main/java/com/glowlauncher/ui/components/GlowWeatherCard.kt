@@ -28,6 +28,24 @@ import com.glowlauncher.data.weather.OpenMeteoClient
 import com.glowlauncher.model.TempUnit
 import com.glowlauncher.model.WeatherSnapshot
 
+/**
+ * Glow color that matches the sky: gold for sun, soft silver for clouds and fog, blue for rain,
+ * icy cyan for snow, violet for storms, indigo at night.
+ */
+fun weatherGlowColor(weather: WeatherSnapshot?): Color {
+    if (weather == null) return Color(0xFF38BDF8)
+    val code = weather.weatherCode
+    return when {
+        code in 95..99 -> Color(0xFFA78BFA)
+        code in 71..77 || code in 85..86 -> Color(0xFFBAE6FD)
+        code in 51..67 || code in 80..82 -> Color(0xFF38BDF8)
+        weather.isNight -> Color(0xFF6366F1)
+        code == 3 || code in 45..48 -> Color(0xFFB4C2D6)
+        code == 2 -> Color(0xFFFCD98B)
+        else -> Color(0xFFFBBF24)
+    }
+}
+
 @Composable
 fun GlowWeatherCard(
     weather: WeatherSnapshot?,
@@ -36,12 +54,7 @@ fun GlowWeatherCard(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = when {
-        weather == null -> Color(0xFF38BDF8)
-        weather.isNight -> Color(0xFF60A5FA)
-        weather.weatherCode in 61..99 -> Color(0xFF38BDF8)
-        else -> Color(0xFFF59E0B)
-    }
+    val accent = weatherGlowColor(weather)
 
     GlowOverlayPanel(
         glowColor = accent,
