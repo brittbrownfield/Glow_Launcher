@@ -6,8 +6,11 @@ import androidx.compose.ui.unit.dp
 import com.glowlauncher.model.HaloIntensity
 
 data class HaloSpec(
-    val blurRadius: Dp,
-    val alpha: Float,
+    val outerBlurRadius: Dp,
+    val outerSpread: Dp,
+    val outerAlpha: Float,
+    val innerBlurRadius: Dp,
+    val innerAlpha: Float,
     val rimWidth: Dp = 0.dp,
     val rimAlpha: Float = 0f
 )
@@ -16,26 +19,26 @@ object GlowTokens {
     const val OVERLAY_BORDER_ANIM_MS: Int = 450
     const val RETURN_FLARE_DURATION_MS: Long = 1_800L
 
-    val OverlayCornerRadius: Dp = 26.dp
-    val OverlayInset: Dp = 12.dp
+    val OverlayCornerRadius: Dp = 28.dp
+    val OverlayInset: Dp = 10.dp
     val PillBorderWidth: Dp = 1.25.dp
-    val OverlayRimWidth: Dp = 1.5.dp
+    val OverlayRimWidth: Dp = 1.6.dp
 
-    val PillTopTint = Color.White.copy(alpha = 0.21f)
-    val PillBottomTint = Color.White.copy(alpha = 0.08f)
-    val PillRimColor = Color.White.copy(alpha = 0.52f)
-    val PillInnerHighlight = Color.White.copy(alpha = 0.45f)
+    val PillTopTint = Color.White.copy(alpha = 0.24f)
+    val PillBottomTint = Color(0xFF0C1622).copy(alpha = 0.34f)
+    val PillRimColor = Color.White.copy(alpha = 0.56f)
+    val PillInnerHighlight = Color.White.copy(alpha = 0.48f)
 
-    val OverlayTopTint = Color.White.copy(alpha = 0.14f)
-    val OverlayBottomTint = Color(0xFF0A121A).copy(alpha = 0.52f)
-    val OverlayRimColor = Color.White.copy(alpha = 0.74f)
+    // True milky frosted-glass surface for floating All Apps & Settings panels
+    val OverlayTopTint = Color(0xFF1A2A3A).copy(alpha = 0.62f)
+    val OverlayMidTint = Color(0xFF101C28).copy(alpha = 0.68f)
+    val OverlayBottomTint = Color(0xFF081018).copy(alpha = 0.78f)
+    val OverlaySheenTop = Color.White.copy(alpha = 0.16f)
+    val OverlayRimColor = Color.White.copy(alpha = 0.78f)
 
-    val TrayTopTint = Color.White.copy(alpha = 0.12f)
-    val TrayBottomTint = Color(0xFF080E14).copy(alpha = 0.40f)
-    val TrayRimColor = Color.White.copy(alpha = 0.28f)
-
-    val SubCardFill = Color.White.copy(alpha = 0.11f)
-    val SubCardBorder = Color.White.copy(alpha = 0.22f)
+    val TrayTopTint = Color.White.copy(alpha = 0.16f)
+    val TrayBottomTint = Color(0xFF081018).copy(alpha = 0.46f)
+    val TrayRimColor = Color.White.copy(alpha = 0.32f)
 
     val AmbientDefaultAccent = Color(0xFF38BDF8)
 
@@ -46,29 +49,76 @@ object GlowTokens {
     ): HaloSpec {
         if (isFlaring) {
             return HaloSpec(
-                blurRadius = 24.dp,
-                alpha = 0.90f,
-                rimWidth = 1.5.dp,
-                rimAlpha = 0.92f
+                outerBlurRadius = 26.dp,
+                outerSpread = 8.dp,
+                outerAlpha = 0.92f,
+                innerBlurRadius = 10.dp,
+                innerAlpha = 0.95f,
+                rimWidth = 1.8.dp,
+                rimAlpha = 0.95f
             )
         }
         return when (intensity) {
             HaloIntensity.SUBTLE -> if (hasUnreadBoost) {
-                HaloSpec(blurRadius = 14.dp, alpha = 0.72f, rimWidth = 1.25.dp, rimAlpha = 0.65f)
+                HaloSpec(
+                    outerBlurRadius = 18.dp,
+                    outerSpread = 5.dp,
+                    outerAlpha = 0.78f,
+                    innerBlurRadius = 7.dp,
+                    innerAlpha = 0.85f,
+                    rimWidth = 1.25.dp,
+                    rimAlpha = 0.70f
+                )
             } else {
-                HaloSpec(blurRadius = 7.dp, alpha = 0.36f)
+                HaloSpec(
+                    outerBlurRadius = 12.dp,
+                    outerSpread = 3.dp,
+                    outerAlpha = 0.52f,
+                    innerBlurRadius = 5.dp,
+                    innerAlpha = 0.62f
+                )
             }
 
             HaloIntensity.MEDIUM -> if (hasUnreadBoost) {
-                HaloSpec(blurRadius = 18.dp, alpha = 0.86f, rimWidth = 1.4.dp, rimAlpha = 0.80f)
+                HaloSpec(
+                    outerBlurRadius = 22.dp,
+                    outerSpread = 7.dp,
+                    outerAlpha = 0.90f,
+                    innerBlurRadius = 9.dp,
+                    innerAlpha = 0.92f,
+                    rimWidth = 1.5.dp,
+                    rimAlpha = 0.85f
+                )
             } else {
-                HaloSpec(blurRadius = 12.dp, alpha = 0.56f)
+                HaloSpec(
+                    outerBlurRadius = 17.dp,
+                    outerSpread = 5.dp,
+                    outerAlpha = 0.72f,
+                    innerBlurRadius = 7.dp,
+                    innerAlpha = 0.80f
+                )
             }
 
             HaloIntensity.VIVID -> if (hasUnreadBoost) {
-                HaloSpec(blurRadius = 22.dp, alpha = 0.95f, rimWidth = 1.5.dp, rimAlpha = 0.92f)
+                HaloSpec(
+                    outerBlurRadius = 28.dp,
+                    outerSpread = 9.dp,
+                    outerAlpha = 0.98f,
+                    innerBlurRadius = 11.dp,
+                    innerAlpha = 1.0f,
+                    rimWidth = 1.8.dp,
+                    rimAlpha = 0.95f
+                )
             } else {
-                HaloSpec(blurRadius = 16.dp, alpha = 0.76f)
+                HaloSpec(
+                    outerBlurRadius = 22.dp,
+                    outerSpread = 7.dp,
+                    outerAlpha = 0.88f,
+                    innerBlurRadius = 9.dp,
+                    innerAlpha = 0.92f,
+                    rimWidth = 1.1.dp,
+                    rimAlpha = 0.50f
+                )
             }
         }
     }

@@ -62,7 +62,7 @@ fun GlowAppTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 54.dp,
+    iconSize: Dp = 56.dp,
     dimmed: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -80,13 +80,17 @@ fun GlowAppTile(
         animationSpec = tween(durationMillis = 180),
         label = "tileScale"
     )
-    val haloAlpha by animateFloatAsState(
-        targetValue = if (dimmed) halo.alpha * 0.35f else halo.alpha,
-        animationSpec = tween(durationMillis = 260),
-        label = "haloAlpha"
+    val outerAlpha by animateFloatAsState(
+        targetValue = if (dimmed) halo.outerAlpha * 0.30f else halo.outerAlpha,
+        animationSpec = tween(durationMillis = 240),
+        label = "outerAlpha"
+    )
+    val innerAlpha by animateFloatAsState(
+        targetValue = if (dimmed) halo.innerAlpha * 0.30f else halo.innerAlpha,
+        animationSpec = tween(durationMillis = 240),
+        label = "innerAlpha"
     )
 
-    // Pixel adaptive icons are circular; using CircleShape hugs the real icon silhouette cleanly.
     val iconShape = CircleShape
 
     Column(
@@ -106,19 +110,32 @@ fun GlowAppTile(
                 .size(iconSize)
                 .scale(scale)
                 .drawWithCache {
-                    val blurPx = halo.blurRadius.toPx().coerceAtLeast(1f)
-                    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                    val outerBlurPx = halo.outerBlurRadius.toPx().coerceAtLeast(1f)
+                    val innerBlurPx = halo.innerBlurRadius.toPx().coerceAtLeast(1f)
+                    val spreadPx = halo.outerSpread.toPx()
+
+                    // Layer 1: Wide diffused OLED ambient aura extending beyond icon edge
+                    val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
                     }
+                    // Layer 2: Tight bright colored halo hugging icon silhouette
+                    val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 3.5.dp.toPx()
+                        maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)
+                    }
+
                     onDrawBehind {
-                        glowPaint.color = glowColor.copy(alpha = haloAlpha).toArgb()
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val baseRadius = size.minDimension / 2f
+
+                        outerPaint.color = glowColor.copy(alpha = outerAlpha).toArgb()
+                        innerPaint.color = glowColor.copy(alpha = innerAlpha).toArgb()
+
                         drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawCircle(
-                                size.width / 2f,
-                                size.height / 2f,
-                                (size.minDimension / 2f) - 1f,
-                                glowPaint
-                            )
+                            canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + spreadPx, outerPaint)
+                            canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + 1.5f, innerPaint)
                         }
                     }
                 },
@@ -208,15 +225,15 @@ fun GlowAppTile(
         if (showLabel) {
             Text(
                 text = if (showPinDot) "• ${app.label}" else app.label,
-                color = Color.White.copy(alpha = if (dimmed) 0.42f else 0.92f),
-                fontSize = 11.sp,
+                color = Color.White.copy(alpha = if (dimmed) 0.42f else 0.94f),
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 style = TextStyle(
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.85f),
+                        color = Color.Black.copy(alpha = 0.88f),
                         offset = Offset(0f, 1.5f),
                         blurRadius = 6f
                     )

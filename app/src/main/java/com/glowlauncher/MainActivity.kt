@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.glowlauncher.data.apps.InstalledAppsRepository
@@ -139,13 +140,16 @@ class MainActivity : ComponentActivity() {
 
     private fun applyOverlayBlur(enabled: Boolean) {
         runCatching {
-            if (enabled && isCrossWindowBlurAvailable()) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.setBackgroundBlurRadius(72)
+            val radius = if (enabled && isCrossWindowBlurAvailable()) 110 else 0
+            val attrs = window.attributes
+            attrs.blurBehindRadius = radius
+            if (radius > 0) {
+                attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             } else {
-                window.setBackgroundBlurRadius(0)
-                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
             }
+            window.attributes = attrs
+            window.setBackgroundBlurRadius(radius)
         }
     }
 
@@ -222,11 +226,24 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val overlayOpen = uiState.showAllApps || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val fullPanelOpen = uiState.showAllApps || uiState.showSettings
+        val overlayOpen = fullPanelOpen || uiState.showWeatherSheet || actionTarget != null
         val blurEnabled = remember(overlayOpen) { isCrossWindowBlurAvailable() }
         LaunchedEffect(overlayOpen) {
             applyOverlayBlur(overlayOpen)
         }
+
+        // Match Glow TV: fade Home icons/pills out cleanly while All Apps or Settings is open
+        val homeAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (fullPanelOpen) 0f else 1f,
+            animationSpec = androidx.compose.animation.core.tween(220),
+            label = "homeFade"
+        )
+        val homeScale by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (fullPanelOpen) 0.95f else 1f,
+            animationSpec = androidx.compose.animation.core.tween(220),
+            label = "homeScale"
+        )
 
         BackHandler(enabled = true) {
             when {
@@ -264,13 +281,26 @@ class MainActivity : ComponentActivity() {
                 onLongPressWallpaper = viewModel::openSettings,
                 onTogglePlayPause = { GlowNotificationService.togglePlayPause() },
                 onWeatherClick = {
-                    if (uiState.settings.rightPageCount > 0 && uiState.settings.showPage2WeatherCard) {
+                    if (uiState.weather.snapshot == null) {
+                        viewModel.openSettings()
+                    } else if (uiState.settings.rightPageCount > 0 && uiState.settings.showPage2WeatherCard) {
                         scope.launch { pagerState.animateScrollToPage(1) }
                     } else {
                         viewModel.openWeatherSheet()
                     }
                 },
-                onRefreshWeather = { viewModel.refreshWeather(force = true) }
+                onRefreshWeather = {
+                    if (uiState.weather.snapshot == null) {
+                        viewModel.openSettings()
+                    } else {
+                        viewModel.refreshWeather(force = true)
+                    }
+                },
+                modifier = Modifier.graphicsLayer {
+                    alpha = homeAlpha
+                    scaleX = homeScale
+                    scaleY = homeScale
+                }
             )
 
             AnimatedVisibility(

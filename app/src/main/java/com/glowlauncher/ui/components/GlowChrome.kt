@@ -53,10 +53,10 @@ fun GlowFrostedPill(
         .drawWithCache {
             val radiusPx = if (cornerRadius >= 500.dp) size.height / 2f else cornerRadius.toPx()
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                maskFilter = BlurMaskFilter(16.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
             }
             onDrawBehind {
-                paint.color = animatedAccent.copy(alpha = 0.42f).toArgb()
+                paint.color = animatedAccent.copy(alpha = 0.48f).toArgb()
                 drawIntoCanvas { canvas ->
                     canvas.nativeCanvas.drawRoundRect(
                         0f, 0f, size.width, size.height,
@@ -71,7 +71,7 @@ fun GlowFrostedPill(
             Brush.verticalGradient(
                 colors = listOf(
                     GlowTokens.PillTopTint,
-                    animatedAccent.copy(alpha = 0.14f),
+                    animatedAccent.copy(alpha = 0.16f),
                     GlowTokens.PillBottomTint
                 )
             )
@@ -80,7 +80,6 @@ fun GlowFrostedPill(
             val highlightStroke = 1.dp.toPx()
             onDrawWithContent {
                 drawContent()
-                // Spec §5.1: subtle 1dp top inner white highlight (alpha 0.45)
                 drawLine(
                     color = GlowTokens.PillInnerHighlight,
                     start = Offset(size.width * 0.12f, highlightStroke),
@@ -110,7 +109,7 @@ fun GlowOverlayPanel(
     glowColor: Color,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = GlowTokens.OverlayCornerRadius,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val animatedGlow by animateColorAsState(
@@ -126,17 +125,17 @@ fun GlowOverlayPanel(
                 val radiusPx = cornerRadius.toPx()
                 val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 10.dp.toPx()
-                    maskFilter = BlurMaskFilter(32.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    strokeWidth = 12.dp.toPx()
+                    maskFilter = BlurMaskFilter(34.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 4.dp.toPx()
+                    strokeWidth = 5.dp.toPx()
                     maskFilter = BlurMaskFilter(14.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 onDrawBehind {
-                    outerPaint.color = animatedGlow.copy(alpha = 0.48f).toArgb()
-                    midPaint.color = animatedGlow.copy(alpha = 0.85f).toArgb()
+                    outerPaint.color = animatedGlow.copy(alpha = 0.56f).toArgb()
+                    midPaint.color = animatedGlow.copy(alpha = 0.92f).toArgb()
                     drawIntoCanvas { canvas ->
                         canvas.nativeCanvas.drawRoundRect(
                             0f, 0f, size.width, size.height,
@@ -152,12 +151,22 @@ fun GlowOverlayPanel(
                 }
             }
             .clip(shape)
+            // Rich frosted glass base + luminous top glass sheen
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
                         GlowTokens.OverlayTopTint,
-                        animatedGlow.copy(alpha = 0.10f),
+                        GlowTokens.OverlayMidTint,
                         GlowTokens.OverlayBottomTint
+                    )
+                )
+            )
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        GlowTokens.OverlaySheenTop,
+                        animatedGlow.copy(alpha = 0.14f),
+                        Color.Transparent
                     )
                 )
             )
@@ -165,13 +174,12 @@ fun GlowOverlayPanel(
                 val radiusPx = cornerRadius.toPx()
                 val innerWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 14.dp.toPx()
-                    maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    strokeWidth = 18.dp.toPx()
+                    maskFilter = BlurMaskFilter(24.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 onDrawWithContent {
                     drawContent()
-                    // Spec §5.2: ~22dp inner glow wash (alpha 0.32)
-                    innerWashPaint.color = animatedGlow.copy(alpha = 0.32f).toArgb()
+                    innerWashPaint.color = animatedGlow.copy(alpha = 0.42f).toArgb()
                     drawIntoCanvas { canvas ->
                         canvas.nativeCanvas.drawRoundRect(
                             0f, 0f, size.width, size.height,
@@ -202,7 +210,7 @@ fun GlowFrostedTray(
             .drawWithCache {
                 val radiusPx = cornerRadius.toPx()
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accentColor.copy(alpha = 0.22f).toArgb()
+                    color = accentColor.copy(alpha = 0.28f).toArgb()
                     maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 onDrawBehind {

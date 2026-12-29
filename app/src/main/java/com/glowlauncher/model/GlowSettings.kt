@@ -17,7 +17,7 @@ enum class TempUnit {
 
 @Serializable
 data class GlowSettings(
-    val haloIntensity: HaloIntensity = HaloIntensity.SUBTLE,
+    val haloIntensity: HaloIntensity = HaloIntensity.MEDIUM,
     val unreadBoostEnabled: Boolean = true,
     val frostedDockPill: Boolean = true,
     val frostedGridTray: Boolean = false,

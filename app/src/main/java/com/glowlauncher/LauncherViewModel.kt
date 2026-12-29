@@ -128,12 +128,16 @@ class LauncherViewModel(
                     app.packageName to (core.colors[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
                 }
                 val mergedRecords = mergeLaunchRecords(core.localRecords, live.usageRecords)
-                val suggested = SuggestedAppsRanker.rankSuggestedApps(
-                    apps = core.apps,
-                    launchRecords = mergedRecords,
-                    nowMs = clockMs(),
-                    limit = 8
-                )
+                val suggested = if (mergedRecords.isNotEmpty()) {
+                    SuggestedAppsRanker.rankSuggestedApps(
+                        apps = core.apps,
+                        launchRecords = mergedRecords,
+                        nowMs = clockMs(),
+                        limit = 8
+                    )
+                } else {
+                    emptyList()
+                }
                 val filteredAlpha = AppDrawerFilter.filterAlphabetical(core.apps, chrome.query)
                 val indexLetters = AppDrawerFilter.extractIndexLetters(core.apps)
                 val validFocusKey = chrome.focusedKey?.takeIf { it in appsByKey }
