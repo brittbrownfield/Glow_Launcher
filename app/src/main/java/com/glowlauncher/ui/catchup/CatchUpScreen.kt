@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.catchup
 
+import com.glowlauncher.ui.theme.GlowTokens
 import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.data.calendar.CalendarRepository
 import com.glowlauncher.data.calendar.CalendarEvent
@@ -172,14 +173,14 @@ fun CatchUpScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Catch Up",
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val subtitle = buildSummaryLine(uiState.catchUpSummary.workUnread, uiState.catchUpSummary.socialUnread, uiState.catchUpSummary.otherUnread)
                     Text(
                         text = subtitle,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = GlowTokens.Ink.copy(alpha = 0.65f),
                         fontSize = 12.sp
                     )
                 }
@@ -192,15 +193,15 @@ fun CatchUpScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.25f), CircleShape)
                             .clickable(onClick = onRefreshNews),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Refresh news",
-                            tint = Color.White.copy(alpha = 0.88f),
+                            tint = GlowTokens.Ink.copy(alpha = 0.88f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -223,12 +224,12 @@ fun CatchUpScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = "Mark all caught up",
-                                tint = Color.White,
+                                tint = GlowTokens.Ink,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = if (unreadInCurrentView > 0) "Mark read" else "Clear all",
-                                color = Color.White,
+                                color = GlowTokens.Ink,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -280,21 +281,21 @@ fun CatchUpScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("See your day here", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("See your day here", color = GlowTokens.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Upcoming meetings and events from your calendar, plus \"in 15 min\" on the home pill.",
-                                    color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp
+                                    color = GlowTokens.Ink.copy(alpha = 0.65f), fontSize = 11.5.sp
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    "Allow", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    "Allow", color = GlowTokens.Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.clip(CircleShape).background(Color(0xFF38BDF8).copy(alpha = 0.5f))
                                         .clickable { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                                 Text(
-                                    "Not now", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp,
+                                    "Not now", color = GlowTokens.Ink.copy(alpha = 0.55f), fontSize = 11.sp,
                                     modifier = Modifier.clip(CircleShape).clickable {
                                         calendarPromptHidden = true
                                         calendarPrefs.edit().putBoolean("hide_prompt", true).apply()
@@ -309,7 +310,7 @@ fun CatchUpScreen(
                     item(key = "section_agenda") {
                         Text(
                             "UP NEXT",
-                            color = Color.White.copy(alpha = 0.56f),
+                            color = GlowTokens.Ink.copy(alpha = 0.56f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp
@@ -325,7 +326,7 @@ fun CatchUpScreen(
                         item(key = "agenda_more") {
                             Text(
                                 if (agendaExpanded) "Show less" else "+${agenda.size - 3} more today",
-                                color = Color.White.copy(alpha = 0.62f),
+                                color = GlowTokens.Ink.copy(alpha = 0.62f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -342,7 +343,7 @@ fun CatchUpScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White.copy(alpha = 0.09f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.09f))
                                 .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.55f), RoundedCornerShape(18.dp))
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -351,26 +352,26 @@ fun CatchUpScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Connect Teams, Email & Social",
-                                    color = Color.White,
+                                    color = GlowTokens.Ink,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = "Enable Notification Access to collect a private 24h digest on-device.",
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    color = GlowTokens.Ink.copy(alpha = 0.65f),
                                     fontSize = 11.5.sp
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "Enable",
-                                color = Color.White,
+                                color = GlowTokens.Ink,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(Color(0xFF818CF8).copy(alpha = 0.45f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                    .border(1.dp, GlowTokens.Ink.copy(alpha = 0.45f), CircleShape)
                                     .clickable(onClick = onOpenNotificationAccess)
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             )
@@ -387,7 +388,7 @@ fun CatchUpScreen(
                                 CatchUpCategory.OTHER -> "OTHER APPS"
                                 else -> "RECENT ACTIVITY (24H)"
                             },
-                            color = Color.White.copy(alpha = 0.56f),
+                            color = GlowTokens.Ink.copy(alpha = 0.56f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp
@@ -451,7 +452,7 @@ fun CatchUpScreen(
                                         append("+${group.size - 1} more from ${top.appLabel}")
                                         if (unreadInGroup > 1) append(" · $unreadInGroup new")
                                     },
-                                    color = Color.White.copy(alpha = 0.62f),
+                                    color = GlowTokens.Ink.copy(alpha = 0.62f),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
@@ -474,7 +475,7 @@ fun CatchUpScreen(
                         ) {
                             Text(
                                 text = if (showRead) "Hide ${readNotifications.size} read" else "${readNotifications.size} read · Show",
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = GlowTokens.Ink.copy(alpha = 0.6f),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.clip(CircleShape).clickable { showRead = !showRead }
@@ -482,11 +483,11 @@ fun CatchUpScreen(
                             )
                             Text(
                                 text = "Remove read",
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = GlowTokens.Ink.copy(alpha = 0.6f),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(GlowTokens.Ink.copy(alpha = 0.08f))
                                     .clickable { GlowNotificationService.dismiss(readNotifications.map { it.id }) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             )
@@ -505,7 +506,7 @@ fun CatchUpScreen(
                         ) {
                             Text(
                                 text = if (uiState.news.isLoading) "NEWS · UPDATING…" else "NEWS HEADLINES",
-                                color = Color.White.copy(alpha = 0.56f),
+                                color = GlowTokens.Ink.copy(alpha = 0.56f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
@@ -523,13 +524,13 @@ fun CatchUpScreen(
                                     val selected = newsFilter == feed
                                     Text(
                                         text = feed ?: "All news",
-                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                                        color = if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.72f),
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(if (selected) Color(0xFF22C55E).copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f))
-                                            .border(1.dp, if (selected) Color(0xFF22C55E).copy(alpha = 0.8f) else Color.White.copy(alpha = 0.16f), CircleShape)
+                                            .background(if (selected) Color(0xFF22C55E).copy(alpha = 0.30f) else GlowTokens.Ink.copy(alpha = 0.08f))
+                                            .border(1.dp, if (selected) Color(0xFF22C55E).copy(alpha = 0.8f) else GlowTokens.Ink.copy(alpha = 0.16f), CircleShape)
                                             .clickable { newsFilter = feed }
                                             .padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
@@ -544,7 +545,7 @@ fun CatchUpScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .background(GlowTokens.Ink.copy(alpha = 0.06f))
                                     .padding(vertical = 20.dp, horizontal = 14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -554,7 +555,7 @@ fun CatchUpScreen(
                                     } else {
                                         uiState.news.errorMessage ?: "Tap refresh to load headlines"
                                     },
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    color = GlowTokens.Ink.copy(alpha = 0.65f),
                                     fontSize = 12.5.sp
                                 )
                             }
@@ -575,7 +576,7 @@ fun CatchUpScreen(
                             item(key = "news_more") {
                                 Text(
                                     text = "More news (${uiState.news.articles.size}) →",
-                                    color = Color.White,
+                                    color = GlowTokens.Ink,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
@@ -603,14 +604,14 @@ fun CatchUpScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = "You're all caught up",
-                                    color = Color.White,
+                                    color = GlowTokens.Ink,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "New Teams, Email & Social alerts will appear here.",
-                                    color = Color.White.copy(alpha = 0.6f),
+                                    color = GlowTokens.Ink.copy(alpha = 0.6f),
                                     fontSize = 12.sp
                                 )
                             }
@@ -634,10 +635,10 @@ private fun CatchUpTabPill(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f))
+            .background(if (selected) accent.copy(alpha = 0.30f) else GlowTokens.Ink.copy(alpha = 0.08f))
             .border(
                 width = 1.dp,
-                color = if (selected) accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f),
+                color = if (selected) accent.copy(alpha = 0.85f) else GlowTokens.Ink.copy(alpha = 0.18f),
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
@@ -647,7 +648,7 @@ private fun CatchUpTabPill(
     ) {
         Text(
             text = if (count > 0) "$label $count" else label,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+            color = if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.72f),
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
@@ -669,10 +670,10 @@ private fun CatchUpNotificationCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = if (item.isCaughtUp) 0.05f else 0.10f))
+            .background(GlowTokens.Ink.copy(alpha = if (item.isCaughtUp) 0.05f else 0.10f))
             .border(
                 width = 1.dp,
-                color = if (item.isCaughtUp) Color.White.copy(alpha = 0.10f) else glowColor.copy(alpha = 0.42f),
+                color = if (item.isCaughtUp) GlowTokens.Ink.copy(alpha = 0.10f) else glowColor.copy(alpha = 0.42f),
                 shape = RoundedCornerShape(18.dp)
             )
             .clickable(onClick = onOpen)
@@ -699,7 +700,7 @@ private fun CatchUpNotificationCard(
             } else {
                 Text(
                     text = item.appLabel.take(1).uppercase(),
-                    color = Color.White.copy(alpha = cardAlpha),
+                    color = GlowTokens.Ink.copy(alpha = cardAlpha),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -724,14 +725,14 @@ private fun CatchUpNotificationCard(
                 if (relativeTime.isNotEmpty()) {
                     Text(
                         text = relativeTime,
-                        color = Color.White.copy(alpha = 0.50f * cardAlpha),
+                        color = GlowTokens.Ink.copy(alpha = 0.50f * cardAlpha),
                         fontSize = 10.5.sp
                     )
                 }
             }
             Text(
                 text = item.title,
-                color = Color.White.copy(alpha = 0.96f * cardAlpha),
+                color = GlowTokens.Ink.copy(alpha = 0.96f * cardAlpha),
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -741,7 +742,7 @@ private fun CatchUpNotificationCard(
             if (preview.isNotBlank()) {
                 Text(
                     text = preview,
-                    color = Color.White.copy(alpha = 0.72f * cardAlpha),
+                    color = GlowTokens.Ink.copy(alpha = 0.72f * cardAlpha),
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -754,14 +755,14 @@ private fun CatchUpNotificationCard(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .background(GlowTokens.Ink.copy(alpha = 0.12f))
                     .clickable(onClick = onMarkCaughtUp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Mark caught up",
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = GlowTokens.Ink.copy(alpha = 0.85f),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -779,8 +780,8 @@ private fun NewsArticleCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            .background(GlowTokens.Ink.copy(alpha = 0.08f))
+            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -808,14 +809,14 @@ private fun NewsArticleCard(
             if (relativeTime.isNotEmpty()) {
                 Text(
                     text = relativeTime,
-                    color = Color.White.copy(alpha = 0.50f),
+                    color = GlowTokens.Ink.copy(alpha = 0.50f),
                     fontSize = 10.5.sp
                 )
             }
         }
         Text(
             text = article.title,
-            color = Color.White,
+            color = GlowTokens.Ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
@@ -824,7 +825,7 @@ private fun NewsArticleCard(
         if (article.summary.isNotBlank()) {
             Text(
                 text = article.summary,
-                color = Color.White.copy(alpha = 0.70f),
+                color = GlowTokens.Ink.copy(alpha = 0.70f),
                 fontSize = 12.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -853,7 +854,7 @@ private fun StackedEdges(glowColor: Color, dimmed: Boolean) {
                 .padding(horizontal = 10.dp)
                 .height(7.dp)
                 .clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
-                .background(Color.White.copy(alpha = 0.07f * alpha))
+                .background(GlowTokens.Ink.copy(alpha = 0.07f * alpha))
                 .border(1.dp, glowColor.copy(alpha = 0.22f * alpha), RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
         )
         Box(
@@ -862,7 +863,7 @@ private fun StackedEdges(glowColor: Color, dimmed: Boolean) {
                 .padding(horizontal = 22.dp)
                 .height(6.dp)
                 .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                .background(Color.White.copy(alpha = 0.04f * alpha))
+                .background(GlowTokens.Ink.copy(alpha = 0.04f * alpha))
                 .border(1.dp, glowColor.copy(alpha = 0.12f * alpha), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
         )
     }
@@ -875,15 +876,15 @@ private fun StackHeader(label: String, actionLabel: String, onAction: () -> Unit
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = GlowTokens.Ink.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Text(
             actionLabel,
-            color = Color.White.copy(alpha = 0.85f),
+            color = GlowTokens.Ink.copy(alpha = 0.85f),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.10f))
+                .background(GlowTokens.Ink.copy(alpha = 0.10f))
                 .clickable(onClick = onAction)
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         )
@@ -914,7 +915,7 @@ private fun AgendaCard(event: CalendarEvent, nowMs: Long, onOpen: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = if (ongoing || soon) 0.11f else 0.07f))
+            .background(GlowTokens.Ink.copy(alpha = if (ongoing || soon) 0.11f else 0.07f))
             .border(1.dp, color.copy(alpha = if (ongoing || soon) 0.7f else 0.3f), RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -923,24 +924,24 @@ private fun AgendaCard(event: CalendarEvent, nowMs: Long, onOpen: () -> Unit) {
     ) {
         Box(Modifier.width(4.dp).height(34.dp).clip(RoundedCornerShape(2.dp)).background(color))
         Column(Modifier.weight(1f)) {
-            Text(event.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(event.title, color = GlowTokens.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 buildString {
                     append(CalendarRepository.formatWhen(event, nowMs))
                     if (event.location.isNotBlank()) append(" · ${event.location}")
                 },
-                color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         if (soon) {
             Text(
                 "in ${((event.startMs - nowMs) + 59_999L) / 60_000L}m",
-                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                color = GlowTokens.Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
             )
         } else if (ongoing) {
             Text(
-                "NOW", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                "NOW", color = GlowTokens.Ink, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
@@ -975,7 +976,7 @@ private fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit)
                     .padding(horizontal = 20.dp),
                 contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd
             ) {
-                Text(if (toEnd) "🗑  Remove" else "Remove  🗑", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (toEnd) "🗑  Remove" else "Remove  🗑", color = GlowTokens.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     ) { content() }

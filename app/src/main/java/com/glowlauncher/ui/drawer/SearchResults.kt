@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.drawer
 
+import com.glowlauncher.ui.theme.GlowTokens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,7 +56,7 @@ fun textMatches(text: String, query: String): Boolean {
 internal fun SearchSectionLabel(text: String) {
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.58f),
+        color = GlowTokens.Ink.copy(alpha = 0.58f),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,
@@ -78,9 +79,9 @@ internal fun AnswerCard(answer: QuickAnswers.Answer, accent: Color, context: Con
             }
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(answer.expression, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
-        Text("= ${answer.result}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("Tap to copy", color = Color.White.copy(alpha = 0.45f), fontSize = 10.5.sp)
+        Text(answer.expression, color = GlowTokens.Ink.copy(alpha = 0.65f), fontSize = 12.sp)
+        Text("= ${answer.result}", color = GlowTokens.Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Tap to copy", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 10.5.sp)
     }
 }
 
@@ -99,7 +100,7 @@ internal fun SearchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.07f))
+            .background(GlowTokens.Ink.copy(alpha = 0.07f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -115,13 +116,13 @@ internal fun SearchRow(
             if (icon != null) {
                 Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
             } else {
-                Text(glyph ?: "•", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(glyph ?: "•", color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = GlowTokens.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = Color.White.copy(alpha = 0.58f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = GlowTokens.Ink.copy(alpha = 0.58f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         trailing?.invoke()
@@ -132,7 +133,7 @@ internal fun SearchRow(
 internal fun RowButton(label: String, color: Color, onClick: () -> Unit) {
     Text(
         label,
-        color = Color.White,
+        color = GlowTokens.Ink,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier

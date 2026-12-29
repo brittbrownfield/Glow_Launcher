@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.settings
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,7 +59,7 @@ fun SportsTeamsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "Scores for your teams rotate in the pill under the weather. Live games show first.",
-            color = Color.White.copy(alpha = 0.62f),
+            color = GlowTokens.Ink.copy(alpha = 0.62f),
             fontSize = 11.5.sp
         )
 
@@ -67,15 +68,15 @@ fun SportsTeamsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
+                    .background(GlowTokens.Ink.copy(alpha = 0.07f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(hexColor(team.colorHex)))
                 Column(Modifier.weight(1f)) {
-                    Text(team.name, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    Text(SportsLeagues.labelFor(team.league), color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp)
+                    Text(team.name, color = GlowTokens.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text(SportsLeagues.labelFor(team.league), color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 10.5.sp)
                 }
                 Text(
                     "Remove",
@@ -96,7 +97,7 @@ fun SportsTeamsSection(
 
         Text(
             text = if (adding) "Done adding teams" else "+ Add a team",
-            color = Color.White,
+            color = GlowTokens.Ink,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
@@ -116,12 +117,12 @@ fun SportsTeamsSection(
                     val selected = l.path == league
                     Text(
                         l.label,
-                        color = if (selected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.88f),
+                        color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink.copy(alpha = 0.88f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else Color.White.copy(alpha = 0.12f))
+                            .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.12f))
                             .clickable { league = l.path; query = "" }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     )
@@ -133,17 +134,17 @@ fun SportsTeamsSection(
                 onValueChange = { query = it },
                 singleLine = true,
                 cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+                textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
                 decorationBox = { inner ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(GlowTokens.Ink.copy(alpha = 0.08f))
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         if (query.isEmpty()) {
-                            Text("Search teams", color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                            Text("Search teams", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
                         }
                         inner()
                     }
@@ -161,7 +162,7 @@ fun SportsTeamsSection(
                 .take(40)
 
             when {
-                loading -> Text("Loading teams…", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                loading -> Text("Loading teams…", color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp)
                 teams.isEmpty() -> Text("Couldn't load teams. Check your connection.", color = Color(0xFFFCA5A5), fontSize = 12.sp)
                 else -> matches.forEach { team ->
                     Row(
@@ -174,7 +175,7 @@ fun SportsTeamsSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(hexColor(team.colorHex)))
-                        Text(team.name, color = Color.White, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        Text(team.name, color = GlowTokens.Ink, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                         Text("+ Add", color = Color(0xFF7DD3FC), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }

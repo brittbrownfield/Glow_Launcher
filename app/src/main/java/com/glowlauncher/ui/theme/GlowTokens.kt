@@ -1,5 +1,9 @@
 package com.glowlauncher.ui.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -15,6 +19,14 @@ data class HaloSpec(
     val rimAlpha: Float = 0f
 )
 
+/** Day / night appearance. Read in composition or draw, so a switch repaints everything. */
+object GlowTheme {
+    var isDay by mutableStateOf(false)
+}
+
+/** True for content drawn on glass (drawer, folders), where labels follow [GlowTokens.Ink]. */
+val LocalOnGlass = staticCompositionLocalOf { false }
+
 object GlowTokens {
     const val OVERLAY_BORDER_ANIM_MS: Int = 450
     const val RETURN_FLARE_DURATION_MS: Long = 1_800L
@@ -24,23 +36,34 @@ object GlowTokens {
     val PillBorderWidth: Dp = 1.25.dp
     val OverlayRimWidth: Dp = 1.6.dp
 
-    val PillTopTint = Color.White.copy(alpha = 0.24f)
-    val PillBottomTint = Color(0xFF0C1622).copy(alpha = 0.34f)
-    val PillRimColor = Color.White.copy(alpha = 0.56f)
-    val PillInnerHighlight = Color.White.copy(alpha = 0.48f)
+    val PillTopTint: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.24f)
+    val PillBottomTint: Color get() = if (GlowTheme.isDay) Color(0xFFE2E8F0).copy(alpha = 0.55f) else Color(0xFF0C1622).copy(alpha = 0.34f)
+    val PillRimColor: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.56f)
+    val PillInnerHighlight: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.95f) else Color.White.copy(alpha = 0.48f)
 
     // True milky frosted-glass surface for floating All Apps & Settings panels
-    val OverlayTopTint = Color(0xFF1A2A3A).copy(alpha = 0.62f)
-    val OverlayMidTint = Color(0xFF101C28).copy(alpha = 0.68f)
-    val OverlayBottomTint = Color(0xFF081018).copy(alpha = 0.78f)
-    val OverlaySheenTop = Color.White.copy(alpha = 0.16f)
-    val OverlayRimColor = Color.White.copy(alpha = 0.78f)
+    val OverlayTopTint: Color get() = if (GlowTheme.isDay) Color(0xFFF8FAFC).copy(alpha = 0.82f) else Color(0xFF1A2A3A).copy(alpha = 0.62f)
+    val OverlayMidTint: Color get() = if (GlowTheme.isDay) Color(0xFFF1F5F9).copy(alpha = 0.85f) else Color(0xFF101C28).copy(alpha = 0.68f)
+    val OverlayBottomTint: Color get() = if (GlowTheme.isDay) Color(0xFFE2E8F0).copy(alpha = 0.88f) else Color(0xFF081018).copy(alpha = 0.78f)
+    val OverlaySheenTop: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f)
+    val OverlayRimColor: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.95f) else Color.White.copy(alpha = 0.78f)
 
-    val TrayTopTint = Color.White.copy(alpha = 0.16f)
-    val TrayBottomTint = Color(0xFF081018).copy(alpha = 0.46f)
-    val TrayRimColor = Color.White.copy(alpha = 0.32f)
+    val TrayTopTint: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f)
+    val TrayBottomTint: Color get() = if (GlowTheme.isDay) Color(0xFFE2E8F0).copy(alpha = 0.45f) else Color(0xFF081018).copy(alpha = 0.46f)
+    val TrayRimColor: Color get() = if (GlowTheme.isDay) Color.White.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.32f)
 
     val AmbientDefaultAccent = Color(0xFF38BDF8)
+
+    /** Text and icon color on glass: white at night, deep slate on day glass. */
+    val Ink: Color get() = if (GlowTheme.isDay) Color(0xFF0F172A) else Color.White
+
+    /** Text on a solid Ink-colored chip (selected states). */
+    val InkInverse: Color get() = if (GlowTheme.isDay) Color.White else Color(0xFF0A121A)
+
+    /** Sheet (drawer, Catch Up, settings) glass. */
+    val SheetTop: Color get() = if (GlowTheme.isDay) Color(0xFFF8FAFC).copy(alpha = 0.92f) else Color(0xFF1A2938).copy(alpha = 0.88f)
+    val SheetMid: Color get() = if (GlowTheme.isDay) Color(0xFFF1F5F9).copy(alpha = 0.94f) else Color(0xFF0E1722).copy(alpha = 0.93f)
+    val SheetBottom: Color get() = if (GlowTheme.isDay) Color(0xFFE2E8F0).copy(alpha = 0.96f) else Color(0xFF080E16).copy(alpha = 0.96f)
 
     fun haloSpec(
         intensity: HaloIntensity,

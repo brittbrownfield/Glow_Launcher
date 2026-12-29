@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.widgets
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -116,13 +117,13 @@ fun WidgetPickerOverlay(
                 Column {
                     Text(
                         text = "Add Widget",
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Places on Page ${targetPage + 1} · ${filtered.size} available",
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = GlowTokens.Ink.copy(alpha = 0.62f),
                         fontSize = 12.sp
                     )
                 }
@@ -130,14 +131,14 @@ fun WidgetPickerOverlay(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
+                        .background(GlowTokens.Ink.copy(alpha = 0.14f))
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close widget picker",
-                        tint = Color.White,
+                        tint = GlowTokens.Ink,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -149,8 +150,8 @@ fun WidgetPickerOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                    .border(1.dp, GlowTokens.Ink.copy(alpha = 0.28f), CircleShape)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -158,14 +159,14 @@ fun WidgetPickerOverlay(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search widgets",
-                    tint = Color.White.copy(alpha = 0.72f),
+                    tint = GlowTokens.Ink.copy(alpha = 0.72f),
                     modifier = Modifier.size(18.dp)
                 )
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
                             text = "Search widgets…",
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = GlowTokens.Ink.copy(alpha = 0.55f),
                             fontSize = 14.sp
                         )
                     }
@@ -174,7 +175,7 @@ fun WidgetPickerOverlay(
                         onValueChange = { query = it },
                         singleLine = true,
                         cursorBrush = SolidColor(accentColor),
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 14.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -182,7 +183,7 @@ fun WidgetPickerOverlay(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Clear",
-                        tint = Color.White.copy(alpha = 0.75f),
+                        tint = GlowTokens.Ink.copy(alpha = 0.75f),
                         modifier = Modifier
                             .size(18.dp)
                             .clickable { query = "" }
@@ -213,7 +214,7 @@ fun WidgetPickerOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(GlowTokens.Ink.copy(alpha = 0.08f))
                             .border(1.dp, glow.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                             .clickable { onSelectWidget(option) }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
@@ -237,7 +238,7 @@ fun WidgetPickerOverlay(
                             } else {
                                 Text(
                                     text = option.appLabel.take(1).uppercase(),
-                                    color = Color.White,
+                                    color = GlowTokens.Ink,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
@@ -247,7 +248,7 @@ fun WidgetPickerOverlay(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = option.appLabel,
-                                color = Color.White,
+                                color = GlowTokens.Ink,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -255,7 +256,7 @@ fun WidgetPickerOverlay(
                             )
                             Text(
                                 text = option.widgetLabel,
-                                color = Color.White.copy(alpha = 0.70f),
+                                color = GlowTokens.Ink.copy(alpha = 0.70f),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -264,12 +265,12 @@ fun WidgetPickerOverlay(
 
                         Text(
                             text = "${option.defaultSpanX}×${option.defaultSpanY}",
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = GlowTokens.Ink.copy(alpha = 0.72f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.12f))
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }

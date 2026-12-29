@@ -1,5 +1,8 @@
 package com.glowlauncher
 
+import androidx.compose.runtime.SideEffect
+import com.glowlauncher.ui.theme.LocalOnGlass
+import androidx.compose.runtime.CompositionLocalProvider
 import com.glowlauncher.model.GameState
 import com.glowlauncher.data.sports.EspnScores
 import androidx.lifecycle.repeatOnLifecycle
@@ -439,6 +442,27 @@ class MainActivity : ComponentActivity() {
 
         // Favorite-team scores: every minute while a game is live, every 15 minutes otherwise,
         // only while the launcher is on screen.
+        // Day / night: Auto follows sunrise and sunset from the forecast (clock if it's stale).
+        var themeTick by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                themeTick++
+            }
+        }
+        val themeIsDay = remember(uiState.settings.themeMode, uiState.weather.snapshot, themeTick) {
+            when (uiState.settings.themeMode) {
+                "day" -> true
+                "night" -> false
+                else -> {
+                    val snap = uiState.weather.snapshot
+                    if (snap != null && System.currentTimeMillis() - snap.fetchedAtMs < 75L * 60_000L) !snap.isNight
+                    else java.time.LocalTime.now().hour in 7..18
+                }
+            }
+        }
+        SideEffect { com.glowlauncher.ui.theme.GlowTheme.isDay = themeIsDay }
+
         LaunchedEffect(uiState.settings.favoriteTeams) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
@@ -679,37 +703,39 @@ class MainActivity : ComponentActivity() {
             }
 
             // Pre-mounted warm All Apps bottom sheet sliding cleanly 1-to-1 from bottom edge at 120Hz!
-            AllAppsOverlay(
-                uiState = uiState,
-                iconProvider = viewModel::getIconBitmap,
-                onQueryChange = viewModel::updateSearchQuery,
-                onFocusApp = viewModel::focusDrawerApp,
-                onLaunchApp = { appKey ->
-                    viewModel.launchApp(appKey)
-                    scope.launch { drawerProgress.snapTo(0f) }
-                },
-                onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
-                onDrawerDragDelta = ::handleDrawerDragDelta,
-                onDrawerDragEnd = ::handleDrawerDragEnd,
-                onOpenCatchUpItem = { item ->
-                    val opened = GlowNotificationService.openItemOrFallback(
-                        context = this@MainActivity,
-                        item = item,
-                        launchPackageFallback = viewModel::launchPackage
-                    )
-                    if (opened) viewModel.markCatchUpItemDone(item.id)
-                },
-                onOpenArticle = { article -> openUrl(article.linkUrl) },
-                onCloseDrawer = {
-                    viewModel.updateSearchQuery("")
-                    scope.launch { drawerProgress.snapTo(0f) }
-                },
-                isOpen = progress >= 0.98f,
-                modifier = Modifier.graphicsLayer {
-                    translationY = (1f - progress) * containerHeightPx
-                    alpha = if (progress <= 0.002f) 0f else 1f
-                }
-            )
+            CompositionLocalProvider(LocalOnGlass provides true) {
+                AllAppsOverlay(
+                    uiState = uiState,
+                    iconProvider = viewModel::getIconBitmap,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onFocusApp = viewModel::focusDrawerApp,
+                    onLaunchApp = { appKey ->
+                        viewModel.launchApp(appKey)
+                        scope.launch { drawerProgress.snapTo(0f) }
+                    },
+                    onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
+                    onDrawerDragDelta = ::handleDrawerDragDelta,
+                    onDrawerDragEnd = ::handleDrawerDragEnd,
+                    onOpenCatchUpItem = { item ->
+                        val opened = GlowNotificationService.openItemOrFallback(
+                            context = this@MainActivity,
+                            item = item,
+                            launchPackageFallback = viewModel::launchPackage
+                        )
+                        if (opened) viewModel.markCatchUpItemDone(item.id)
+                    },
+                    onOpenArticle = { article -> openUrl(article.linkUrl) },
+                    onCloseDrawer = {
+                        viewModel.updateSearchQuery("")
+                        scope.launch { drawerProgress.snapTo(0f) }
+                    },
+                    isOpen = progress >= 0.98f,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = (1f - progress) * containerHeightPx
+                        alpha = if (progress <= 0.002f) 0f else 1f
+                    }
+                )
+            }
 
             AnimatedVisibility(
                 visible = uiState.showSettings,
@@ -771,19 +797,21 @@ class MainActivity : ComponentActivity() {
             }
 
             openFolder?.let { folder ->
-                GlowFolderModal(
-                    folder = folder,
-                    uiState = uiState,
-                    iconProvider = viewModel::getIconBitmap,
-                    onLaunchApp = viewModel::launchApp,
-                    onRenameFolder = { newName -> viewModel.renameFolder(folder.id, newName) },
-                    onSetGlow = { argb -> viewModel.setFolderGlow(folder.id, argb) },
-                    onRemoveAppFromFolder = { appKey, moveToGrid ->
-                        viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
-                    },
-                    onOpenAppInfo = viewModel::openAppInfo,
-                    onDismiss = { openFolderId = null }
-                )
+                CompositionLocalProvider(LocalOnGlass provides true) {
+                    GlowFolderModal(
+                        folder = folder,
+                        uiState = uiState,
+                        iconProvider = viewModel::getIconBitmap,
+                        onLaunchApp = viewModel::launchApp,
+                        onRenameFolder = { newName -> viewModel.renameFolder(folder.id, newName) },
+                        onSetGlow = { argb -> viewModel.setFolderGlow(folder.id, argb) },
+                        onRemoveAppFromFolder = { appKey, moveToGrid ->
+                            viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
+                        },
+                        onOpenAppInfo = viewModel::openAppInfo,
+                        onDismiss = { openFolderId = null }
+                    )
+                }
             }
 
             widgetPickerTargetPage?.let { targetPage ->

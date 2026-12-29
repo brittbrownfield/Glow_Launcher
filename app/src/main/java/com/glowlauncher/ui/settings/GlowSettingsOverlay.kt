@@ -102,13 +102,13 @@ fun GlowSettingsOverlay(
                 Column {
                     Text(
                         text = "Glow Settings",
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "PIXEL 10 PRO · WAVE 2",
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = GlowTokens.Ink.copy(alpha = 0.6f),
                         fontSize = 10.sp,
                         letterSpacing = 0.8.sp
                     )
@@ -116,16 +116,16 @@ fun GlowSettingsOverlay(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(GlowTokens.Ink.copy(alpha = 0.16f))
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
-                    Text("Done", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Done", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.16f))
 
             Column(
                 modifier = Modifier
@@ -137,7 +137,7 @@ fun GlowSettingsOverlay(
                 SectionHeader("APPEARANCE & HALOS")
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Halo intensity", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Halo intensity", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -187,7 +187,7 @@ fun GlowSettingsOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Dock slots", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Dock slots", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(4, 5).forEach { count ->
                             SegmentedChip(
@@ -199,7 +199,7 @@ fun GlowSettingsOverlay(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("RIGHT PAGES")
 
@@ -208,7 +208,7 @@ fun GlowSettingsOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Extra pages to the right", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Extra pages to the right", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1, 2, 3).forEach { count ->
                             SegmentedChip(
@@ -231,25 +231,49 @@ fun GlowSettingsOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.09f))
+                        .background(GlowTokens.Ink.copy(alpha = 0.09f))
                         .clickable(onClick = onOpenWidgetPicker)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Add Android Widget", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("Place live Android widgets on Right Pages", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                        Text("Add Android Widget", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Place live Android widgets on Right Pages", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.sp)
                     }
                     Text("+ Add", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
+
+                SectionHeader("APPEARANCE")
+                Text(
+                    "Day uses lighter glass with dark text. Auto switches at sunrise and sunset.",
+                    color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to "Auto", "day" to "Day", "night" to "Night").forEach { (value, label) ->
+                        val selected = settings.themeMode == value
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
+                                .clickable { onUpdateSettings { it.copy(themeMode = value) } }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("HOME PILL")
                 Text(
                     "When a meeting is close, a game is live or messages are waiting, the pill shows it and glows in its color.",
-                    color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp
+                    color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("swap" to "Swap date", "grow" to "Grow a line").forEach { (value, label) ->
@@ -258,17 +282,24 @@ fun GlowSettingsOverlay(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) Color.White else Color.White.copy(alpha = 0.10f))
+                                .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
                                 .clickable { onUpdateSettings { it.copy(smartPillStyle = value) } }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(label, color = if (selected) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                ToggleRow(
+                    title = "Music in the pill",
+                    subtitle = "Song, album art and controls inside the pill instead of a separate card",
+                    checked = settings.musicInPill,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(musicInPill = v) } }
+                )
+
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("GESTURES & CHARGING")
 
@@ -298,7 +329,7 @@ fun GlowSettingsOverlay(
                     onCheckedChange = { on -> onUpdateSettings { it.copy(chargingGlow = on) } }
                 )
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("CALENDAR")
 
@@ -314,7 +345,7 @@ fun GlowSettingsOverlay(
                     permission = android.Manifest.permission.READ_CALENDAR
                 )
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("CATCH UP & NEWS (LEFT SWIPE)")
 
@@ -340,14 +371,14 @@ fun GlowSettingsOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.07f))
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(feed.name, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                Text(feed.url, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, maxLines = 1)
+                                Text(feed.name, color = GlowTokens.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text(feed.url, color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 10.5.sp, maxLines = 1)
                             }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -367,10 +398,10 @@ fun GlowSettingsOverlay(
                                     checked = feed.enabled,
                                     onCheckedChange = { onToggleRssFeed(feed.id) },
                                     colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
+                                        checkedThumbColor = GlowTokens.Ink,
                                         checkedTrackColor = Color(0xFF22C55E),
-                                        uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
-                                        uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
+                                        uncheckedThumbColor = GlowTokens.Ink.copy(alpha = 0.8f),
+                                        uncheckedTrackColor = GlowTokens.Ink.copy(alpha = 0.2f)
                                     )
                                 )
                             }
@@ -381,28 +412,28 @@ fun GlowSettingsOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .background(GlowTokens.Ink.copy(alpha = 0.07f))
+                            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Add custom RSS / Atom feed", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Add custom RSS / Atom feed", color = GlowTokens.Ink.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         BasicTextField(
                             value = customFeedName,
                             onValueChange = { customFeedName = it },
                             singleLine = true,
                             cursorBrush = SolidColor(Color(0xFF22C55E)),
-                            textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+                            textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
                             decorationBox = { inner ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .background(GlowTokens.Ink.copy(alpha = 0.08f))
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     if (customFeedName.isEmpty()) {
-                                        Text("Feed name (optional)", color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                        Text("Feed name (optional)", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
                                     }
                                     inner()
                                 }
@@ -418,18 +449,18 @@ fun GlowSettingsOverlay(
                                 onValueChange = { customFeedUrl = it },
                                 singleLine = true,
                                 cursorBrush = SolidColor(Color(0xFF22C55E)),
-                                textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+                                textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
                                 modifier = Modifier.weight(1f),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(GlowTokens.Ink.copy(alpha = 0.08f))
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
                                         if (customFeedUrl.isEmpty()) {
-                                            Text("https://example.com/rss.xml", color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                            Text("https://example.com/rss.xml", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
                                         }
                                         inner()
                                     }
@@ -456,13 +487,13 @@ fun GlowSettingsOverlay(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("SPORTS SCORES (HOME PILL)")
 
                 SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("WEATHER (OPEN-METEO)")
 
@@ -471,7 +502,7 @@ fun GlowSettingsOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Temperature unit", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Temperature unit", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SegmentedChip(
                             label = "°F",
@@ -503,22 +534,22 @@ fun GlowSettingsOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                            .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (cityInput.isEmpty()) {
-                                Text("Type city name (e.g. Seattle)…", color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp)
+                                Text("Type city name (e.g. Seattle)…", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 13.sp)
                             }
                             BasicTextField(
                                 value = cityInput,
                                 onValueChange = { cityInput = it },
                                 singleLine = true,
                                 cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                                textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 13.sp),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { onSearchCity(cityInput) }),
                                 modifier = Modifier.fillMaxWidth()
@@ -544,7 +575,7 @@ fun GlowSettingsOverlay(
                     } else if (uiState.citySearchPerformed && !uiState.isSearchingCity && uiState.citySearchResults.isEmpty()) {
                         Text(
                             text = "No matching cities found.",
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = GlowTokens.Ink.copy(alpha = 0.65f),
                             fontSize = 11.5.sp
                         )
                     }
@@ -554,18 +585,18 @@ fun GlowSettingsOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.09f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.09f))
                                 .clickable { onSelectCity(city) }
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(city.displayName, color = Color.White, fontSize = 12.5.sp)
+                            Text(city.displayName, color = GlowTokens.Ink, fontSize = 12.5.sp)
                             Text("Select", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
 
                 SectionHeader("PIXEL 10 PRO PERMISSIONS & SETUP")
 
@@ -617,13 +648,13 @@ fun GlowSettingsOverlay(
                 ) {
                     Text(
                         text = "Sideloaded APK? Restricted setting blocked?",
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "Tap here to open Glow's App Info → tap ⋮ (top-right) → \"Allow restricted settings\", then return to enable Notification Access or Swipe-Down Shade.",
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = GlowTokens.Ink.copy(alpha = 0.78f),
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp
                     )
@@ -656,14 +687,14 @@ private fun SegmentedChip(
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) Color.White else Color.White.copy(alpha = 0.12f))
+            .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.88f),
+            color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink.copy(alpha = 0.88f),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -683,17 +714,17 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp, lineHeight = 15.sp)
+            Text(title, color = GlowTokens.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp, lineHeight = 15.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = GlowTokens.Ink,
                 checkedTrackColor = Color(0xFF38BDF8),
-                uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
+                uncheckedThumbColor = GlowTokens.Ink.copy(alpha = 0.8f),
+                uncheckedTrackColor = GlowTokens.Ink.copy(alpha = 0.2f)
             )
         )
     }
@@ -710,15 +741,15 @@ private fun PermissionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.09f))
+            .background(GlowTokens.Ink.copy(alpha = 0.09f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp, lineHeight = 15.sp)
+            Text(title, color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.sp, lineHeight = 15.sp)
         }
         Text(
             text = if (active) "Active" else "Enable",

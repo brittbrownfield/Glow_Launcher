@@ -320,9 +320,9 @@ private fun GlowBottomSheetBackdrop(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1A2938).copy(alpha = 0.88f),
-                        Color(0xFF0E1722).copy(alpha = 0.93f),
-                        Color(0xFF080E16).copy(alpha = 0.96f)
+                        GlowTokens.SheetTop,
+                        GlowTokens.SheetMid,
+                        GlowTokens.SheetBottom
                     )
                 )
             )

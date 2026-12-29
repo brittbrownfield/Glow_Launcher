@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.settings
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +50,7 @@ fun NewsTopicsSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "Headlines from Google News. Tap topics to add or remove them.",
-            color = Color.White.copy(alpha = 0.62f),
+            color = GlowTokens.Ink.copy(alpha = 0.62f),
             fontSize = 11.5.sp
         )
 
@@ -67,7 +68,7 @@ fun NewsTopicsSection(
             }
         }
 
-        Text("Local news", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text("Local news", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         val savedCity = settings.localNewsCity
         val cityChanged = cityInput.trim() != savedCity
         InputRow(
@@ -86,13 +87,13 @@ fun NewsTopicsSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Showing local news for $savedCity",
-                    color = Color.White.copy(alpha = 0.62f),
+                    color = GlowTokens.Ink.copy(alpha = 0.62f),
                     fontSize = 11.5.sp,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     "Turn off",
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = GlowTokens.Ink.copy(alpha = 0.55f),
                     fontSize = 11.5.sp,
                     modifier = Modifier
                         .clip(CircleShape)
@@ -105,7 +106,7 @@ fun NewsTopicsSection(
             }
         }
 
-        Text("Follow a topic", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text("Follow a topic", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         InputRow(
             value = topicInput,
             placeholder = "e.g. Pixel, Taylor Swift, AI",
@@ -140,11 +141,11 @@ fun NewsTopicsSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("News about my teams", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                Text("News about my teams", color = GlowTokens.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (settings.favoriteTeams.isEmpty()) "Add teams under Sports scores first"
                     else settings.favoriteTeams.joinToString { it.name },
-                    color = Color.White.copy(alpha = 0.62f),
+                    color = GlowTokens.Ink.copy(alpha = 0.62f),
                     fontSize = 11.5.sp
                 )
             }
@@ -152,10 +153,10 @@ fun NewsTopicsSection(
                 checked = settings.teamNews,
                 onCheckedChange = { on -> onUpdateSettings { it.copy(teamNews = on) } },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = GlowTokens.Ink,
                     checkedTrackColor = Color(0xFF38BDF8),
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
+                    uncheckedThumbColor = GlowTokens.Ink.copy(alpha = 0.8f),
+                    uncheckedTrackColor = GlowTokens.Ink.copy(alpha = 0.2f)
                 )
             )
         }
@@ -166,13 +167,13 @@ fun NewsTopicsSection(
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
-        color = if (on) Color.White else Color.White.copy(alpha = 0.75f),
+        color = if (on) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.75f),
         fontSize = 12.sp,
         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (on) NewsGreen.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.09f))
-            .border(1.dp, if (on) NewsGreen.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f), CircleShape)
+            .background(if (on) NewsGreen.copy(alpha = 0.32f) else GlowTokens.Ink.copy(alpha = 0.09f))
+            .border(1.dp, if (on) NewsGreen.copy(alpha = 0.85f) else GlowTokens.Ink.copy(alpha = 0.18f), CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     )
@@ -197,24 +198,24 @@ private fun InputRow(
             onValueChange = onValueChange,
             singleLine = true,
             cursorBrush = SolidColor(NewsGreen),
-            textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+            textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
             modifier = Modifier.weight(1f),
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(GlowTokens.Ink.copy(alpha = 0.08f))
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    if (value.isEmpty()) Text(placeholder, color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                    if (value.isEmpty()) Text(placeholder, color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
                     inner()
                 }
             }
         )
         Text(
             actionLabel,
-            color = if (actionEnabled) Color.White else Color(0xFF86EFAC),
+            color = if (actionEnabled) GlowTokens.Ink else Color(0xFF86EFAC),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier

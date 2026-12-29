@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -39,7 +40,7 @@ fun weatherGlowColor(weather: WeatherSnapshot?): Color {
     val code = weather.weatherCode
     return when {
         code in 95..99 -> Color(0xFFA78BFA)
-        code in 71..77 || code in 85..86 -> Color(0xFFBAE6FD)
+        code in 71..77 || code in 85..86 -> (if (com.glowlauncher.ui.theme.GlowTheme.isDay) Color(0xFF0369A1) else Color(0xFFBAE6FD))
         code in 51..67 || code in 80..82 -> Color(0xFF38BDF8)
         weather.isNight -> Color(0xFF6366F1)
         code == 3 || code in 45..48 -> Color(0xFFB4C2D6)
@@ -80,7 +81,7 @@ fun GlowWeatherCard(
                 Column {
                     Text(
                         text = "WEATHER",
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = GlowTokens.Ink.copy(alpha = 0.65f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.sp
@@ -88,11 +89,11 @@ fun GlowWeatherCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (isLoading) "Updating forecast…" else "Tap to refresh or set city in Settings",
-                        color = Color.White.copy(alpha = 0.90f),
+                        color = GlowTokens.Ink.copy(alpha = 0.90f),
                         fontSize = 13.sp
                     )
                 }
-                Text(text = "☾", fontSize = 24.sp, color = Color(0xFFFDE68A))
+                Text(text = "☾", fontSize = 24.sp, color = (if (com.glowlauncher.ui.theme.GlowTheme.isDay) Color(0xFFD97706) else Color(0xFFFDE68A)))
             }
             return@GlowOverlayPanel
         }
@@ -111,7 +112,7 @@ fun GlowWeatherCard(
             Column {
                 Text(
                     text = "${weather.locationLabel.uppercase()} · ${if (weather.isNight) "TONIGHT" else "TODAY"}",
-                    color = Color(0xFFBAE6FD),
+                    color = (if (com.glowlauncher.ui.theme.GlowTheme.isDay) Color(0xFF0369A1) else Color(0xFFBAE6FD)),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
@@ -122,13 +123,13 @@ fun GlowWeatherCard(
                 ) {
                     Text(
                         text = "${currentTemp}°",
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 36.sp,
                         fontWeight = FontWeight.Light
                     )
                     Text(
                         text = "$condition · H ${highTemp}° L ${lowTemp}°",
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = GlowTokens.Ink.copy(alpha = 0.85f),
                         fontSize = 13.sp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
@@ -139,16 +140,16 @@ fun GlowWeatherCard(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .background(GlowTokens.Ink.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = symbol, fontSize = 20.sp, color = Color(0xFFFDE68A))
+                Text(text = symbol, fontSize = 20.sp, color = (if (com.glowlauncher.ui.theme.GlowTheme.isDay) Color(0xFFD97706) else Color(0xFFFDE68A)))
             }
         }
 
         if (weather.hourly.isNotEmpty() && !compact) {
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.16f))
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -160,24 +161,24 @@ fun GlowWeatherCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.09f))
+                            .background(GlowTokens.Ink.copy(alpha = 0.09f))
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = slot.label,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = GlowTokens.Ink.copy(alpha = 0.65f),
                             fontSize = 11.sp
                         )
                         Text(
                             text = OpenMeteoClient.weatherSymbol(slot.weatherCode, slot.isNight),
                             fontSize = 14.sp,
-                            color = Color.White
+                            color = GlowTokens.Ink
                         )
                         Text(
                             text = "${OpenMeteoClient.formatTemp(slot.tempC, unit)}°",
-                            color = Color.White,
+                            color = GlowTokens.Ink,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )

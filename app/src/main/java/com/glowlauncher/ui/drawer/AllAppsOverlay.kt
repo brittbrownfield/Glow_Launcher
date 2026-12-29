@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.drawer
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.isImeVisible
@@ -405,7 +406,7 @@ fun AllAppsOverlay(
                             .width(42.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.45f))
+                            .background(GlowTokens.Ink.copy(alpha = 0.45f))
                     )
                 }
 
@@ -414,8 +415,8 @@ fun AllAppsOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                        .border(1.dp, GlowTokens.Ink.copy(alpha = 0.28f), CircleShape)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -423,14 +424,14 @@ fun AllAppsOverlay(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search apps",
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = GlowTokens.Ink.copy(alpha = 0.72f),
                         modifier = Modifier.size(19.dp)
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
                                 text = "Search",
-                                color = Color.White.copy(alpha = 0.56f),
+                                color = GlowTokens.Ink.copy(alpha = 0.56f),
                                 fontSize = 15.sp
                             )
                         }
@@ -439,7 +440,7 @@ fun AllAppsOverlay(
                             onValueChange = onQueryChange,
                             singleLine = true,
                             cursorBrush = SolidColor(baseBorderGlow),
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                            textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 15.sp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
                                 onGo = {
@@ -461,7 +462,7 @@ fun AllAppsOverlay(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Clear search",
-                            tint = Color.White.copy(alpha = 0.78f),
+                            tint = GlowTokens.Ink.copy(alpha = 0.78f),
                             modifier = Modifier
                                 .size(19.dp)
                                 .clickable { onQueryChange("") }
@@ -498,7 +499,7 @@ fun AllAppsOverlay(
                         ) {
                             Text(
                                 text = "SUGGESTED FOR YOU",
-                                color = Color.White.copy(alpha = 0.62f),
+                                color = GlowTokens.Ink.copy(alpha = 0.62f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
@@ -539,7 +540,7 @@ fun AllAppsOverlay(
                             contentType = "divider"
                         ) {
                             HorizontalDivider(
-                                color = Color.White.copy(alpha = 0.14f),
+                                color = GlowTokens.Ink.copy(alpha = 0.14f),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             )
                         }
@@ -562,7 +563,7 @@ fun AllAppsOverlay(
                             } else {
                                 "ALL APPS"
                             },
-                            color = Color.White.copy(alpha = 0.58f),
+                            color = GlowTokens.Ink.copy(alpha = 0.58f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp
@@ -583,7 +584,7 @@ fun AllAppsOverlay(
                             ) {
                                 Text(
                                     text = "No apps match \"${uiState.searchQuery.trim()}\"",
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    color = GlowTokens.Ink.copy(alpha = 0.65f),
                                     fontSize = 13.sp
                                 )
                             }
@@ -654,7 +655,7 @@ fun AllAppsOverlay(
                                         trailing = {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 RowButton("Allow", Color(0xFF22C55E)) { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
-                                                RowButton("✕", Color.White) {
+                                                RowButton("✕", GlowTokens.Ink) {
                                                     contactsPromptHidden = true
                                                     searchPrefs.edit().putBoolean("hide_contacts_prompt", true).apply()
                                                 }
@@ -863,13 +864,13 @@ private fun AlphabetScrubberRail(
                     .offset { IntOffset(-rightMarginPx, topYPx) }
                     .size(bubbleSizeDp)
                     .clip(CircleShape)
-                    .background(Color(0xFF101C28).copy(alpha = 0.94f))
+                    .background(GlowTokens.SheetMid)
                     .border(1.5.dp, accentColorProvider().copy(alpha = 0.92f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = activeScrub.toString(),
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -919,12 +920,12 @@ private fun AlphabetScrubberRail(
                         .fillMaxWidth()
                         .padding(horizontal = 2.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Color.White else Color.Transparent),
+                        .background(if (isSelected) GlowTokens.Ink else Color.Transparent),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = letter.toString(),
-                        color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.56f),
+                        color = if (isSelected) GlowTokens.InkInverse else GlowTokens.Ink.copy(alpha = 0.56f),
                         fontSize = if (isSelected) 10.sp else 9.sp,
                         fontWeight = FontWeight.Bold
                     )

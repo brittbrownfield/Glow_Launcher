@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,19 +68,19 @@ fun AppActionSheet(
         ) {
             Text(
                 text = app.label,
-                color = Color.White,
+                color = GlowTokens.Ink,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             if (isPinnedHome || isPinnedDock) {
                 Text(
                     text = "Tip: Hold and drag any icon to move it directly",
-                    color = Color.White.copy(alpha = 0.62f),
+                    color = GlowTokens.Ink.copy(alpha = 0.62f),
                     fontSize = 11.sp
                 )
             }
             Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.16f))
             Spacer(Modifier.height(8.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -106,12 +107,12 @@ fun AppActionSheet(
                     }
                 }
                 HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.14f),
+                    color = GlowTokens.Ink.copy(alpha = 0.14f),
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
                 ActionMenuRow(
                     label = "App info",
-                    accent = Color.White,
+                    accent = GlowTokens.Ink,
                     onClick = { onAppInfo(); onDismiss() }
                 )
                 ActionMenuRow(
@@ -129,14 +130,14 @@ fun AppActionSheet(
 private fun ActionMenuRow(
     label: String,
     accent: Color,
-    textColor: Color = Color.White,
+    textColor: Color = GlowTokens.Ink,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.10f))
+            .background(GlowTokens.Ink.copy(alpha = 0.10f))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

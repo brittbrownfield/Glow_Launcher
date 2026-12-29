@@ -51,5 +51,9 @@ data class GlowSettings(
     /** Home pill: "swap" (date half shows what's timely) or "grow" (second line slides out). */
     val smartPillStyle: String = "grow",
     /** Page 2 weather card: full (with hourly) or compact. */
-    val weatherCardCompact: Boolean = false
+    val weatherCardCompact: Boolean = false,
+    /** "auto" (sunrise/sunset), "day" or "night". */
+    val themeMode: String = "auto",
+    /** Music shows inside the smart pill (true) or as its own card (false). */
+    val musicInPill: Boolean = true
 )

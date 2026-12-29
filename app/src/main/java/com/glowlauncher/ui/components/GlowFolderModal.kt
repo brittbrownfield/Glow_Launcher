@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -110,7 +111,7 @@ fun GlowFolderModal(
                     singleLine = true,
                     cursorBrush = SolidColor(glowColor),
                     textStyle = TextStyle(
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
@@ -122,7 +123,7 @@ fun GlowFolderModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(GlowTokens.Ink.copy(alpha = 0.08f))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
@@ -138,12 +139,12 @@ fun GlowFolderModal(
                 val auto = folder.glowColor == null
                 Text(
                     "Auto",
-                    color = if (auto) Color.Black else Color.White,
+                    color = if (auto) GlowTokens.InkInverse else GlowTokens.Ink,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (auto) Color.White else Color.White.copy(alpha = 0.12f))
+                        .background(if (auto) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.12f))
                         .clickable { onSetGlow(null) }
                         .padding(horizontal = 9.dp, vertical = 5.dp)
                 )
@@ -154,7 +155,7 @@ fun GlowFolderModal(
                             .size(if (selected) 24.dp else 20.dp)
                             .clip(CircleShape)
                             .background(Color(argb))
-                            .border(if (selected) 2.dp else 0.dp, Color.White, CircleShape)
+                            .border(if (selected) 2.dp else 0.dp, GlowTokens.Ink, CircleShape)
                             .clickable { onSetGlow(argb) }
                     )
                 }
@@ -204,14 +205,14 @@ fun GlowFolderModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+                        .background(GlowTokens.Ink.copy(alpha = 0.10f))
+                        .border(1.dp, GlowTokens.Ink.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = chosen.label,
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -221,7 +222,7 @@ fun GlowFolderModal(
                     ) {
                         Text(
                             text = "Move to Home",
-                            color = Color.White,
+                            color = GlowTokens.Ink,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
@@ -235,12 +236,12 @@ fun GlowFolderModal(
                         )
                         Text(
                             text = "Remove",
-                            color = Color.White,
+                            color = GlowTokens.Ink,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.14f))
                                 .clickable {
                                     onRemoveAppFromFolder(chosen.key, false)
                                     selectedAppForAction = null
@@ -249,11 +250,11 @@ fun GlowFolderModal(
                         )
                         Text(
                             text = "App Info",
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = GlowTokens.Ink.copy(alpha = 0.85f),
                             fontSize = 11.5.sp,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(GlowTokens.Ink.copy(alpha = 0.10f))
                                 .clickable {
                                     onDismiss()
                                     onOpenAppInfo(chosen.packageName)

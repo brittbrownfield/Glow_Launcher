@@ -744,11 +744,22 @@ private fun AdaptiveTopHeader(
         }
         val noRipple = remember { MutableInteractionSource() }
         val noRipple2 = remember { MutableInteractionSource() }
+        // Music can live inside the pill as its own line (with art and controls).
+        val pillMusic = nowPlaying?.takeIf { uiState.settings.musicInPill }
+        val musicGlow = pillMusic?.let { np ->
+            np.artColor?.let { Color(it) } ?: Color(
+                uiState.glowColorsByPackage[np.packageName] ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
+            )
+        }
+        val expanded = (growStyle && current != null) || pillMusic != null
         GlowFrostedPill(
-            accentColor = current?.glow ?: weatherAccent,
-            cornerRadius = if (growStyle && current != null) 24.dp else 999.dp,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+            accentColor = current?.glow ?: musicGlow ?: weatherAccent,
+            cornerRadius = if (expanded) 24.dp else 999.dp,
+            contentPadding = PaddingValues(horizontal = if (pillMusic != null) 14.dp else 20.dp, vertical = 11.dp),
+            modifier = if (pillMusic != null) Modifier.fillMaxWidth() else Modifier
         ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.animateContentSize()) {
+           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // Size changes animate inside the pill; animating the pill itself clips its glow
             // into a box.
             if (growStyle) {
@@ -759,9 +770,9 @@ private fun AdaptiveTopHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable(interactionSource = noRipple, indication = null, onClick = onWeatherClick)
                     ) {
-                        Text(weatherLabel, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
-                        Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(weatherLabel, color = GlowTokens.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("|", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 16.sp)
+                        Text(dateText, color = GlowTokens.Ink.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
                     AnimatedVisibility(
                         visible = current != null,
@@ -773,7 +784,7 @@ private fun AdaptiveTopHeader(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 Modifier.padding(vertical = 8.dp).width(120.dp).height(1.dp)
-                                    .background((current?.glow ?: Color.White).copy(alpha = 0.35f))
+                                    .background((current?.glow ?: GlowTokens.Ink).copy(alpha = 0.35f))
                             )
                             AnimatedContent(
                                 targetState = lastItem,
@@ -791,14 +802,14 @@ private fun AdaptiveTopHeader(
                 // Swap: the date half turns into whatever is timely.
                 Text(
                     text = if (current != null) compactWeather else weatherLabel,
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(interactionSource = noRipple, indication = null, onClick = onWeatherClick)
                 )
-                Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
+                Text("|", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 16.sp)
                 AnimatedContent(
                     targetState = current,
                     transitionSpec = {
@@ -809,15 +820,39 @@ private fun AdaptiveTopHeader(
                     modifier = Modifier.animateContentSize().clickable(interactionSource = noRipple2, indication = null, onClick = openCurrent)
                 ) { item ->
                     if (item == null) {
-                        Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(dateText, color = GlowTokens.Ink.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     } else {
                         TickerItemRow(item, textSize = 15.sp)
                     }
                 }
             }
+           }
+            AnimatedVisibility(
+                visible = pillMusic != null,
+                enter = fadeIn(tween(300)) + expandVertically(tween(350)),
+                exit = fadeOut(tween(250)) + shrinkVertically(tween(300))
+            ) {
+                var lastMusic by remember { mutableStateOf(pillMusic) }
+                if (pillMusic != null) lastMusic = pillMusic
+                lastMusic?.let { np ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.padding(top = 9.dp, bottom = 8.dp).fillMaxWidth(0.5f).height(1.dp)
+                                .background((musicGlow ?: GlowTokens.Ink).copy(alpha = 0.35f))
+                        )
+                        MusicLine(
+                            np = np,
+                            appIcon = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.let { iconProviderForHeader(it.key) },
+                            appLabel = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.label,
+                            onTogglePlayPause = onTogglePlayPause
+                        )
+                    }
+                }
+            }
+          }
         }
 
-        if (nowPlaying != null) {
+        if (nowPlaying != null && !uiState.settings.musicInPill) {
             val appGlow = Color(
                 uiState.glowColorsByPackage[nowPlaying.packageName]
                     ?: BrandGlowColors.selectGlowColor(nowPlaying.packageName, emptyList())
@@ -853,14 +888,14 @@ private fun AdaptiveTopHeader(
                         if (icon != null) {
                             androidx.compose.foundation.Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
                         } else {
-                            Text("♪", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("♪", color = GlowTokens.Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = nowPlaying.title,
-                        color = Color.White,
+                        color = GlowTokens.Ink,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -868,7 +903,7 @@ private fun AdaptiveTopHeader(
                     )
                     Text(
                         text = listOfNotNull(nowPlaying.artist.takeIf { it.isNotBlank() }, appIcon?.label).joinToString(" · "),
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = GlowTokens.Ink.copy(alpha = 0.75f),
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -999,18 +1034,18 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
                 Box(Modifier.size(8.dp).clip(CircleShape).background(item.glow))
                 Text(
                     text = item.text,
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text("←", color = Color.White.copy(alpha = 0.7f), fontSize = textSize, fontWeight = FontWeight.Bold)
+                Text("←", color = GlowTokens.Ink.copy(alpha = 0.7f), fontSize = textSize, fontWeight = FontWeight.Bold)
             }
             is TickerItem.Event -> {
                 Text(
                     text = if (item.event.startMs <= System.currentTimeMillis()) "NOW" else "UP NEXT",
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
@@ -1021,7 +1056,7 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
                 )
                 Text(
                     text = item.text,
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1033,18 +1068,18 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
                 val live = item.game.state == GameState.LIVE
                 Text(
                     text = if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
-                    color = if (live) Color.White else Color.White.copy(alpha = 0.75f),
+                    color = if (live) Color.White else GlowTokens.Ink.copy(alpha = 0.75f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (live) Color(0xFFFF3B5C) else Color.White.copy(alpha = 0.14f))
+                        .background(if (live) Color(0xFFFF3B5C) else GlowTokens.Ink.copy(alpha = 0.14f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
                 Text(
                     text = item.text,
-                    color = Color.White,
+                    color = GlowTokens.Ink,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1577,10 +1612,60 @@ private fun MediaButton(glyph: String, small: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(if (small) 30.dp else 36.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (small) 0.10f else 0.22f))
+            .background(GlowTokens.Ink.copy(alpha = if (small) 0.10f else 0.22f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(glyph, color = Color.White, fontSize = if (small) 11.sp else 12.sp, fontWeight = FontWeight.Bold)
+        Text(glyph, color = GlowTokens.Ink, fontSize = if (small) 11.sp else 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** One line of music inside the smart pill: art, song · artist, and controls. */
+@Composable
+private fun MusicLine(
+    np: NowPlayingState,
+    appIcon: ImageBitmap?,
+    appLabel: String?,
+    onTogglePlayPause: () -> Unit
+) {
+    val context = LocalContext.current
+    val art = remember(np.art) { np.art?.asImageBitmap() }
+    val noRipple = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(interactionSource = noRipple, indication = null) { GlowNotificationService.openPlayer(context, np.packageName) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)).background(GlowTokens.Ink.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    art != null -> androidx.compose.foundation.Image(
+                        bitmap = art, contentDescription = "Album art",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(38.dp)
+                    )
+                    appIcon != null -> androidx.compose.foundation.Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(28.dp))
+                    else -> Text("♪", color = GlowTokens.Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(np.title, color = GlowTokens.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(np.artist.takeIf { it.isNotBlank() }, appLabel).joinToString(" · "),
+                    color = GlowTokens.Ink.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        MediaButton("⏮", small = true) { GlowNotificationService.skipPrevious() }
+        MediaButton(if (np.isPlaying) "❚❚" else "▶", small = false, onClick = onTogglePlayPause)
+        MediaButton("⏭", small = true) { GlowNotificationService.skipNext() }
     }
 }

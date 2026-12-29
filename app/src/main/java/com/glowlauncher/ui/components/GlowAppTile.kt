@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.ui.theme.GlowTheme
+import com.glowlauncher.ui.theme.LocalOnGlass
 import androidx.compose.runtime.State
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -259,7 +261,7 @@ fun GlowAppTile(
         if (showLabel) {
             Text(
                 text = app.label,
-                color = Color.White.copy(alpha = if (dimmed) 0.42f else 0.94f),
+                color = (if (LocalOnGlass.current) GlowTokens.Ink else Color.White).copy(alpha = if (dimmed) 0.42f else 0.94f),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -267,7 +269,7 @@ fun GlowAppTile(
                 textAlign = TextAlign.Center,
                 style = TextStyle(
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.88f),
+                        color = Color.Black.copy(alpha = if (LocalOnGlass.current && GlowTheme.isDay) 0f else 0.88f),
                         offset = Offset(0f, 1.5f),
                         blurRadius = 6f
                     )
@@ -458,7 +460,7 @@ fun DrawerAppTile(
 
         Text(
             text = labelText,
-            color = if (flareStrength > 0.35f) Color.White else Color.White.copy(alpha = 0.94f),
+            color = (if (LocalOnGlass.current) GlowTokens.Ink else Color.White).copy(alpha = if (flareStrength > 0.35f) 1f else 0.94f),
             fontSize = labelFontSize,
             fontWeight = if (flareStrength > 0.35f || ambientHalo) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,

@@ -1,5 +1,11 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.ui.theme.GlowTokens
+import com.glowlauncher.ui.theme.LocalOnGlass
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,19 +67,27 @@ fun GlowFolderTile(
         Box(
             modifier = Modifier
                 .size(iconSize)
-                .drawBehind {
-                    val radius = size.minDimension * 0.82f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to glowColor.copy(alpha = haloAlpha),
-                            0.60f to glowColor.copy(alpha = haloAlpha * 0.55f),
-                            1.0f to Color.Transparent,
-                            center = center,
-                            radius = radius
-                        ),
-                        radius = radius,
-                        center = center
-                    )
+                .drawWithCache {
+                    // Same blurred halo as app icons, shaped like the folder (a plain gradient
+                    // was hidden under the folder's own glass).
+                    val outerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        maskFilter = android.graphics.BlurMaskFilter(14.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                        color = glowColor.copy(alpha = haloAlpha).toArgb()
+                    }
+                    val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        style = android.graphics.Paint.Style.STROKE
+                        strokeWidth = 3.dp.toPx()
+                        maskFilter = android.graphics.BlurMaskFilter(4.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                        color = glowColor.copy(alpha = (haloAlpha + 0.2f).coerceAtMost(1f)).toArgb()
+                    }
+                    val spread = 4.dp.toPx()
+                    val corner = 18.dp.toPx()
+                    onDrawBehind {
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawRoundRect(-spread, -spread, size.width + spread, size.height + spread, corner + spread, corner + spread, outerPaint)
+                            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, corner, corner, rimPaint)
+                        }
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -157,7 +171,7 @@ fun GlowFolderTile(
 
         Text(
             text = folder.name,
-            color = Color.White.copy(alpha = 0.94f),
+            color = (if (LocalOnGlass.current) GlowTokens.Ink else Color.White).copy(alpha = 0.94f),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
