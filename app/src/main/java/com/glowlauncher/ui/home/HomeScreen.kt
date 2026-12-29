@@ -927,10 +927,8 @@ private fun rememberTickerItems(
             val now = System.currentTimeMillis()
             // Only games that matter right now: live, starting within 24 hours, or just finished.
             games.filter { gameIsTimely(it, now) }.forEach { game ->
-                val glow = when (game.state) {
-                    GameState.LIVE -> Color(0xFFFF3B5C)
-                    else -> teamColor(game.team.colorHex)
-                }
+                // Always the team's own color (Cowboys blue, Chiefs red); the LIVE tag stays red.
+                val glow = teamColor(game.team.colorHex)
                 add(TickerItem.Game(game, EspnScores.formatPill(game, nowMs = now), glow))
             }
         }
@@ -1042,8 +1040,18 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
     }
 }
 
+/**
+ * A team's color, brightened enough to glow: ESPN's colors are often near-black (Cowboys navy),
+ * so dark ones keep their hue and get lifted. Grays and blacks fall back to soft white.
+ */
 private fun teamColor(hex: String): Color = runCatching {
-    Color(android.graphics.Color.parseColor("#" + hex.removePrefix("#")))
+    val argb = android.graphics.Color.parseColor("#" + hex.removePrefix("#"))
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb, hsv)
+    if (hsv[1] < 0.15f) return@runCatching Color(0xFFE2E8F0)
+    hsv[1] = hsv[1].coerceAtLeast(0.65f)
+    hsv[2] = hsv[2].coerceAtLeast(0.92f)
+    Color(android.graphics.Color.HSVToColor(hsv))
 }.getOrDefault(Color(0xFF818CF8))
 
 @Composable
