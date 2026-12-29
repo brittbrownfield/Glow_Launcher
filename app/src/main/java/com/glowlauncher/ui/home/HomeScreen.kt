@@ -696,22 +696,25 @@ private fun AdaptiveTopHeader(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Main pill: a little larger, with breathing room before the ticker below.
         GlowFrostedPill(
             accentColor = weatherAccent,
-            modifier = Modifier.animateContentSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
             onClick = onWeatherClick
         ) {
             Text(
                 text = weatherLabel,
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
-            Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
+            Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
+
+        Spacer(Modifier.height(4.dp))
 
         GlowTickerPill(
             uiState = uiState,
@@ -847,8 +850,6 @@ private fun GlowTickerPill(
             is TickerItem.Game -> current.glow
         },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-        // Grows and shrinks evenly from the center as the text changes.
-        modifier = Modifier.animateContentSize(),
         onClick = {
             when (current) {
                 is TickerItem.CatchUp -> onOpenCatchUp()
@@ -862,6 +863,8 @@ private fun GlowTickerPill(
                 (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
             },
             contentKey = { it.key + it.hashCode() },
+            // Size animates inside the pill (the pill itself isn't clipped, so its glow stays round).
+            modifier = Modifier.animateContentSize(),
             label = "ticker"
         ) { item ->
             Row(
@@ -956,17 +959,17 @@ private fun HomeRightPage(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // The scroll area spans the full width and insets its content, so card glows have room
+        // to spread instead of being clipped into a box at the scroll edges.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = true)
                 .verticalScroll(rememberScrollState())
-                .padding(top = 12.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showWeather) {
@@ -1045,7 +1048,7 @@ private fun HomeRightPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = bottomPadding)
+                .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding)
         ) {
             GridMatrix(
                 page = pageIndex,

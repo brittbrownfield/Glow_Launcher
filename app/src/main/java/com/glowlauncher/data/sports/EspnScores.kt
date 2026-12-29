@@ -46,6 +46,17 @@ object EspnScores {
     private fun JsonObject.str(key: String): String =
         runCatching { this[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
 
+    /** Scoreboards give the score as "21"; team schedules give {"value":21,"displayValue":"21"}. */
+    private fun JsonObject.score(): String {
+        val raw = this["score"] ?: return ""
+        if (raw is kotlinx.serialization.json.JsonNull) return ""
+        (raw as? JsonObject)?.let { o -> return o.str("displayValue").ifEmpty { o.str("value").substringBefore(".0") } }
+        return runCatching { raw.jsonPrimitive.content }.getOrDefault("")
+    }
+
+    /** Competitor's team id: under "team" on scoreboards, sometimes also directly as "id". */
+    private fun JsonObject.teamId(): String = this["team"].obj()?.str("id")?.ifEmpty { null } ?: str("id")
+
     /** Teams list from `/{league}/teams`. */
     fun parseTeams(body: String, league: String): List<FavoriteTeam> = runCatching {
         val root = json.parseToJsonElement(body).obj() ?: return emptyList()
@@ -84,15 +95,14 @@ object EspnScores {
             val startMs = parseTime(event.str("date"))
             val link = event["links"].arr()?.firstOrNull().obj()?.str("href").orEmpty()
             competitors.mapNotNull { mine ->
-                val teamObj = mine["team"].obj() ?: return@mapNotNull null
-                val fav = byId[teamObj.str("id")] ?: return@mapNotNull null
+                val fav = byId[mine.teamId()] ?: return@mapNotNull null
                 val other = competitors.firstOrNull { it !== mine } ?: return@mapNotNull null
                 TeamGame(
                     team = fav,
                     eventId = event.str("id"),
-                    teamScore = mine.str("score"),
+                    teamScore = mine.score(),
                     opponentAbbreviation = other["team"].obj()?.str("abbreviation").orEmpty(),
-                    opponentScore = other.str("score"),
+                    opponentScore = other.score(),
                     isHome = mine.str("homeAway") == "home",
                     state = state,
                     statusDetail = detail,
@@ -110,11 +120,11 @@ object EspnScores {
     }.getOrElse { runCatching { Instant.parse(raw).toEpochMilli() }.getOrDefault(0L) }
 
     /**
-     * One game per team, the one worth showing: live first, then a final from the last 18 hours,
+     * One game per team, the one worth showing: live first, then a final from the last 36 hours,
      * then the next game coming up.
      */
     fun pickHeadline(games: List<TeamGame>, nowMs: Long): List<TeamGame> {
-        val recentCutoff = nowMs - 18L * 3_600_000L
+        val recentCutoff = nowMs - 36L * 3_600_000L
         return games.groupBy { it.team.league to it.team.teamId }.values.mapNotNull { teamGames ->
             teamGames.firstOrNull { it.state == GameState.LIVE }
                 ?: teamGames.filter { it.state == GameState.FINAL && it.startMs >= recentCutoff }.maxByOrNull { it.startMs }
@@ -138,7 +148,9 @@ object EspnScores {
                     today.plusDays(1) -> "Tomorrow"
                     else -> start.format(DateTimeFormatter.ofPattern("EEE"))
                 }
-                "$me $sep $them · $day ${start.format(DateTimeFormatter.ofPattern("h:mm a"))}"
+                val time = if (game.statusDetail.contains("TBD", ignoreCase = true)) "TBD"
+                else start.format(DateTimeFormatter.ofPattern("h:mm a"))
+                "$me $sep $them · $day $time"
             }
         }
     }
@@ -169,27 +181,43 @@ object EspnScores {
         return teams
     }
 
-    /** Fetches yesterday through the next 7 days for each league that has a favorite team. */
+    /**
+     * For each league with a favorite: the current scoreboard (this week for football, today for
+     * other sports) plus yesterday's for late finals. Any team still missing a game gets its own
+     * season schedule, which always lists the next game.
+     */
     suspend fun refresh(favorites: List<FavoriteTeam>, nowMs: Long = System.currentTimeMillis()) {
         if (favorites.isEmpty()) {
             _gamesFlow.value = emptyList()
             return
         }
-        val today = LocalDate.now()
-        val fmt = DateTimeFormatter.BASIC_ISO_DATE
-        val range = "${today.minusDays(1).format(fmt)}-${today.plusDays(7).format(fmt)}"
+        val yesterday = LocalDate.now().minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE)
         val games = withContext(Dispatchers.IO) {
             coroutineScope {
-                favorites.groupBy { it.league }.map { (league, teams) ->
+                val boards = favorites.groupBy { it.league }.map { (league, teams) ->
                     async {
                         val college = league.contains("college")
-                        // College boards only list ranked games unless asked for every group.
-                        val extra = if (college) "&groups=${if (league.contains("football")) "80" else "50"}&limit=400" else ""
-                        get("$BASE/$league/scoreboard?dates=$range$extra")
-                            ?.let { parseScoreboard(it, teams) }
-                            .orEmpty()
+                        // College boards list only ranked games unless asked for every group.
+                        val groups = if (college) "groups=${if (league.contains("football")) "80" else "50"}&limit=400" else "limit=400"
+                        listOf(
+                            "$BASE/$league/scoreboard?$groups",
+                            "$BASE/$league/scoreboard?$groups&dates=$yesterday"
+                        ).flatMap { url -> get(url)?.let { parseScoreboard(it, teams) }.orEmpty() }
                     }
                 }.awaitAll().flatten()
+
+                val covered = pickHeadline(boards, nowMs).map { it.team.league to it.team.teamId }.toSet()
+                val fromSchedules = favorites
+                    .filter { (it.league to it.teamId) !in covered }
+                    .map { team ->
+                        async {
+                            get("$BASE/${team.league}/teams/${team.teamId}/schedule")
+                                ?.let { parseScoreboard(it, listOf(team)) }
+                                .orEmpty()
+                        }
+                    }.awaitAll().flatten()
+
+                (boards + fromSchedules).distinctBy { Triple(it.team.league, it.team.teamId, it.eventId) }
             }
         }
         // Keep the last good scores if the network failed this time.

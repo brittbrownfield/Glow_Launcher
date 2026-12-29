@@ -75,4 +75,36 @@ class EspnScoresTest {
         val teams = EspnScores.parseTeams(body, "football/nfl")
         assertEquals(listOf("Dallas Cowboys", "Philadelphia Eagles"), teams.map { it.name })
     }
+
+    /** Trimmed from a real ESPN team schedule: scores are objects, upcoming scores are null. */
+    @Test
+    fun parsesTeamScheduleShape() {
+        val schedule = """{"events":[
+          {"id":"401873154","date":"2026-12-28T01:20Z","links":[{"href":"https://www.espn.com/nfl/game/_/gameId/401873154/jaguars-cowboys"}],
+           "competitions":[{"status":{"type":{"state":"post","shortDetail":"Final"}},"competitors":[
+             {"id":"6","homeAway":"home","team":{"id":"6","abbreviation":"DAL"},"score":{"value":24.0,"displayValue":"24"}},
+             {"id":"30","homeAway":"away","team":{"id":"30","abbreviation":"JAX"},"score":{"value":30.0,"displayValue":"30"}}]}]},
+          {"id":"401873165","date":"2027-01-03T18:00Z",
+           "competitions":[{"status":{"type":{"state":"pre","shortDetail":"1/3 - 1:00 PM EST"}},"competitors":[
+             {"id":"6","homeAway":"home","team":{"id":"6","abbreviation":"DAL"},"score":null},
+             {"id":"19","homeAway":"away","team":{"id":"19","abbreviation":"NYG"},"score":null}]}]},
+          {"id":"401873175","date":"2027-01-10T05:00Z",
+           "competitions":[{"status":{"type":{"state":"pre","shortDetail":"TBD"}},"competitors":[
+             {"id":"28","homeAway":"home","team":{"id":"28","abbreviation":"WSH"}},
+             {"id":"6","homeAway":"away","team":{"id":"6","abbreviation":"DAL"}}]}]}
+        ]}"""
+        val games = EspnScores.parseScoreboard(schedule, listOf(dal))
+        assertEquals(3, games.size)
+        val final = games.first { it.eventId == "401873154" }
+        assertEquals("24", final.teamScore)
+        assertEquals("30", final.opponentScore)
+        // Two days later the final has aged out, so the next game shows.
+        val now = final.startMs + 44L * 3_600_000L
+        val pick = EspnScores.pickHeadline(games, now).single()
+        assertEquals("401873165", pick.eventId)
+        assertEquals("", pick.teamScore)
+        assertEquals("DAL vs NYG · Sun 6:00 PM", EspnScores.formatPill(pick, ZoneOffset.UTC, now))
+        val tbd = games.first { it.eventId == "401873175" }
+        assertTrue(EspnScores.formatPill(tbd, ZoneOffset.UTC, now).endsWith("TBD"))
+    }
 }
