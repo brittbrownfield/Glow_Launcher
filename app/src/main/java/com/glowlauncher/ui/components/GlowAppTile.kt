@@ -247,3 +247,114 @@ fun GlowAppTile(
         }
     }
 }
+
+/**
+ * Lightweight 120Hz app tile for the scrolling All Apps grid:
+ * avoids per-item Animatables, press-state coroutines, BlurMaskFilter passes,
+ * and blurred text shadows so fast-flinging 190+ apps stays butter smooth.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DrawerAppTile(
+    app: AppEntry,
+    iconBitmap: ImageBitmap?,
+    glowColor: Color,
+    unreadCount: Int,
+    unreadBoostEnabled: Boolean,
+    showPinDot: Boolean,
+    isHighlighted: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 56.dp
+) {
+    val labelText = remember(app.label, showPinDot) {
+        if (showPinDot) "• ${app.label}" else app.label
+    }
+
+    Column(
+        modifier = modifier
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(iconSize),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(iconSize)
+                    .then(
+                        if (isHighlighted) {
+                            Modifier.border(2.dp, glowColor.copy(alpha = 0.95f), CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(iconSize)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(iconSize)
+                            .background(glowColor.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = app.label.take(1).uppercase(),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp
+                        )
+                    }
+                }
+            }
+
+            if (unreadCount > 0 && unreadBoostEnabled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                        .clip(CircleShape)
+                        .background(glowColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = labelText,
+            color = Color.White.copy(alpha = 0.94f),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+

@@ -28,6 +28,31 @@ object AppDrawerFilter {
         return if (hasHash) listOf('#') + alpha else alpha
     }
 
+    fun buildLetterIndexMap(sortedApps: List<AppEntry>): Map<Char, Int> {
+        if (sortedApps.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<Char, Int>(28)
+        sortedApps.forEachIndexed { index, app ->
+            val letter = indexLetterFor(app.label)
+            if (letter !in result) {
+                result[letter] = index
+            }
+        }
+        return result
+    }
+
+    fun resolveVisibleLetter(
+        sortedApps: List<AppEntry>,
+        alphaStartOffset: Int,
+        firstVisibleGridIndex: Int,
+        visibleGridIndices: List<Int>
+    ): Char? {
+        if (sortedApps.isEmpty()) return null
+        val firstAlphaGridIndex = visibleGridIndices.firstOrNull { it >= alphaStartOffset }
+            ?: firstVisibleGridIndex.coerceAtLeast(alphaStartOffset)
+        val alphaIdx = (firstAlphaGridIndex - alphaStartOffset).coerceIn(0, sortedApps.lastIndex)
+        return indexLetterFor(sortedApps[alphaIdx].label)
+    }
+
     fun resolveBorderColor(
         query: String,
         filteredApps: List<AppEntry>,

@@ -3,8 +3,11 @@ package com.glowlauncher.ui.drawer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,17 +20,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +42,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,26 +57,31 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.domain.AppDrawerFilter
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
-import com.glowlauncher.ui.components.GlowAppTile
+import com.glowlauncher.ui.components.DrawerAppTile
 import com.glowlauncher.ui.components.GlowBottomSheetPanel
 import com.glowlauncher.ui.home.LauncherUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun AllAppsOverlay(
@@ -85,9 +96,6 @@ fun AllAppsOverlay(
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
-    var activeLetter by remember { mutableStateOf<Char?>(null) }
-    var scrubJob by remember { mutableStateOf<Job?>(null) }
     var isPullingDrawerDown by remember { mutableStateOf(false) }
 
     val borderGlow = Color(uiState.allAppsBorderColorArgb)
@@ -112,7 +120,7 @@ fun AllAppsOverlay(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (isAtTop() && available.y > 0f && source == NestedScrollSource.UserInput) {
+                if (available.y > 0f && source == NestedScrollSource.UserInput && isAtTop()) {
                     isPullingDrawerDown = true
                     onDrawerDragDelta(available.y)
                     return Offset(0f, available.y)
@@ -121,7 +129,7 @@ fun AllAppsOverlay(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (isPullingDrawerDown || (isAtTop() && available.y > 350f)) {
+                if (isPullingDrawerDown || (available.y > 350f && isAtTop())) {
                     isPullingDrawerDown = false
                     onDrawerDragEnd(available.y)
                     return available
@@ -147,6 +155,10 @@ fun AllAppsOverlay(
         }
     }
 
+    val letterIndexMap = remember(uiState.filteredAlphaApps) {
+        AppDrawerFilter.buildLetterIndexMap(uiState.filteredAlphaApps)
+    }
+
     // Full-width bottom sheet rising cleanly under the status bar (no harsh black box seam!)
     Box(
         modifier = modifier
@@ -158,7 +170,7 @@ fun AllAppsOverlay(
         GlowBottomSheetPanel(
             glowColor = borderGlow,
             topCornerRadius = 32.dp,
-            contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 0.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 0.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) }
@@ -167,7 +179,7 @@ fun AllAppsOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 4.dp)
+                    .padding(end = 6.dp)
                     .pointerInput(Unit) {
                         val tracker = VelocityTracker()
                         detectVerticalDragGestures(
@@ -226,10 +238,7 @@ fun AllAppsOverlay(
                         }
                         BasicTextField(
                             value = uiState.searchQuery,
-                            onValueChange = {
-                                activeLetter = null
-                                onQueryChange(it)
-                            },
+                            onValueChange = onQueryChange,
                             singleLine = true,
                             cursorBrush = SolidColor(borderGlow),
                             textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
@@ -249,10 +258,7 @@ fun AllAppsOverlay(
                             tint = Color.White.copy(alpha = 0.78f),
                             modifier = Modifier
                                 .size(19.dp)
-                                .clickable {
-                                    activeLetter = null
-                                    onQueryChange("")
-                                }
+                                .clickable { onQueryChange("") }
                         )
                     }
                 }
@@ -260,25 +266,31 @@ fun AllAppsOverlay(
 
             Spacer(Modifier.height(14.dp))
 
-            Row(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
+                val showScrubber = !isSearching && uiState.indexLetters.isNotEmpty()
+
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     state = gridState,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxSize()
+                        .padding(end = if (showScrubber) 26.dp else 0.dp)
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
-                        item(span = { GridItemSpan(4) }) {
+                        item(
+                            key = "header_recent",
+                            span = { GridItemSpan(4) },
+                            contentType = "section_header"
+                        ) {
                             Text(
                                 text = "RECENTLY USED",
                                 color = Color.White.copy(alpha = 0.58f),
@@ -290,23 +302,21 @@ fun AllAppsOverlay(
 
                         items(
                             items = uiState.suggestedApps,
-                            key = { "suggested_${it.key}" }
+                            key = { "suggested_${it.key}" },
+                            contentType = { "app_tile" }
                         ) { app ->
                             val glowColor = Color(
                                 uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                             )
-                            GlowAppTile(
+                            DrawerAppTile(
                                 app = app,
                                 iconBitmap = iconProvider(app.key),
                                 glowColor = glowColor,
-                                intensity = uiState.settings.haloIntensity,
                                 unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
                                 unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                                isFlaring = uiState.drawerFocusedAppKey == app.key,
-                                showLabel = true,
                                 showPinDot = app.key in uiState.pinnedKeys,
+                                isHighlighted = false,
                                 iconSize = 56.dp,
-                                enableIdleHalo = false,
                                 onClick = { onLaunchApp(app.key) },
                                 onLongClick = {
                                     onFocusApp(app.key)
@@ -315,7 +325,11 @@ fun AllAppsOverlay(
                             )
                         }
 
-                        item(span = { GridItemSpan(4) }) {
+                        item(
+                            key = "divider_recent",
+                            span = { GridItemSpan(4) },
+                            contentType = "divider"
+                        ) {
                             HorizontalDivider(
                                 color = Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier.padding(vertical = 2.dp)
@@ -323,41 +337,30 @@ fun AllAppsOverlay(
                         }
                     }
 
-                    item(span = { GridItemSpan(4) }) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (isSearching) {
-                                    "MATCHES (${uiState.filteredAlphaApps.size})"
-                                } else {
-                                    "ALL APPS"
-                                },
-                                color = Color.White.copy(alpha = 0.58f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp
-                            )
-                            if (activeLetter != null && !isSearching) {
-                                Text(
-                                    text = "$activeLetter  ✕",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.White.copy(alpha = 0.18f))
-                                        .clickable { activeLetter = null }
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                    item(
+                        key = "header_all_apps",
+                        span = { GridItemSpan(4) },
+                        contentType = "section_header"
+                    ) {
+                        Text(
+                            text = if (isSearching) {
+                                "MATCHES (${uiState.filteredAlphaApps.size})"
+                            } else {
+                                "ALL APPS"
+                            },
+                            color = Color.White.copy(alpha = 0.58f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
                     }
 
                     if (uiState.filteredAlphaApps.isEmpty()) {
-                        item(span = { GridItemSpan(4) }) {
+                        item(
+                            key = "empty_search",
+                            span = { GridItemSpan(4) },
+                            contentType = "empty_state"
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -372,28 +375,24 @@ fun AllAppsOverlay(
                             }
                         }
                     } else {
+                        val topMatchKey = if (isSearching) uiState.filteredAlphaApps.firstOrNull()?.key else null
                         items(
                             items = uiState.filteredAlphaApps,
-                            key = { "alpha_${it.key}" }
+                            key = { "alpha_${it.key}" },
+                            contentType = { "app_tile" }
                         ) { app ->
                             val glowColor = Color(
                                 uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                             )
-                            val letter = AppDrawerFilter.indexLetterFor(app.label)
-                            val isTopSearchMatch = isSearching && uiState.filteredAlphaApps.firstOrNull()?.key == app.key
-                            GlowAppTile(
+                            DrawerAppTile(
                                 app = app,
                                 iconBitmap = iconProvider(app.key),
                                 glowColor = glowColor,
-                                intensity = uiState.settings.haloIntensity,
                                 unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
                                 unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                                isFlaring = isTopSearchMatch || uiState.drawerFocusedAppKey == app.key,
-                                showLabel = true,
                                 showPinDot = app.key in uiState.pinnedKeys,
+                                isHighlighted = topMatchKey == app.key,
                                 iconSize = 56.dp,
-                                dimmed = !isSearching && activeLetter != null && letter != activeLetter,
-                                enableIdleHalo = false,
                                 onClick = { onLaunchApp(app.key) },
                                 onLongClick = {
                                     onFocusApp(app.key)
@@ -404,73 +403,175 @@ fun AllAppsOverlay(
                     }
                 }
 
-                // Sleek Right-Edge A–Z Fast-Scrubber Rail
-                if (!isSearching && uiState.indexLetters.isNotEmpty()) {
-                    var railHeightPx by remember { mutableIntStateOf(1) }
+                // Isolated Right-Edge A–Z Scrubber: tracks scroll live (B -> G -> ...) without
+                // ever recomposing the grid or getting stuck on a previously selected letter.
+                if (showScrubber) {
+                    AlphabetScrubberRail(
+                        letters = uiState.indexLetters,
+                        sortedApps = uiState.filteredAlphaApps,
+                        letterIndexMap = letterIndexMap,
+                        alphaStartOffset = alphaStartOffset,
+                        gridState = gridState,
+                        accentColor = borderGlow,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
 
-                    fun jumpToLetter(letter: Char) {
-                        activeLetter = letter
-                        val firstIdx = uiState.filteredAlphaApps.indexOfFirst {
-                            AppDrawerFilter.indexLetterFor(it.label) == letter
+@Composable
+private fun AlphabetScrubberRail(
+    letters: List<Char>,
+    sortedApps: List<AppEntry>,
+    letterIndexMap: Map<Char, Int>,
+    alphaStartOffset: Int,
+    gridState: LazyGridState,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    var railHeightPx by remember { mutableIntStateOf(1) }
+    var scrubbingLetter by remember { mutableStateOf<Char?>(null) }
+    var tappedLetter by remember { mutableStateOf<Char?>(null) }
+    var isProgrammaticJump by remember { mutableStateOf(false) }
+    var scrubJob by remember { mutableStateOf<Job?>(null) }
+
+    // Live letter derived from the first prominently visible alphabetical row in the grid.
+    // Because this is read only inside AlphabetScrubberRail, scrolling NEVER recomposes the grid!
+    val scrollLetter by remember(gridState, sortedApps, alphaStartOffset) {
+        derivedStateOf {
+            val visibleIndices = gridState.layoutInfo.visibleItemsInfo
+                .filter { it.offset.y + it.size.height > 24 }
+                .map { it.index }
+            AppDrawerFilter.resolveVisibleLetter(
+                sortedApps = sortedApps,
+                alphaStartOffset = alphaStartOffset,
+                firstVisibleGridIndex = gridState.firstVisibleItemIndex,
+                visibleGridIndices = visibleIndices
+            )
+        }
+    }
+
+    // The instant the user scrolls the grid manually, release any tapped letter so the highlight
+    // immediately tracks whichever section (B's, G's, etc.) they scroll into!
+    LaunchedEffect(gridState.isScrollInProgress) {
+        if (gridState.isScrollInProgress && scrubbingLetter == null && !isProgrammaticJump) {
+            tappedLetter = null
+        }
+    }
+
+    val highlightedLetter = scrubbingLetter ?: tappedLetter ?: scrollLetter
+
+    fun jumpToLetter(letter: Char) {
+        val firstIdx = letterIndexMap[letter] ?: return
+        scrubJob?.cancel()
+        scrubJob = scope.launch {
+            isProgrammaticJump = true
+            try {
+                gridState.scrollToItem(alphaStartOffset + firstIdx)
+            } finally {
+                isProgrammaticJump = false
+            }
+        }
+    }
+
+    fun letterAtY(yPx: Float): Char? {
+        if (letters.isEmpty()) return null
+        val idx = ((yPx / railHeightPx.coerceAtLeast(1)) * letters.size)
+            .toInt()
+            .coerceIn(0, letters.lastIndex)
+        return letters[idx]
+    }
+
+    Box(modifier = modifier) {
+        // Floating glowing letter bubble while scrubbing along the alphabet rail
+        val activeScrub = scrubbingLetter
+        if (activeScrub != null) {
+            val activeIdx = letters.indexOf(activeScrub).coerceAtLeast(0)
+            val bubbleSizeDp = 50.dp
+            val bubbleSizePx = with(density) { bubbleSizeDp.roundToPx() }
+            val rightMarginPx = with(density) { 34.dp.roundToPx() }
+            val centerY = ((activeIdx + 0.5f) / letters.size.coerceAtLeast(1)) * railHeightPx
+            val topYPx = (centerY - bubbleSizePx / 2f)
+                .roundToInt()
+                .coerceIn(0, (railHeightPx - bubbleSizePx).coerceAtLeast(0))
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(-rightMarginPx, topYPx) }
+                    .size(bubbleSizeDp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF101C28).copy(alpha = 0.94f))
+                    .border(1.5.dp, accentColor.copy(alpha = 0.92f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = activeScrub.toString(),
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Right-Edge A–Z Fast-Scrubber Rail (single gesture handler handles tap + drag at 0ms latency)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(24.dp)
+                .fillMaxHeight()
+                .padding(bottom = 12.dp)
+                .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                .pointerInput(letters, letterIndexMap, alphaStartOffset) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var lastLetter = letterAtY(down.position.y)
+                        if (lastLetter != null) {
+                            scrubbingLetter = lastLetter
+                            tappedLetter = lastLetter
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            jumpToLetter(lastLetter)
                         }
-                        if (firstIdx >= 0) {
-                            onFocusApp(uiState.filteredAlphaApps[firstIdx].key)
-                            scrubJob?.cancel()
-                            scrubJob = scope.launch {
-                                gridState.scrollToItem(alphaStartOffset + firstIdx)
+                        drag(down.id) { change ->
+                            change.consume()
+                            val nextLetter = letterAtY(change.position.y)
+                            if (nextLetter != null && nextLetter != lastLetter) {
+                                lastLetter = nextLetter
+                                scrubbingLetter = nextLetter
+                                tappedLetter = nextLetter
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                jumpToLetter(nextLetter)
                             }
                         }
+                        scrubbingLetter = null
                     }
-
-                    fun selectLetterAtFraction(yPx: Float) {
-                        val letters = uiState.indexLetters
-                        if (letters.isEmpty()) return
-                        val idx = ((yPx / railHeightPx.coerceAtLeast(1)) * letters.size)
-                            .toInt()
-                            .coerceIn(0, letters.lastIndex)
-                        jumpToLetter(letters[idx])
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .fillMaxHeight()
-                            .padding(start = 2.dp, bottom = 12.dp)
-                            .onSizeChanged { railHeightPx = it.height }
-                            .pointerInput(uiState.indexLetters, uiState.filteredAlphaApps) {
-                                detectVerticalDragGestures(
-                                    onDragStart = { offset -> selectLetterAtFraction(offset.y) },
-                                    onVerticalDrag = { change, _ -> selectLetterAtFraction(change.position.y) }
-                                )
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        uiState.indexLetters.forEach { letter ->
-                            val isSelected = activeLetter == letter
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) Color.White else Color.Transparent)
-                                    .clickable {
-                                        if (activeLetter == letter) {
-                                            activeLetter = null
-                                        } else {
-                                            jumpToLetter(letter)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = letter.toString(),
-                                    color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.56f),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            letters.forEach { letter ->
+                val isSelected = highlightedLetter == letter
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) Color.White else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = letter.toString(),
+                        color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.56f),
+                        fontSize = if (isSelected) 10.sp else 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

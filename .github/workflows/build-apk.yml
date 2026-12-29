@@ -28,19 +28,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Run unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Run unit tests and build release APK
+        run: ./gradlew testDebugUnitTest assembleRelease
 
       - name: Rename APK for direct download
         run: |
           TAG_NAME="${GITHUB_REF_NAME:-wave1}"
           SAFE_TAG="${TAG_NAME//\//-}"
-          cp app/build/outputs/apk/debug/app-debug.apk "Glow_Launcher-${SAFE_TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "Glow_Launcher-${SAFE_TAG}.apk"
 
-      - name: Upload Glow Launcher Debug APK
+      - name: Upload Glow Launcher Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: glow-launcher-debug-apk
+          name: glow-launcher-apk
           path: Glow_Launcher-*.apk
 
       - name: Publish direct 1-click GitHub Release APK

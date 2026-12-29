@@ -57,4 +57,48 @@ class AppDrawerFilterTest {
             AppDrawerFilter.resolveBorderColor("", emptyList(), null, emptyList(), lookup)
         )
     }
+
+    @Test
+    fun buildsLetterIndexMapAndTracksVisibleLetterWhileScrolling() {
+        val sorted = AppDrawerFilter.filterAlphabetical(
+            apps + listOf(
+                AppEntry("com.example.beta1", "Main", "Bank"),
+                AppEntry("com.example.beta2", "Main", "Bluesky"),
+                AppEntry("com.example.gmail", "Main", "Gmail")
+            ),
+            ""
+        )
+        // Sorted order: 0:1Password(#), 1:Bank(B), 2:Bluesky(B), 3:Chrome(C), 4:Gmail(G), 5:Hulu(H), 6:Spotify(S)
+        val map = AppDrawerFilter.buildLetterIndexMap(sorted)
+        assertEquals(0, map['#'])
+        assertEquals(1, map['B'])
+        assertEquals(3, map['C'])
+        assertEquals(4, map['G'])
+        assertEquals(6, map['S'])
+
+        // While viewing RECENTLY USED header (indices < alphaStartOffset=5), clamps to first alpha letter '#'
+        assertEquals(
+            '#',
+            AppDrawerFilter.resolveVisibleLetter(sorted, alphaStartOffset = 5, firstVisibleGridIndex = 0, visibleGridIndices = listOf(0, 1, 2, 3, 4))
+        )
+
+        // Scrolling into the B's highlights 'B'
+        assertEquals(
+            'B',
+            AppDrawerFilter.resolveVisibleLetter(sorted, alphaStartOffset = 5, firstVisibleGridIndex = 6, visibleGridIndices = listOf(6, 7, 8))
+        )
+
+        // Scrolling further into the G's moves highlight to 'G'
+        assertEquals(
+            'G',
+            AppDrawerFilter.resolveVisibleLetter(sorted, alphaStartOffset = 5, firstVisibleGridIndex = 9, visibleGridIndices = listOf(9, 10, 11))
+        )
+
+        // Empty list returns null safely
+        assertEquals(
+            null,
+            AppDrawerFilter.resolveVisibleLetter(emptyList(), alphaStartOffset = 1, firstVisibleGridIndex = 0, visibleGridIndices = emptyList())
+        )
+    }
 }
+
