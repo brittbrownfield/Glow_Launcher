@@ -208,22 +208,22 @@ fun HomeScreen(
             .pointerInput(shadeSwipeThresholdPx) {
                 var trackingDrawerUp = false
                 var downwardSum = 0f
-                var lastVelocityY = 0f
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
 
                 detectVerticalDragGestures(
                     onDragStart = {
                         trackingDrawerUp = false
                         downwardSum = 0f
-                        lastVelocityY = 0f
+                        tracker.resetTracking()
                     },
                     onDragCancel = {
                         if (trackingDrawerUp) onDrawerDragEnd(0f)
                         trackingDrawerUp = false
                         downwardSum = 0f
                     },
-                    onVerticalDrag = { _, dy ->
-                        lastVelocityY = dy * 60f
-                        if (!trackingDrawerUp && dy < -4f && downwardSum <= 0f) {
+                    onVerticalDrag = { change, dy ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        if (!trackingDrawerUp && dy < -3f && downwardSum <= 0f) {
                             trackingDrawerUp = true
                         }
                         if (trackingDrawerUp) {
@@ -233,8 +233,9 @@ fun HomeScreen(
                         }
                     },
                     onDragEnd = {
+                        val vy = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
                         if (trackingDrawerUp) {
-                            onDrawerDragEnd(lastVelocityY)
+                            onDrawerDragEnd(vy)
                         } else if (downwardSum >= shadeSwipeThresholdPx) {
                             onSwipeDownShade()
                         }

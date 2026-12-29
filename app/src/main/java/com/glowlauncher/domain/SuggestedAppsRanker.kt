@@ -13,11 +13,18 @@ object SuggestedAppsRanker {
         apps: List<AppEntry>,
         launchRecords: Map<String, LaunchRecord>,
         nowMs: Long,
-        limit: Int = 8
+        limit: Int = 8,
+        requireUsageHistory: Boolean = false
     ): List<AppEntry> {
         if (apps.isEmpty() || limit <= 0) return emptyList()
 
-        return apps
+        val eligible = if (requireUsageHistory) {
+            apps.filter { (launchRecords[it.key]?.launchCount ?: 0) > 0 }
+        } else {
+            apps
+        }
+
+        return eligible
             .sortedWith(
                 compareByDescending<AppEntry> { app ->
                     scoreFor(launchRecords[app.key], nowMs)

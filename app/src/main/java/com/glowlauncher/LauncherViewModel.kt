@@ -133,7 +133,8 @@ class LauncherViewModel(
                         apps = core.apps,
                         launchRecords = mergedRecords,
                         nowMs = clockMs(),
-                        limit = 8
+                        limit = 8,
+                        requireUsageHistory = true
                     )
                 } else {
                     emptyList()

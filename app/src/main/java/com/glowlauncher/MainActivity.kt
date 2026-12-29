@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -143,7 +146,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyOverlayBlur(enabled: Boolean) {
-        val targetRadius = if (enabled && isCrossWindowBlurAvailable()) 110 else 0
+        val targetRadius = if (enabled && isCrossWindowBlurAvailable()) 96 else 0
         if (targetRadius == lastAppliedBlurRadius) return
         lastAppliedBlurRadius = targetRadius
         runCatching {
@@ -212,34 +215,34 @@ class MainActivity : ComponentActivity() {
         val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
 
-        // Silky 120Hz finger-tracking progress for All Apps drawer (0f = Home, 1f = All Apps open)
+        // 0f = closed (off bottom edge), 1f = fully open — driven directly via GPU graphicsLayer!
         val drawerProgress = remember { Animatable(0f) }
-        var containerHeightPx by remember { mutableFloatStateOf(2200f) }
+        var containerHeightPx by remember { mutableFloatStateOf(4000f) }
         val drawerSpring = remember {
             spring<Float>(
                 dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
+                stiffness = Spring.StiffnessMedium
             )
         }
 
-        fun animateDrawerTo(open: Boolean) {
+        fun animateDrawerTo(open: Boolean, initialVelocity: Float = 0f) {
             scope.launch {
-                if (open) {
-                    viewModel.openAllApps()
-                    drawerProgress.animateTo(1f, drawerSpring)
-                } else {
-                    drawerProgress.animateTo(0f, drawerSpring)
+                val target = if (open) 1f else 0f
+                val normalizedVel = (-initialVelocity / containerHeightPx.coerceAtLeast(1f)).coerceIn(-8f, 8f)
+                drawerProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = drawerSpring,
+                    initialVelocity = normalizedVel
+                )
+                if (!open) {
                     viewModel.closeAllApps()
                 }
             }
         }
 
         fun handleDrawerDragDelta(dyPx: Float) {
-            val dragDistance = (containerHeightPx * 0.55f).coerceAtLeast(300f)
-            val next = (drawerProgress.value - dyPx / dragDistance).coerceIn(0f, 1f)
-            if (next > 0.01f && !uiState.showAllApps) {
-                viewModel.openAllApps()
-            }
+            val dragSpan = (containerHeightPx * 0.72f).coerceAtLeast(400f)
+            val next = (drawerProgress.value - dyPx / dragSpan).coerceIn(0f, 1f)
             scope.launch {
                 drawerProgress.snapTo(next)
             }
@@ -247,16 +250,16 @@ class MainActivity : ComponentActivity() {
 
         fun handleDrawerDragEnd(velocityY: Float) {
             val shouldOpen = when {
-                velocityY < -450f -> true
-                velocityY > 450f -> false
-                else -> drawerProgress.value >= 0.30f
+                velocityY < -500f -> true
+                velocityY > 500f -> false
+                else -> drawerProgress.value >= 0.25f
             }
-            animateDrawerTo(shouldOpen)
+            animateDrawerTo(shouldOpen, initialVelocity = velocityY)
         }
 
-        // Keep drawerProgress synced when ViewModel closes overlays (e.g. launching an app)
+        // Sync drawer closed immediately if an app is launched from inside All Apps
         LaunchedEffect(uiState.showAllApps) {
-            if (!uiState.showAllApps && drawerProgress.value > 0f) {
+            if (!uiState.showAllApps && drawerProgress.value > 0f && !drawerProgress.isRunning) {
                 drawerProgress.snapTo(0f)
             }
         }
@@ -284,8 +287,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val drawerActive = drawerProgress.value > 0.02f
-        val blurNeeded = drawerActive || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
+        val blurNeeded = drawerOpenEnoughForBlur || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
         val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
         LaunchedEffect(blurNeeded) {
             applyOverlayBlur(blurNeeded)
@@ -296,18 +299,14 @@ class MainActivity : ComponentActivity() {
                 actionTarget != null -> actionTarget = null
                 uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
                 uiState.showSettings -> viewModel.closeSettings()
-                drawerProgress.value > 0.02f || uiState.showAllApps -> animateDrawerTo(false)
+                drawerProgress.value > 0.02f -> animateDrawerTo(false)
                 pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
                 else -> Unit
             }
         }
 
         val progress = drawerProgress.value
-        val homeVisualAlpha = when {
-            uiState.showSettings -> 0f
-            else -> (1f - progress * 1.25f).coerceIn(0f, 1f)
-        }
-        val homeVisualScale = 1f - 0.045f * progress
+        val homeBlurDp = if (uiState.showSettings) 22.dp else ((progress * 22f).toInt().coerceIn(0, 22)).dp
 
         Box(
             modifier = Modifier
@@ -355,34 +354,43 @@ class MainActivity : ComponentActivity() {
                         viewModel.refreshWeather(force = true)
                     }
                 },
-                modifier = Modifier.graphicsLayer {
-                    alpha = homeVisualAlpha
-                    scaleX = homeVisualScale
-                    scaleY = homeVisualScale
-                }
-            )
-
-            // Finger-tracking 120Hz All Apps Drawer
-            if (progress > 0.002f) {
-                AllAppsOverlay(
-                    uiState = uiState,
-                    iconProvider = viewModel::getIconBitmap,
-                    blurEnabled = blurEnabled,
-                    onQueryChange = viewModel::updateSearchQuery,
-                    onFocusApp = viewModel::focusDrawerApp,
-                    onLaunchApp = viewModel::launchApp,
-                    onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
-                    onDrawerDragDelta = ::handleDrawerDragDelta,
-                    onDrawerDragEnd = ::handleDrawerDragEnd,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = (1f - progress) * containerHeightPx * 0.42f
-                        alpha = (progress * 1.35f).coerceIn(0f, 1f)
-                        val s = 0.96f + 0.04f * progress
+                modifier = Modifier
+                    .blur(radius = homeBlurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .graphicsLayer {
+                        val s = 1f - 0.035f * progress
                         scaleX = s
                         scaleY = s
+                        alpha = if (uiState.showSettings) 0f else (1f - progress * 0.45f).coerceIn(0f, 1f)
                     }
+            )
+
+            // Full-screen stationary darkening scrim (no harsh horizontal seam above the sheet!)
+            if (progress > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = (progress * 0.38f).coerceIn(0f, 0.38f)))
                 )
             }
+
+            // Pre-mounted warm All Apps bottom sheet sliding cleanly 1-to-1 from bottom edge at 120Hz!
+            AllAppsOverlay(
+                uiState = uiState,
+                iconProvider = viewModel::getIconBitmap,
+                onQueryChange = viewModel::updateSearchQuery,
+                onFocusApp = viewModel::focusDrawerApp,
+                onLaunchApp = { appKey ->
+                    viewModel.launchApp(appKey)
+                    scope.launch { drawerProgress.snapTo(0f) }
+                },
+                onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
+                onDrawerDragDelta = ::handleDrawerDragDelta,
+                onDrawerDragEnd = ::handleDrawerDragEnd,
+                modifier = Modifier.graphicsLayer {
+                    translationY = (1f - progress) * containerHeightPx
+                    alpha = if (progress <= 0.002f) 0f else 1f
+                }
+            )
 
             AnimatedVisibility(
                 visible = uiState.showSettings,

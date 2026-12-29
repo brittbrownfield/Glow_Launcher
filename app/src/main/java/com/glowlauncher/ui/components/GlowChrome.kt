@@ -235,3 +235,79 @@ fun GlowFrostedTray(
         content()
     }
 }
+
+@Composable
+fun GlowBottomSheetPanel(
+    glowColor: Color,
+    modifier: Modifier = Modifier,
+    topCornerRadius: Dp = 32.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val animatedGlow by animateColorAsState(
+        targetValue = glowColor,
+        animationSpec = tween(GlowTokens.OVERLAY_BORDER_ANIM_MS, easing = FastOutSlowInEasing),
+        label = "sheetGlow"
+    )
+    val sheetShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
+
+    Box(
+        modifier = modifier
+            .drawWithCache {
+                val rPx = topCornerRadius.toPx()
+                // Extend bottom beyond clip so only the rounded top & side corners radiate glow cleanly
+                val extraBottom = 48.dp.toPx()
+                val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 10.dp.toPx()
+                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                val tightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.dp.toPx()
+                    maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawBehind {
+                    outerPaint.color = animatedGlow.copy(alpha = 0.62f).toArgb()
+                    tightPaint.color = animatedGlow.copy(alpha = 0.92f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height + extraBottom,
+                            rPx, rPx,
+                            outerPaint
+                        )
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height + extraBottom,
+                            rPx, rPx,
+                            tightPaint
+                        )
+                    }
+                }
+            }
+            .clip(sheetShape)
+            // Rich, high-legibility frosted glass base so nothing underneath bleeds through
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1A2938).copy(alpha = 0.88f),
+                        Color(0xFF0E1722).copy(alpha = 0.93f),
+                        Color(0xFF080E16).copy(alpha = 0.96f)
+                    )
+                )
+            )
+            // Luminous top frosted glass sheen tinted with active glow color
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        animatedGlow.copy(alpha = 0.12f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .border(1.5.dp, Color.White.copy(alpha = 0.52f), sheetShape)
+            .padding(contentPadding)
+    ) {
+        Column(content = content)
+    }
+}

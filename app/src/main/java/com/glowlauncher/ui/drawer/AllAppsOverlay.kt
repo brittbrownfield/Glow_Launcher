@@ -16,9 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -54,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,9 +67,8 @@ import com.glowlauncher.domain.AppDrawerFilter
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
 import com.glowlauncher.ui.components.GlowAppTile
-import com.glowlauncher.ui.components.GlowOverlayPanel
+import com.glowlauncher.ui.components.GlowBottomSheetPanel
 import com.glowlauncher.ui.home.LauncherUiState
-import com.glowlauncher.ui.theme.GlowTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -75,7 +76,6 @@ import kotlinx.coroutines.launch
 fun AllAppsOverlay(
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
-    blurEnabled: Boolean,
     onQueryChange: (String) -> Unit,
     onFocusApp: (String) -> Unit,
     onLaunchApp: (String) -> Unit,
@@ -96,7 +96,7 @@ fun AllAppsOverlay(
     fun isAtTop(): Boolean =
         gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
 
-    // True 1-to-1 finger-tracking downward drag at top of list to close drawer smoothly
+    // Stock-Pixel style 1-to-1 pull-down dismissal from top of the app list
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -147,36 +147,40 @@ fun AllAppsOverlay(
         }
     }
 
-    val scrimAlpha = if (blurEnabled) 0.42f else 0.78f
-
+    // Full-width bottom sheet rising cleanly under the status bar (no harsh black box seam!)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = scrimAlpha))
-            .pointerInput(Unit) { detectTapGestures(onTap = {}) }
-            .systemBarsPadding()
+            .statusBarsPadding()
+            .padding(top = 8.dp)
             .imePadding()
-            .padding(GlowTokens.OverlayInset)
     ) {
-        GlowOverlayPanel(
+        GlowBottomSheetPanel(
             glowColor = borderGlow,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            modifier = Modifier.fillMaxSize()
+            topCornerRadius = 32.dp,
+            contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 0.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures(onTap = {}) }
         ) {
-            // Ultra-clean Top Drag Handle + Frosted Search Bar (swiping down anywhere here tracks 1-to-1)
+            // Top Drag Handle + Frosted Search Bar (tracks finger 1-to-1 with real VelocityTracker)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(end = 4.dp)
                     .pointerInput(Unit) {
-                        var lastVelocityApprox = 0f
+                        val tracker = VelocityTracker()
                         detectVerticalDragGestures(
-                            onDragStart = { lastVelocityApprox = 0f },
+                            onDragStart = { tracker.resetTracking() },
                             onDragCancel = { onDrawerDragEnd(0f) },
-                            onVerticalDrag = { _, dy ->
-                                lastVelocityApprox = dy * 60f
+                            onVerticalDrag = { change, dy ->
+                                tracker.addPosition(change.uptimeMillis, change.position)
                                 onDrawerDragDelta(dy)
                             },
-                            onDragEnd = { onDrawerDragEnd(lastVelocityApprox) }
+                            onDragEnd = {
+                                val vy = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
+                                onDrawerDragEnd(vy)
+                            }
                         )
                     }
             ) {
@@ -188,36 +192,36 @@ fun AllAppsOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
+                            .width(42.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.48f))
+                            .background(Color.White.copy(alpha = 0.45f))
                     )
                 }
 
-                // Sleek Frosted Search Bar
+                // Sleek Frosted Search Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(1.dp, Color.White.copy(alpha = 0.36f), CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search apps",
                         tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
                                 text = "Search ${uiState.allApps.size} apps…",
-                                color = Color.White.copy(alpha = 0.58f),
-                                fontSize = 14.sp
+                                color = Color.White.copy(alpha = 0.56f),
+                                fontSize = 15.sp
                             )
                         }
                         BasicTextField(
@@ -228,7 +232,7 @@ fun AllAppsOverlay(
                             },
                             singleLine = true,
                             cursorBrush = SolidColor(borderGlow),
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
                                 onGo = {
@@ -244,7 +248,7 @@ fun AllAppsOverlay(
                             contentDescription = "Clear search",
                             tint = Color.White.copy(alpha = 0.78f),
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(19.dp)
                                 .clickable {
                                     activeLetter = null
                                     onQueryChange("")
@@ -256,7 +260,12 @@ fun AllAppsOverlay(
 
             Spacer(Modifier.height(14.dp))
 
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     state = gridState,
@@ -264,16 +273,16 @@ fun AllAppsOverlay(
                         .weight(1f)
                         .fillMaxHeight()
                         .nestedScroll(nestedScrollConnection),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(span = { GridItemSpan(4) }) {
                             Text(
                                 text = "RECENTLY USED",
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 10.5.sp,
+                                color = Color.White.copy(alpha = 0.58f),
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
                             )
@@ -308,7 +317,7 @@ fun AllAppsOverlay(
 
                         item(span = { GridItemSpan(4) }) {
                             HorizontalDivider(
-                                color = Color.White.copy(alpha = 0.16f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             )
                         }
@@ -326,8 +335,8 @@ fun AllAppsOverlay(
                                 } else {
                                     "ALL APPS"
                                 },
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 10.5.sp,
+                                color = Color.White.copy(alpha = 0.58f),
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
                             )
@@ -426,7 +435,7 @@ fun AllAppsOverlay(
                         modifier = Modifier
                             .width(20.dp)
                             .fillMaxHeight()
-                            .padding(start = 2.dp)
+                            .padding(start = 2.dp, bottom = 12.dp)
                             .onSizeChanged { railHeightPx = it.height }
                             .pointerInput(uiState.indexLetters, uiState.filteredAlphaApps) {
                                 detectVerticalDragGestures(
@@ -455,7 +464,7 @@ fun AllAppsOverlay(
                             ) {
                                 Text(
                                     text = letter.toString(),
-                                    color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.62f),
+                                    color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.56f),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
