@@ -1,5 +1,6 @@
 package com.glowlauncher.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -19,7 +20,7 @@ import com.glowlauncher.model.NowPlayingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +31,6 @@ class GlowNotificationService : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private val trackedControllers = mutableListOf<Pair<MediaController, MediaController.Callback>>()
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         attachAllMediaControllers(controllers.orEmpty())
@@ -59,7 +59,6 @@ class GlowNotificationService : NotificationListenerService() {
 
     override fun onDestroy() {
         stopMediaSessionTracking()
-        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -116,25 +115,19 @@ class GlowNotificationService : NotificationListenerService() {
             extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
                 ?: extras.getCharSequence(Notification.EXTRA_TITLE)
                 ?: ""
-            ).toString().trim()
+            ).toString().trim().take(160)
 
         val body = (
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
                 ?: ""
-            ).toString().trim()
+            ).toString().trim().take(400)
 
         if (title.isEmpty() && body.isEmpty()) return
 
         val appLabel = resolveAppLabel(pkg)
         val notifKey = sbn.key ?: "${pkg}_${sbn.id}"
-        notification.contentIntent?.let { pi ->
-            if (pendingIntents.size > 120) {
-                pendingIntents.clear()
-            }
-            pendingIntents[notifKey] = pi
-        }
 
         val nowMs = System.currentTimeMillis()
         val postedAt = sbn.postTime.takeIf { it > 0L } ?: nowMs
@@ -158,8 +151,16 @@ class GlowNotificationService : NotificationListenerService() {
                 nowMs = nowMs
             )
             _catchUpItemsFlow.value = next
-            persistAsync(next, nowMs)
+
+            notification.contentIntent?.let { pi ->
+                pendingIntents[notifKey] = pi
+                if (pendingIntents.size > 120) {
+                    val activeKeys = next.map { it.notificationKey }.toSet()
+                    pendingIntents.keys.retainAll(activeKeys)
+                }
+            }
         }
+        requestPersist()
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -168,13 +169,6 @@ class GlowNotificationService : NotificationListenerService() {
                 val appInfo = packageManager.getApplicationInfo(pkg, 0)
                 packageManager.getApplicationLabel(appInfo).toString().trim()
             }.getOrNull().orEmpty().ifEmpty { pkg.substringAfterLast('.') }
-        }
-    }
-
-    private fun persistAsync(items: List<CatchUpItem>, nowMs: Long) {
-        val store = digestStoreRef ?: return
-        serviceScope.launch {
-            store.save(items, nowMs)
         }
     }
 
@@ -275,7 +269,10 @@ class GlowNotificationService : NotificationListenerService() {
         private val digestLock = Any()
         private val pendingIntents = ConcurrentHashMap<String, PendingIntent>()
         private val appLabelCache = ConcurrentHashMap<String, String>()
+
+        // Single serialized conflated writer ensures disk writes never race or overwrite newer state
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val persistTrigger = Channel<Unit>(Channel.CONFLATED)
 
         @Volatile
         private var currentControllerRef: MediaController? = null
@@ -286,15 +283,37 @@ class GlowNotificationService : NotificationListenerService() {
         @Volatile
         private var categoryOverridesRef: Map<String, CatchUpCategory> = emptyMap()
 
+        init {
+            persistScope.launch {
+                for (signal in persistTrigger) {
+                    val store = digestStoreRef ?: continue
+                    val snapshot = synchronized(digestLock) { _catchUpItemsFlow.value }
+                    store.save(snapshot, System.currentTimeMillis())
+                }
+            }
+        }
+
+        private fun requestPersist() {
+            persistTrigger.trySend(Unit)
+        }
+
         fun ensureStoreInitialized(context: Context) {
             if (digestStoreRef != null) return
             synchronized(digestLock) {
                 if (digestStoreRef != null) return
                 val store = CatchUpDigestStore(context.applicationContext)
                 digestStoreRef = store
-                val loaded = store.load(System.currentTimeMillis())
-                if (loaded.isNotEmpty() && _catchUpItemsFlow.value.isEmpty()) {
-                    _catchUpItemsFlow.value = loaded
+                persistScope.launch {
+                    val loaded = store.load(System.currentTimeMillis())
+                    if (loaded.isNotEmpty()) {
+                        synchronized(digestLock) {
+                            var merged = loaded
+                            for (live in _catchUpItemsFlow.value) {
+                                merged = CatchUpClassifier.upsertAndPrune(merged, live, System.currentTimeMillis())
+                            }
+                            _catchUpItemsFlow.value = merged
+                        }
+                    }
                 }
             }
         }
@@ -306,40 +325,40 @@ class GlowNotificationService : NotificationListenerService() {
                     item.copy(category = CatchUpClassifier.classify(item.packageName, overrides))
                 }
                 _catchUpItemsFlow.value = reclassified
-                digestStoreRef?.let { store ->
-                    persistScope.launch { store.save(reclassified) }
-                }
             }
+            requestPersist()
         }
 
         fun markCaughtUp(itemId: String) {
             synchronized(digestLock) {
                 val next = CatchUpClassifier.markCaughtUp(_catchUpItemsFlow.value, itemId)
                 _catchUpItemsFlow.value = next
-                digestStoreRef?.let { store ->
-                    persistScope.launch { store.save(next) }
-                }
             }
+            requestPersist()
         }
 
         fun markAllCaughtUp(category: CatchUpCategory = CatchUpCategory.ALL) {
             synchronized(digestLock) {
                 val next = CatchUpClassifier.markAllCaughtUp(_catchUpItemsFlow.value, category)
                 _catchUpItemsFlow.value = next
-                digestStoreRef?.let { store ->
-                    persistScope.launch { store.save(next) }
-                }
             }
+            requestPersist()
         }
 
         fun openItemOrFallback(
+            context: Context,
             item: CatchUpItem,
             launchPackageFallback: (String) -> Boolean
         ): Boolean {
             val pi = pendingIntents[item.notificationKey]
             val openedViaIntent = if (pi != null) {
                 runCatching {
-                    pi.send()
+                    val options = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    pi.send(context, 0, null, null, null, null, options)
                     true
                 }.getOrDefault(false)
             } else {

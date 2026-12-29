@@ -82,10 +82,19 @@ object CatchUpClassifier {
         maxItems: Int = DEFAULT_MAX_ITEMS
     ): List<CatchUpItem> {
         val pruned = pruneExpired(existing, nowMs, retentionMs)
-        val withoutDuplicate = pruned.filterNot {
-            it.notificationKey == incoming.notificationKey || it.id == incoming.id
+        val prior = pruned.firstOrNull {
+            it.id == incoming.id || it.notificationKey == incoming.notificationKey
         }
-        return (withoutDuplicate + incoming)
+        val effectiveIncoming = if (prior != null && incoming.timestampMs <= prior.timestampMs) {
+            // Re-ingesting the same notification on listener reconnect must NOT resurrect a caught-up item
+            incoming.copy(isCaughtUp = prior.isCaughtUp || incoming.isCaughtUp)
+        } else {
+            incoming
+        }
+        val withoutDuplicate = pruned.filterNot {
+            it.notificationKey == effectiveIncoming.notificationKey || it.id == effectiveIncoming.id
+        }
+        return (withoutDuplicate + effectiveIncoming)
             .sortedByDescending { it.timestampMs }
             .take(maxItems)
     }

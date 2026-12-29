@@ -1,7 +1,9 @@
 package com.glowlauncher.ui.widgets
 
+import android.appwidget.AppWidgetHostView
 import android.os.Bundle
 import android.util.SizeF
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,14 +50,32 @@ fun GlowWidgetCard(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val providerInfo = remember(widget.appWidgetId, widget.providerPackage, widget.providerClass) {
         hostManager.getAppWidgetInfo(widget.appWidgetId)
     }
+    val hostView: AppWidgetHostView? = remember(widget.appWidgetId, providerInfo) {
+        if (providerInfo != null) {
+            hostManager.createOrReuseHostView(context, widget.appWidgetId, providerInfo)
+        } else {
+            null
+        }
+    }
+
     var showEditControls by remember(widget.appWidgetId) { mutableStateOf(false) }
-    var measuredWidthDp by remember { mutableStateOf(340f) }
+    var measuredWidthDp by remember(widget.appWidgetId) { mutableFloatStateOf(0f) }
     val cardHeight = (widget.spanY.coerceIn(1, 4) * 86).dp
     val cardShape = RoundedCornerShape(24.dp)
     val density = LocalDensity.current
+
+    // Only notify AppWidgetHostView size when measured width or height genuinely changes
+    LaunchedEffect(widget.appWidgetId, hostView, measuredWidthDp, cardHeight) {
+        if (hostView != null && measuredWidthDp > 0f) {
+            runCatching {
+                hostView.updateAppWidgetSize(Bundle.EMPTY, listOf(SizeF(measuredWidthDp, cardHeight.value)))
+            }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -77,26 +101,26 @@ fun GlowWidgetCard(
                     }
                 }
         ) {
-            if (providerInfo != null) {
-                AndroidView(
-                    factory = { ctx ->
-                        hostManager.createOrReuseHostView(ctx, widget.appWidgetId, providerInfo).apply {
-                            val heightDp = cardHeight.value
-                            runCatching {
-                                updateAppWidgetSize(Bundle.EMPTY, listOf(SizeF(measuredWidthDp, heightDp)))
+            if (hostView != null) {
+                key(widget.appWidgetId) {
+                    AndroidView(
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                (hostView.parent as? android.view.ViewGroup)?.removeView(hostView)
+                                addView(
+                                    hostView,
+                                    FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.MATCH_PARENT
+                                    )
+                                )
                             }
-                        }
-                    },
-                    update = { hostView ->
-                        val heightDp = cardHeight.value
-                        runCatching {
-                            hostView.updateAppWidgetSize(Bundle.EMPTY, listOf(SizeF(measuredWidthDp, heightDp)))
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(4.dp)
-                )
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier

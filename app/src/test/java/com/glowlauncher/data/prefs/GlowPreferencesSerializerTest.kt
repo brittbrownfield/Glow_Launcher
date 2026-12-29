@@ -62,4 +62,24 @@ class GlowPreferencesSerializerTest {
         assertEquals(LauncherLayoutState(), GlowPreferencesSerializer.decodeLayout("{corrupt"))
         assertEquals(emptyMap<String, LaunchRecord>(), GlowPreferencesSerializer.decodeLaunchRecords("[]"))
     }
+
+    @Test
+    fun decodesWave1LegacyJsonWithWave2Defaults() {
+        val legacySettingsJson = """
+            {"haloIntensity":"SUBTLE","unreadBoostEnabled":true,"frostedDockPill":true,"frostedGridTray":false,"dockSlotCount":4,"showDockLabels":false,"rightPageCount":1,"showPage2WeatherCard":true}
+        """.trimIndent()
+        val decodedSettings = GlowPreferencesSerializer.decodeSettings(legacySettingsJson)
+        assertEquals(true, decodedSettings.catchUpEnabled)
+        assertEquals(true, decodedSettings.rssFeeds.isNotEmpty())
+        assertEquals(1, decodedSettings.rightPageCount)
+
+        val legacyLayoutJson = """
+            {"gridSlots":[{"page":0,"col":0,"row":0,"appKey":"com.spotify.music/Main"}],"dockSlots":[{"index":0,"appKey":"com.google.android.dialer/Main"}]}
+        """.trimIndent()
+        val decodedLayout = GlowPreferencesSerializer.decodeLayout(legacyLayoutJson)
+        assertEquals(1, decodedLayout.gridSlots.size)
+        assertEquals(1, decodedLayout.dockSlots.size)
+        assertEquals(emptyList<com.glowlauncher.model.AppFolder>(), decodedLayout.folders)
+        assertEquals(emptyList<com.glowlauncher.model.WidgetSlot>(), decodedLayout.widgets)
+    }
 }

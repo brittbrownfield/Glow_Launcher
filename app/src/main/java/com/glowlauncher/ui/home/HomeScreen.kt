@@ -27,12 +27,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,6 +68,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,16 +171,30 @@ fun HomeScreen(
     var activeDrag by remember { mutableStateOf<ActiveDragSession?>(null) }
     var rootWidthPx by remember { mutableFloatStateOf(1080f) }
 
+    fun activeRowsForPage(logicalPage: Int): Int {
+        if (logicalPage == 0) return 4
+        val showWeather = logicalPage == 1 && uiState.settings.showPage2WeatherCard
+        val hasWidgets = uiState.layout.widgets.any { it.page == logicalPage }
+        return when {
+            showWeather && hasWidgets -> 2
+            showWeather || hasWidgets -> 3
+            else -> 4
+        }
+    }
+
     fun findDropTarget(pos: Offset, source: DragSource?): DropTarget? {
         val currentLogicalPage = pagerState.currentPage - homePagerIndex
         if (currentLogicalPage < 0) return null
+        val maxDockSlots = uiState.settings.dockSlotCount.coerceIn(4, 5)
         if (source !is DragSource.Folder) {
-            dockSlotBounds.entries.firstOrNull { (_, rect) -> rect.inflate(14f).contains(pos) }?.let {
-                return DropTarget.Dock(it.key)
-            }
+            dockSlotBounds.entries
+                .filter { (idx, _) -> idx in 0 until maxDockSlots }
+                .firstOrNull { (_, rect) -> rect.inflate(14f).contains(pos) }
+                ?.let { return DropTarget.Dock(it.key) }
         }
+        val maxRows = activeRowsForPage(currentLogicalPage)
         val cellHit = gridCellBounds.entries
-            .filter { (key, _) -> key.first == currentLogicalPage }
+            .filter { (key, _) -> key.first == currentLogicalPage && key.third in 0 until maxRows }
             .firstOrNull { (_, rect) -> rect.inflate(10f).contains(pos) }
             ?: return null
 
@@ -302,7 +322,16 @@ fun HomeScreen(
                 )
             }
     ) {
-        Column(
+        val catchUpFraction = if (!uiState.settings.catchUpEnabled) {
+            0f
+        } else {
+            val pagePosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            (1f - pagePosition).coerceIn(0f, 1f)
+        }
+        val dockSlidePx = with(density) { 132.dp.toPx() }
+        val dockReserve = if (uiState.settings.showDockLabels) 134.dp else 120.dp
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -341,9 +370,7 @@ fun HomeScreen(
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = activeDrag == null,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.fillMaxSize()
             ) { pagerIndex ->
                 val logicalPage = pagerIndex - homePagerIndex
                 when {
@@ -368,7 +395,9 @@ fun HomeScreen(
                             iconProvider = iconProvider,
                             activeDrag = activeDrag,
                             hoveredTarget = hoveredTarget,
+                            bottomPadding = dockReserve,
                             onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
+                            onUnregisterCellBounds = { key -> gridCellBounds.remove(key) },
                             onLaunchApp = onLaunchApp,
                             onOpenFolder = onOpenFolder,
                             onStartDrag = handleStartDrag,
@@ -393,7 +422,9 @@ fun HomeScreen(
                             widgetHostManager = widgetHostManager,
                             activeDrag = activeDrag,
                             hoveredTarget = hoveredTarget,
+                            bottomPadding = dockReserve,
                             onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
+                            onUnregisterCellBounds = { key -> gridCellBounds.remove(key) },
                             onLaunchApp = onLaunchApp,
                             onOpenFolder = onOpenFolder,
                             onStartDrag = handleStartDrag,
@@ -409,53 +440,64 @@ fun HomeScreen(
                 }
             }
 
-            if (!isOnCatchUp && (uiState.settings.rightPageCount > 0 || uiState.settings.catchUpEnabled)) {
-                Row(
+            if (catchUpFraction < 0.99f) {
+                Column(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .graphicsLayer {
+                            translationY = catchUpFraction * dockSlidePx
+                            alpha = (1f - catchUpFraction * 1.4f).coerceIn(0f, 1f)
+                        }
                 ) {
-                    val totalPages = homePagerIndex + 1 + uiState.settings.rightPageCount
-                    for (i in 0 until totalPages) {
-                        val active = pagerState.currentPage == i
-                        val isCatchUpDot = uiState.settings.catchUpEnabled && i == 0
-                        Box(
+                    if (uiState.settings.rightPageCount > 0 || uiState.settings.catchUpEnabled) {
+                        Row(
                             modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .height(6.dp)
-                                .width(if (active) 18.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        active -> Color.White
-                                        isCatchUpDot && uiState.catchUpSummary.totalUnread > 0 -> Color(0xFF818CF8)
-                                        else -> Color.White.copy(alpha = 0.40f)
-                                    }
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val totalPages = homePagerIndex + 1 + uiState.settings.rightPageCount
+                            for (i in 0 until totalPages) {
+                                val active = pagerState.currentPage == i
+                                val isCatchUpDot = uiState.settings.catchUpEnabled && i == 0
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .height(6.dp)
+                                        .width(if (active) 18.dp else 6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                active -> Color.White
+                                                isCatchUpDot && uiState.catchUpSummary.totalUnread > 0 -> Color(0xFF818CF8)
+                                                else -> Color.White.copy(alpha = 0.40f)
+                                            }
+                                        )
+                                        .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
                                 )
-                                .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
-                        )
+                            }
+                        }
                     }
-                }
-            }
 
-            if (!isOnCatchUp) {
-                PersistentBottomDock(
-                    uiState = uiState,
-                    iconProvider = iconProvider,
-                    activeDrag = activeDrag,
-                    hoveredTarget = hoveredTarget,
-                    onRegisterDockBounds = { index, rect -> dockSlotBounds[index] = rect },
-                    onLaunchApp = onLaunchApp,
-                    onStartDrag = { source, app, glow, startPos ->
-                        handleStartDrag(source, app, null, glow, startPos)
-                    },
-                    onDragMove = handleDragMove,
-                    onDragEnd = handleDragEnd,
-                    onDragCancel = { activeDrag = null },
-                    onTapAllAppsHandle = onTapAllAppsHandle
-                )
+                    PersistentBottomDock(
+                        uiState = uiState,
+                        iconProvider = iconProvider,
+                        activeDrag = activeDrag,
+                        hoveredTarget = hoveredTarget,
+                        onRegisterDockBounds = { index, rect -> dockSlotBounds[index] = rect },
+                        onUnregisterDockBounds = { index -> dockSlotBounds.remove(index) },
+                        onLaunchApp = onLaunchApp,
+                        onStartDrag = { source, app, glow, startPos ->
+                            handleStartDrag(source, app, null, glow, startPos)
+                        },
+                        onDragMove = handleDragMove,
+                        onDragEnd = handleDragEnd,
+                        onDragCancel = { activeDrag = null },
+                        onTapAllAppsHandle = onTapAllAppsHandle
+                    )
+                }
             }
         }
 
@@ -510,7 +552,9 @@ private fun HomePrimaryPage(
     iconProvider: (String) -> ImageBitmap?,
     activeDrag: ActiveDragSession?,
     hoveredTarget: DropTarget?,
+    bottomPadding: Dp,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
+    onUnregisterCellBounds: (Triple<Int, Int, Int>) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
     onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
@@ -552,6 +596,7 @@ private fun HomePrimaryPage(
                 activeDrag = activeDrag,
                 hoveredTarget = hoveredTarget,
                 onRegisterCellBounds = onRegisterCellBounds,
+                onUnregisterCellBounds = onUnregisterCellBounds,
                 onLaunchApp = onLaunchApp,
                 onOpenFolder = onOpenFolder,
                 onStartDrag = onStartDrag,
@@ -565,7 +610,7 @@ private fun HomePrimaryPage(
             GlowFrostedTray(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = bottomPadding)
             ) {
                 gridContent()
             }
@@ -573,7 +618,7 @@ private fun HomePrimaryPage(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = bottomPadding)
             ) {
                 gridContent()
             }
@@ -789,7 +834,9 @@ private fun HomeRightPage(
     widgetHostManager: GlowWidgetHostManager?,
     activeDrag: ActiveDragSession?,
     hoveredTarget: DropTarget?,
+    bottomPadding: Dp,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
+    onUnregisterCellBounds: (Triple<Int, Int, Int>) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
     onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
@@ -821,7 +868,9 @@ private fun HomeRightPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp),
+                .weight(1f, fill = true)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showWeather) {
@@ -835,17 +884,19 @@ private fun HomeRightPage(
 
             if (widgetHostManager != null) {
                 pageWidgets.forEach { widget ->
-                    val widgetAccent = Color(
-                        uiState.glowColorsByPackage[widget.providerPackage]
-                            ?: BrandGlowColors.selectGlowColor(widget.providerPackage, emptyList())
-                    )
-                    GlowWidgetCard(
-                        widget = widget,
-                        hostManager = widgetHostManager,
-                        accentColor = widgetAccent,
-                        onResize = { sx, sy -> onResizeWidget(widget.appWidgetId, sx, sy) },
-                        onRemove = { onRemoveWidget(widget.appWidgetId) }
-                    )
+                    key(widget.appWidgetId) {
+                        val widgetAccent = Color(
+                            uiState.glowColorsByPackage[widget.providerPackage]
+                                ?: BrandGlowColors.selectGlowColor(widget.providerPackage, emptyList())
+                        )
+                        GlowWidgetCard(
+                            widget = widget,
+                            hostManager = widgetHostManager,
+                            accentColor = widgetAccent,
+                            onResize = { sx, sy -> onResizeWidget(widget.appWidgetId, sx, sy) },
+                            onRemove = { onRemoveWidget(widget.appWidgetId) }
+                        )
+                    }
                 }
             }
 
@@ -868,12 +919,10 @@ private fun HomeRightPage(
             }
         }
 
-        Spacer(Modifier.weight(1f))
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 12.dp)
+                .padding(bottom = bottomPadding)
         ) {
             GridMatrix(
                 page = pageIndex,
@@ -884,6 +933,7 @@ private fun HomeRightPage(
                 activeDrag = activeDrag,
                 hoveredTarget = hoveredTarget,
                 onRegisterCellBounds = onRegisterCellBounds,
+                onUnregisterCellBounds = onUnregisterCellBounds,
                 onLaunchApp = onLaunchApp,
                 onOpenFolder = onOpenFolder,
                 onStartDrag = onStartDrag,
@@ -905,6 +955,7 @@ private fun GridMatrix(
     activeDrag: ActiveDragSession?,
     hoveredTarget: DropTarget?,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
+    onUnregisterCellBounds: (Triple<Int, Int, Int>) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
     onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
@@ -934,6 +985,9 @@ private fun GridMatrix(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 for (col in 0 until cols) {
+                    DisposableEffect(page, col, row) {
+                        onDispose { onUnregisterCellBounds(Triple(page, col, row)) }
+                    }
                     val slot = pageSlots[col to row]
                     val folder = pageFolders[col to row]
                     val app = slot?.let { uiState.appsByKey[it.appKey] }
@@ -1080,6 +1134,7 @@ private fun PersistentBottomDock(
     activeDrag: ActiveDragSession?,
     hoveredTarget: DropTarget?,
     onRegisterDockBounds: (Int, Rect) -> Unit,
+    onUnregisterDockBounds: (Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -1100,6 +1155,9 @@ private fun PersistentBottomDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             for (index in 0 until slotCount) {
+                DisposableEffect(index) {
+                    onDispose { onUnregisterDockBounds(index) }
+                }
                 val dockSlot: DockSlot? = dockByIndex[index]
                 val app = dockSlot?.let { uiState.appsByKey[it.appKey] }
                 val isHovered = hoveredTarget == DropTarget.Dock(index)

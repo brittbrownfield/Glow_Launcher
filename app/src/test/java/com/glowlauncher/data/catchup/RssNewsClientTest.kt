@@ -62,4 +62,33 @@ class RssNewsClientTest {
         val broken = RssNewsClient.parseFeedXml("<rss><broken", sourceName = "Broken", nowMs = 2_000_000_000L)
         assertTrue(broken.isEmpty())
     }
+
+    @Test
+    fun handlesBomScriptStrippingNumericEntitiesAndHttpsOnlyUrls() {
+        val bomXml = "\uFEFF" + """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0">
+              <channel>
+                <item>
+                  <title>Don&#8217;t Miss &amp;mdash; 2 &lt; 5 &amp; 8 &gt; 3</title>
+                  <link>https://example.com/article</link>
+                  <description>&lt;script&gt;alert('xss')&lt;/script&gt;&lt;p&gt;Clean summary &amp;amp; details &#x2014; ready.&lt;/p&gt;</description>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+
+        val articles = RssNewsClient.parseFeedXml(bomXml, sourceName = "Tech", nowMs = 2_000_000_000L)
+        assertEquals(1, articles.size)
+        val first = articles.first()
+        assertEquals("Don\u2019t Miss \u2014 2 < 5 & 8 > 3", first.title)
+        assertFalse(first.summary.contains("alert"))
+        assertFalse(first.summary.contains("<p>"))
+        assertTrue(first.summary.contains("Clean summary & details \u2014 ready."))
+
+        assertTrue(RssNewsClient.isValidFeedUrl("https://feeds.arstechnica.com/arstechnica/index"))
+        assertFalse(RssNewsClient.isValidFeedUrl("http://example.com/rss.xml"))
+        assertFalse(RssNewsClient.isValidFeedUrl("https://"))
+        assertFalse(RssNewsClient.isValidFeedUrl("https://example.com/my feed.xml"))
+    }
 }

@@ -418,13 +418,16 @@ class LauncherViewModel(
         viewModelScope.launch {
             var fullPageWarning = false
             prefsStore.updateLayout { current ->
-                val isPinned = current.gridSlots.any { it.appKey == appKey }
-                if (isPinned) {
-                    LayoutStateReducer.unpinFromHome(current, appKey)
-                } else {
-                    val next = LayoutStateReducer.pinToHome(current, appKey, page = page)
-                    if (next == current) fullPageWarning = true
-                    next
+                val isInGrid = current.gridSlots.any { it.appKey == appKey }
+                val containingFolder = current.folders.firstOrNull { appKey in it.appKeys }
+                when {
+                    isInGrid -> LayoutStateReducer.unpinFromHome(current, appKey)
+                    containingFolder != null -> LayoutStateReducer.removeAppFromFolder(current, containingFolder.id, appKey, moveToGrid = false)
+                    else -> {
+                        val next = LayoutStateReducer.pinToHome(current, appKey, page = page)
+                        if (next == current) fullPageWarning = true
+                        next
+                    }
                 }
             }
             if (fullPageWarning) {
@@ -491,16 +494,28 @@ class LauncherViewModel(
 
     fun removeAppFromFolder(folderId: String, appKey: String, moveToGrid: Boolean = false) {
         viewModelScope.launch {
+            var fullWarning = false
+            val settings = _uiState.value.settings
             prefsStore.updateLayout { current ->
-                LayoutStateReducer.removeAppFromFolder(current, folderId, appKey, moveToGrid)
+                val folder = current.folders.firstOrNull { it.id == folderId }
+                val pageRows = if (folder != null) effectiveRowsForPage(folder.page, settings, current) else 4
+                val next = LayoutStateReducer.removeAppFromFolder(current, folderId, appKey, moveToGrid, pageMaxRows = pageRows)
+                if (moveToGrid && next == current) fullWarning = true
+                next
+            }
+            if (fullWarning) {
+                userMessageFlow.value = "Home grid is full — free a slot first"
             }
         }
     }
 
     fun addWidget(widget: com.glowlauncher.model.WidgetSlot) {
         viewModelScope.launch {
+            val settings = _uiState.value.settings
             prefsStore.updateLayout { current ->
-                LayoutStateReducer.addWidget(current, widget)
+                val added = LayoutStateReducer.addWidget(current, widget)
+                val maxRows = effectiveRowsForPage(widget.page, settings, added)
+                LayoutStateReducer.reflowPageToMaxRows(added, page = widget.page, maxRows = maxRows, cols = 4)
             }
         }
     }
@@ -523,7 +538,8 @@ class LauncherViewModel(
 
     fun moveAppToPage(appKey: String, targetPage: Int) {
         viewModelScope.launch {
-            val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 3 else 4
+            val currentState = _uiState.value
+            val rows = effectiveRowsForPage(targetPage, currentState.settings, currentState.layout)
             var full = false
             prefsStore.updateLayout { current ->
                 val next = LayoutStateReducer.moveToPage(current, appKey, targetPage, cols = 4, rows = rows)
@@ -533,6 +549,21 @@ class LauncherViewModel(
             if (full) {
                 userMessageFlow.value = "Page ${targetPage + 1} is full"
             }
+        }
+    }
+
+    private fun effectiveRowsForPage(
+        page: Int,
+        settings: GlowSettings,
+        layout: LauncherLayoutState
+    ): Int {
+        if (page == 0) return 4
+        val showWeather = page == 1 && settings.showPage2WeatherCard
+        val hasWidgets = layout.widgets.any { it.page == page }
+        return when {
+            showWeather && hasWidgets -> 2
+            showWeather || hasWidgets -> 3
+            else -> 4
         }
     }
 
@@ -563,7 +594,10 @@ class LauncherViewModel(
                         val afterIds = next.widgets.map { it.appWidgetId }.toSet()
                         trimmedWidgetIds = (beforeIds - afterIds).toList()
                     }
-                    if (needPage1Reflow) next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = 3, cols = 4)
+                    if (needPage1Reflow) {
+                        val maxRows = effectiveRowsForPage(page = 1, settings = updated, layout = next)
+                        next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = maxRows, cols = 4)
+                    }
                     next
                 }
                 if (trimmedWidgetIds.isNotEmpty()) {
@@ -658,7 +692,7 @@ class LauncherViewModel(
     fun addCustomRssFeed(name: String, url: String) {
         val trimmedUrl = url.trim()
         if (!RssNewsClient.isValidFeedUrl(trimmedUrl)) {
-            userMessageFlow.value = "Feed URL must start with https:// or http://"
+            userMessageFlow.value = "Feed URL must be a valid https:// address"
             return
         }
         val cleanName = name.trim().ifEmpty {

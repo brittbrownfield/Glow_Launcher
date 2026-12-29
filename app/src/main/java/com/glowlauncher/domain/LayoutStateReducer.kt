@@ -5,6 +5,7 @@ import com.glowlauncher.model.DockSlot
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.LauncherLayoutState
 import com.glowlauncher.model.WidgetSlot
+import java.util.UUID
 
 sealed interface DragSource {
     data class Grid(val slot: GridSlot) : DragSource
@@ -28,6 +29,31 @@ object LayoutStateReducer {
         }
     }
 
+    private fun isKeyInPageHomeOrFolder(state: LauncherLayoutState, appKey: String, page: Int): Boolean {
+        return state.gridSlots.any { it.page == page && it.appKey == appKey } ||
+            state.folders.any { it.page == page && appKey in it.appKeys }
+    }
+
+    fun isKeyPinnedOnAnyHomeOrFolder(state: LauncherLayoutState, appKey: String): Boolean {
+        return state.gridSlots.any { it.appKey == appKey } ||
+            state.folders.any { appKey in it.appKeys }
+    }
+
+    private fun firstFreeCell(
+        state: LauncherLayoutState,
+        page: Int,
+        cols: Int = 4,
+        rows: Int = 4
+    ): Pair<Int, Int>? {
+        val occupied = occupiedCells(state, page)
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if ((c to r) !in occupied) return c to r
+            }
+        }
+        return null
+    }
+
     fun pinToHome(
         state: LauncherLayoutState,
         appKey: String,
@@ -35,19 +61,10 @@ object LayoutStateReducer {
         cols: Int = 4,
         rows: Int = 4
     ): LauncherLayoutState {
-        if (state.gridSlots.any { it.page == page && it.appKey == appKey }) return state
-
-        val occupied = occupiedCells(state, page)
-
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                if ((c to r) !in occupied) {
-                    val newSlot = GridSlot(page = page, col = c, row = r, appKey = appKey)
-                    return state.copy(gridSlots = state.gridSlots + newSlot)
-                }
-            }
-        }
-        return state
+        if (isKeyInPageHomeOrFolder(state, appKey, page)) return state
+        val free = firstFreeCell(state, page, cols, rows) ?: return state
+        val newSlot = GridSlot(page = page, col = free.first, row = free.second, appKey = appKey)
+        return state.copy(gridSlots = state.gridSlots + newSlot)
     }
 
     fun unpinFromHome(state: LauncherLayoutState, appKey: String): LauncherLayoutState {
@@ -172,7 +189,9 @@ object LayoutStateReducer {
         if (state.gridSlots.none { it == targetSlot }) return state
 
         val remainingGrid = state.gridSlots.filterNot { slot ->
-            slot == targetSlot || (source is DragSource.Grid && slot == source.slot)
+            slot == targetSlot ||
+                (source is DragSource.Grid && slot == source.slot) ||
+                (slot.page == targetSlot.page && slot.appKey == sourceAppKey)
         }
         val remainingDock = if (source is DragSource.Dock) {
             state.dockSlots.filterNot { it == source.slot }
@@ -235,23 +254,33 @@ object LayoutStateReducer {
         state: LauncherLayoutState,
         folderId: String,
         appKey: String,
-        moveToGrid: Boolean = false
+        moveToGrid: Boolean = false,
+        pageMaxRows: Int = 4
     ): LauncherLayoutState {
         val folder = state.folders.firstOrNull { it.id == folderId } ?: return state
         if (appKey !in folder.appKeys) return state
 
         val remainingKeys = folder.appKeys.filterNot { it == appKey }
-        val nextState = when (remainingKeys.size) {
+        val baseState = when (remainingKeys.size) {
             0 -> state.copy(folders = state.folders.filterNot { it.id == folderId })
-            1 -> state.copy(
-                folders = state.folders.filterNot { it.id == folderId },
-                gridSlots = state.gridSlots + GridSlot(
-                    page = folder.page,
-                    col = folder.col,
-                    row = folder.row,
-                    appKey = remainingKeys.single()
-                )
-            )
+            1 -> {
+                val survivingKey = remainingKeys.single()
+                val withoutFolder = state.copy(folders = state.folders.filterNot { it.id == folderId })
+                val alreadyOnPage = isKeyInPageHomeOrFolder(withoutFolder, survivingKey, folder.page)
+                val cellFree = (folder.col to folder.row) !in occupiedCells(withoutFolder, folder.page)
+                when {
+                    alreadyOnPage -> withoutFolder
+                    cellFree -> withoutFolder.copy(
+                        gridSlots = withoutFolder.gridSlots + GridSlot(
+                            page = folder.page,
+                            col = folder.col,
+                            row = folder.row,
+                            appKey = survivingKey
+                        )
+                    )
+                    else -> pinToHome(withoutFolder, survivingKey, page = folder.page, rows = pageMaxRows)
+                }
+            }
             else -> state.copy(
                 folders = state.folders.map { f ->
                     if (f.id == folderId) f.copy(appKeys = remainingKeys) else f
@@ -259,16 +288,19 @@ object LayoutStateReducer {
             )
         }
 
-        return if (moveToGrid) {
-            val placedSamePage = pinToHome(nextState, appKey, page = folder.page)
-            if (placedSamePage.gridSlots.size > nextState.gridSlots.size) {
-                placedSamePage
-            } else {
-                pinToHome(nextState, appKey, page = 0)
-            }
-        } else {
-            nextState
+        if (!moveToGrid) return baseState
+
+        // If moving back to Home grid, ensure a free slot exists before mutating so we never silently delete the app!
+        if (isKeyInPageHomeOrFolder(baseState, appKey, folder.page)) return baseState
+        val placedSamePage = pinToHome(baseState, appKey, page = folder.page, rows = pageMaxRows)
+        if (placedSamePage.gridSlots.size > baseState.gridSlots.size) {
+            return placedSamePage
         }
+        val placedHome = pinToHome(baseState, appKey, page = 0, rows = 4)
+        if (placedHome.gridSlots.size > baseState.gridSlots.size) {
+            return placedHome
+        }
+        return state
     }
 
     fun renameFolder(
@@ -288,7 +320,7 @@ object LayoutStateReducer {
         state: LauncherLayoutState,
         source: DragSource,
         target: DropTarget,
-        folderIdGenerator: () -> String = { "folder_${System.currentTimeMillis()}" }
+        folderIdGenerator: () -> String = { "folder_${UUID.randomUUID()}" }
     ): LauncherLayoutState {
         return when (target) {
             is DropTarget.FolderMerge -> createFolderFromDrop(
@@ -324,7 +356,7 @@ object LayoutStateReducer {
                     val newDock = buildList {
                         state.dockSlots.forEach { slot ->
                             if (slot == source.slot) {
-                                if (displacedGrid != null) {
+                                if (displacedGrid != null && state.dockSlots.none { it != source.slot && it.appKey == displacedGrid.appKey }) {
                                     add(DockSlot(slot.index, displacedGrid.appKey))
                                 }
                             } else {
@@ -342,12 +374,18 @@ object LayoutStateReducer {
                     val displacedDock = state.dockSlots.firstOrNull { it.index == target.index }
                     val newGrid = buildList {
                         state.gridSlots.forEach { slot ->
-                            if (slot == source.slot) {
-                                if (displacedDock != null) {
-                                    add(slot.copy(appKey = displacedDock.appKey))
+                            when {
+                                slot == source.slot -> {
+                                    if (displacedDock != null && !isKeyInPageHomeOrFolder(
+                                            state.copy(gridSlots = state.gridSlots.filterNot { it == source.slot }),
+                                            displacedDock.appKey,
+                                            source.slot.page
+                                        )
+                                    ) {
+                                        add(slot.copy(appKey = displacedDock.appKey))
+                                    }
                                 }
-                            } else {
-                                add(slot)
+                                else -> add(slot)
                             }
                         }
                     }
@@ -417,28 +455,42 @@ object LayoutStateReducer {
         state: LauncherLayoutState,
         installedKeys: Set<String>
     ): LauncherLayoutState {
-        val nextGrid = state.gridSlots.filter { it.appKey in installedKeys }.toMutableList()
-        val nextFolders = mutableListOf<AppFolder>()
+        var working = state.copy(
+            gridSlots = state.gridSlots.filter { it.appKey in installedKeys },
+            dockSlots = state.dockSlots.filter { it.appKey in installedKeys },
+            folders = emptyList()
+        )
+        val survivingFolders = mutableListOf<AppFolder>()
+        val dissolvedSingletons = mutableListOf<Pair<AppFolder, String>>()
 
         for (folder in state.folders) {
             val kept = folder.appKeys.filter { it in installedKeys }
             when (kept.size) {
                 0 -> Unit
-                1 -> nextGrid += GridSlot(
-                    page = folder.page,
-                    col = folder.col,
-                    row = folder.row,
-                    appKey = kept.single()
+                1 -> dissolvedSingletons += folder to kept.single()
+                else -> survivingFolders += folder.copy(appKeys = kept)
+            }
+        }
+        working = working.copy(folders = survivingFolders)
+
+        for ((folder, key) in dissolvedSingletons) {
+            if (isKeyInPageHomeOrFolder(working, key, folder.page)) continue
+            val cellFree = (folder.col to folder.row) !in occupiedCells(working, folder.page)
+            working = if (cellFree) {
+                working.copy(
+                    gridSlots = working.gridSlots + GridSlot(
+                        page = folder.page,
+                        col = folder.col,
+                        row = folder.row,
+                        appKey = key
+                    )
                 )
-                else -> nextFolders += folder.copy(appKeys = kept)
+            } else {
+                pinToHome(working, key, page = folder.page)
             }
         }
 
-        return state.copy(
-            gridSlots = nextGrid,
-            dockSlots = state.dockSlots.filter { it.appKey in installedKeys },
-            folders = nextFolders
-        )
+        return working
     }
 
     fun resizeDock(
@@ -471,18 +523,42 @@ object LayoutStateReducer {
         maxRows: Int,
         cols: Int = 4
     ): LauncherLayoutState {
-        val overflow = state.gridSlots.filter { it.page == page && it.row >= maxRows }
-        if (overflow.isEmpty()) return state
+        val overflowSlots = state.gridSlots.filter { it.page == page && it.row >= maxRows }
+        val overflowFolders = state.folders.filter { it.page == page && it.row >= maxRows }
+        if (overflowSlots.isEmpty() && overflowFolders.isEmpty()) return state
 
         var current = state.copy(
-            gridSlots = state.gridSlots.filterNot { it.page == page && it.row >= maxRows }
+            gridSlots = state.gridSlots.filterNot { it.page == page && it.row >= maxRows },
+            folders = state.folders.filterNot { it.page == page && it.row >= maxRows }
         )
-        for (slot in overflow) {
+
+        // Relocate overflowing folders into free cells on same page or page 0 (never drop!)
+        for (folder in overflowFolders) {
+            val freeSame = firstFreeCell(current, page = page, cols = cols, rows = maxRows)
+            val freeHome = if (freeSame == null) firstFreeCell(current, page = 0, cols = cols, rows = 4) else null
+            current = when {
+                freeSame != null -> current.copy(
+                    folders = current.folders + folder.copy(page = page, col = freeSame.first, row = freeSame.second)
+                )
+                freeHome != null -> current.copy(
+                    folders = current.folders + folder.copy(page = 0, col = freeHome.first, row = freeHome.second)
+                )
+                else -> current.copy(folders = current.folders + folder)
+            }
+        }
+
+        // Relocate overflowing single icons into free cells on same page or page 0 (never silently drop!)
+        for (slot in overflowSlots) {
             val placedSamePage = pinToHome(current, slot.appKey, page = page, cols = cols, rows = maxRows)
-            current = if (placedSamePage.gridSlots.size > current.gridSlots.size) {
-                placedSamePage
+            if (placedSamePage.gridSlots.size > current.gridSlots.size) {
+                current = placedSamePage
             } else {
-                pinToHome(current, slot.appKey, page = 0, cols = cols, rows = 4)
+                val placedHome = pinToHome(current, slot.appKey, page = 0, cols = cols, rows = 4)
+                current = if (placedHome.gridSlots.size > current.gridSlots.size) {
+                    placedHome
+                } else {
+                    current.copy(gridSlots = current.gridSlots + slot)
+                }
             }
         }
         return current

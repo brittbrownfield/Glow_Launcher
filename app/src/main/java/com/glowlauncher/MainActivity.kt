@@ -81,19 +81,33 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val REQ_WIDGET_CONFIGURE = 2048
+        private const val KEY_PENDING_WIDGET_ID = "pending_widget_id"
+        private const val KEY_PENDING_WIDGET_PROVIDER = "pending_widget_provider"
+        private const val KEY_PENDING_WIDGET_SPAN_X = "pending_widget_span_x"
+        private const val KEY_PENDING_WIDGET_SPAN_Y = "pending_widget_span_y"
+        private const val KEY_PENDING_WIDGET_PAGE = "pending_widget_page"
+    }
+
     private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var currentLogicalPage: Int = 0
     private var lastAppliedBlurRadius: Int = 0
 
-    private val widgetHostManager by lazy { GlowWidgetHostManager(applicationContext) }
+    private val widgetHostManager: GlowWidgetHostManager by lazy {
+        GlowWidgetHostManager.getInstance(applicationContext)
+    }
     private var pendingWidgetId: Int? = null
-    private var pendingWidgetOption: InstalledWidgetOption? = null
+    private var pendingWidgetProvider: android.content.ComponentName? = null
+    private var pendingWidgetSpanX: Int = 4
+    private var pendingWidgetSpanY: Int = 2
     private var pendingWidgetPage: Int = 1
 
     private val viewModel: LauncherViewModel by viewModels {
         LauncherViewModel.Factory {
             val appCtx = applicationContext
             GlowNotificationService.ensureStoreInitialized(appCtx)
+            val hostMgr = GlowWidgetHostManager.getInstance(appCtx)
             val prefs = GlowPreferencesRepository(appCtx)
             LauncherViewModel(
                 appsSource = InstalledAppsRepository(appCtx),
@@ -106,7 +120,7 @@ class MainActivity : ComponentActivity() {
                 onMarkCatchUpItem = GlowNotificationService::markCaughtUp,
                 onMarkAllCatchUp = GlowNotificationService::markAllCaughtUp,
                 onSyncCategoryOverrides = GlowNotificationService::updateCategoryOverrides,
-                onWidgetsTrimmed = { ids -> ids.forEach { widgetHostManager.deleteId(it) } },
+                onWidgetsTrimmed = { ids -> ids.forEach { hostMgr.deleteId(it) } },
                 usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
                 lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
             )
@@ -124,23 +138,26 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val id = pendingWidgetId
-        val option = pendingWidgetOption
-        if (result.resultCode == Activity.RESULT_OK && id != null && option != null) {
-            proceedAfterWidgetBound(id, option, pendingWidgetPage)
+        val provider = pendingWidgetProvider
+        if (result.resultCode == Activity.RESULT_OK && id != null && provider != null) {
+            proceedAfterWidgetBound(id, provider, pendingWidgetSpanX, pendingWidgetSpanY, pendingWidgetPage)
         } else {
             cancelPendingWidget()
         }
     }
 
-    private val widgetConfigureLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val id = pendingWidgetId
-        val option = pendingWidgetOption
-        if (result.resultCode == Activity.RESULT_OK && id != null && option != null) {
-            finalizeWidgetPlacement(id, option, pendingWidgetPage)
-        } else {
-            cancelPendingWidget()
+    @Deprecated("Required for AppWidgetHost.startAppWidgetConfigureActivityForResult on Android 14-16")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_WIDGET_CONFIGURE) {
+            val id = pendingWidgetId
+            val provider = pendingWidgetProvider
+            if (resultCode == Activity.RESULT_OK && id != null && provider != null) {
+                finalizeWidgetPlacement(id, provider, pendingWidgetSpanX, pendingWidgetSpanY, pendingWidgetPage)
+            } else {
+                cancelPendingWidget()
+            }
         }
     }
 
@@ -148,11 +165,13 @@ class MainActivity : ComponentActivity() {
         cancelPendingWidget()
         val id = widgetHostManager.allocateId()
         pendingWidgetId = id
-        pendingWidgetOption = option
+        pendingWidgetProvider = option.provider
+        pendingWidgetSpanX = option.defaultSpanX
+        pendingWidgetSpanY = option.defaultSpanY
         pendingWidgetPage = targetPage
 
         if (widgetHostManager.tryBindWidget(id, option.provider)) {
-            proceedAfterWidgetBound(id, option, targetPage)
+            proceedAfterWidgetBound(id, option.provider, option.defaultSpanX, option.defaultSpanY, targetPage)
         } else {
             val intent = widgetHostManager.createBindIntent(id, option.provider)
             runCatching { widgetBindLauncher.launch(intent) }.onFailure { cancelPendingWidget() }
@@ -161,42 +180,48 @@ class MainActivity : ComponentActivity() {
 
     private fun proceedAfterWidgetBound(
         appWidgetId: Int,
-        option: InstalledWidgetOption,
+        provider: android.content.ComponentName,
+        spanX: Int,
+        spanY: Int,
         targetPage: Int
     ) {
-        val configureComponent = option.providerInfo.configure
-        if (configureComponent != null) {
-            val configIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
-                component = configureComponent
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            }
+        val info = widgetHostManager.getAppWidgetInfo(appWidgetId) ?: widgetHostManager.findProviderInfo(provider)
+        if (info?.configure != null) {
             val launched = runCatching {
-                widgetConfigureLauncher.launch(configIntent)
+                widgetHostManager.appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    this,
+                    appWidgetId,
+                    0,
+                    REQ_WIDGET_CONFIGURE,
+                    null
+                )
                 true
             }.getOrDefault(false)
             if (!launched) {
-                finalizeWidgetPlacement(appWidgetId, option, targetPage)
+                finalizeWidgetPlacement(appWidgetId, provider, spanX, spanY, targetPage)
             }
         } else {
-            finalizeWidgetPlacement(appWidgetId, option, targetPage)
+            finalizeWidgetPlacement(appWidgetId, provider, spanX, spanY, targetPage)
         }
     }
 
     private fun finalizeWidgetPlacement(
         appWidgetId: Int,
-        option: InstalledWidgetOption,
+        provider: android.content.ComponentName,
+        spanX: Int,
+        spanY: Int,
         targetPage: Int
     ) {
         pendingWidgetId = null
-        pendingWidgetOption = null
+        pendingWidgetProvider = null
         viewModel.addWidget(
             WidgetSlot(
                 appWidgetId = appWidgetId,
-                providerPackage = option.provider.packageName,
-                providerClass = option.provider.className,
+                providerPackage = provider.packageName,
+                providerClass = provider.className,
                 page = targetPage.coerceAtLeast(1),
-                spanX = option.defaultSpanX,
-                spanY = option.defaultSpanY
+                spanX = spanX,
+                spanY = spanY
             )
         )
     }
@@ -204,7 +229,7 @@ class MainActivity : ComponentActivity() {
     private fun cancelPendingWidget() {
         pendingWidgetId?.let { widgetHostManager.deleteId(it) }
         pendingWidgetId = null
-        pendingWidgetOption = null
+        pendingWidgetProvider = null
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -215,8 +240,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingWidgetId?.let { outState.putInt(KEY_PENDING_WIDGET_ID, it) }
+        pendingWidgetProvider?.let { outState.putString(KEY_PENDING_WIDGET_PROVIDER, it.flattenToString()) }
+        outState.putInt(KEY_PENDING_WIDGET_SPAN_X, pendingWidgetSpanX)
+        outState.putInt(KEY_PENDING_WIDGET_SPAN_Y, pendingWidgetSpanY)
+        outState.putInt(KEY_PENDING_WIDGET_PAGE, pendingWidgetPage)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null && savedInstanceState.containsKey(KEY_PENDING_WIDGET_ID)) {
+            pendingWidgetId = savedInstanceState.getInt(KEY_PENDING_WIDGET_ID)
+            pendingWidgetProvider = savedInstanceState.getString(KEY_PENDING_WIDGET_PROVIDER)
+                ?.let { android.content.ComponentName.unflattenFromString(it) }
+            pendingWidgetSpanX = savedInstanceState.getInt(KEY_PENDING_WIDGET_SPAN_X, 4)
+            pendingWidgetSpanY = savedInstanceState.getInt(KEY_PENDING_WIDGET_SPAN_Y, 2)
+            pendingWidgetPage = savedInstanceState.getInt(KEY_PENDING_WIDGET_PAGE, 1)
+        }
         GlowNotificationService.ensureStoreInitialized(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -260,6 +302,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenOffReceiver) }
+        widgetHostManager.clearViewCache()
         super.onDestroy()
     }
 
@@ -511,6 +554,7 @@ class MainActivity : ComponentActivity() {
                 onSelectCatchUpCategory = viewModel::selectCatchUpCategory,
                 onOpenCatchUpItem = { item ->
                     val opened = GlowNotificationService.openItemOrFallback(
+                        context = this@MainActivity,
                         item = item,
                         launchPackageFallback = viewModel::launchPackage
                     )
@@ -666,7 +710,8 @@ class MainActivity : ComponentActivity() {
                 val app = target.app
                 val glowColor = Color(uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
                 val existingSlot = target.homeSlot ?: uiState.layout.gridSlots.firstOrNull { it.appKey == app.key }
-                val isPinnedHome = existingSlot != null
+                val existingFolder = uiState.layout.folders.firstOrNull { app.key in it.appKeys }
+                val isPinnedHome = existingSlot != null || existingFolder != null
                 val isPinnedDock = uiState.layout.dockSlots.any { it.appKey == app.key }
 
                 AppActionSheet(
@@ -674,7 +719,7 @@ class MainActivity : ComponentActivity() {
                     glowColor = glowColor,
                     isPinnedHome = isPinnedHome,
                     isPinnedDock = isPinnedDock,
-                    currentHomePage = existingSlot?.page,
+                    currentHomePage = existingSlot?.page ?: existingFolder?.page,
                     rightPageCount = uiState.settings.rightPageCount,
                     onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
                     onPinDock = { viewModel.togglePinDock(app.key) },

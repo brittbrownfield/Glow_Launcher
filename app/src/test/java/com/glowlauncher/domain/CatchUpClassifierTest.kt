@@ -93,4 +93,37 @@ class CatchUpClassifierTest {
         assertEquals("5m ago", CatchUpClassifier.formatRelativeTime(now - 300_000L, now))
         assertEquals("3h ago", CatchUpClassifier.formatRelativeTime(now - 3 * 3_600_000L, now))
     }
+
+    @Test
+    fun preservesCaughtUpOnReconnectButUnmarksNewerNotification() {
+        val now = 2_000_000_000L
+        val original = CatchUpItem(
+            id = "t1",
+            notificationKey = "k_teams",
+            packageName = "com.microsoft.teams",
+            appLabel = "Teams",
+            title = "Alex",
+            body = "Standup at 9",
+            timestampMs = now - 300_000L,
+            category = CatchUpCategory.WORK,
+            isCaughtUp = true
+        )
+        // Re-ingesting the same or older active notification on listener reconnect must stay caught up
+        val reconnected = original.copy(id = "t1_rebind", isCaughtUp = false)
+        val afterRebind = CatchUpClassifier.upsertAndPrune(listOf(original), reconnected, nowMs = now)
+        assertEquals(1, afterRebind.size)
+        assertTrue(afterRebind.single().isCaughtUp)
+
+        // Genuinely newer notification with the same key must become unread again
+        val newer = original.copy(
+            id = "t2",
+            body = "Standup moved to 9:30",
+            timestampMs = now - 30_000L,
+            isCaughtUp = false
+        )
+        val afterNewer = CatchUpClassifier.upsertAndPrune(afterRebind, newer, nowMs = now)
+        assertEquals(1, afterNewer.size)
+        assertEquals(false, afterNewer.single().isCaughtUp)
+        assertEquals("Standup moved to 9:30", afterNewer.single().body)
+    }
 }

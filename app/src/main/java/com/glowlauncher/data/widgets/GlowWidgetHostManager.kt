@@ -21,10 +21,19 @@ data class InstalledWidgetOption(
     val providerInfo: AppWidgetProviderInfo
 )
 
-class GlowWidgetHostManager(context: Context) {
+class GlowWidgetHostManager private constructor(context: Context) {
 
     companion object {
         const val HOST_ID = 1024
+
+        @Volatile
+        private var instance: GlowWidgetHostManager? = null
+
+        fun getInstance(context: Context): GlowWidgetHostManager {
+            return instance ?: synchronized(this) {
+                instance ?: GlowWidgetHostManager(context.applicationContext).also { instance = it }
+            }
+        }
     }
 
     private val appContext = context.applicationContext
@@ -40,15 +49,30 @@ class GlowWidgetHostManager(context: Context) {
         runCatching { appWidgetHost.stopListening() }
     }
 
+    fun clearViewCache() {
+        cachedViews.values.forEach { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+        cachedViews.clear()
+    }
+
     fun allocateId(): Int = appWidgetHost.allocateAppWidgetId()
 
     fun deleteId(appWidgetId: Int) {
-        cachedViews.remove(appWidgetId)
+        cachedViews.remove(appWidgetId)?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
         runCatching { appWidgetHost.deleteAppWidgetId(appWidgetId) }
     }
 
     fun getAppWidgetInfo(appWidgetId: Int): AppWidgetProviderInfo? {
         return runCatching { appWidgetManager.getAppWidgetInfo(appWidgetId) }.getOrNull()
+    }
+
+    fun findProviderInfo(provider: ComponentName): AppWidgetProviderInfo? {
+        return runCatching {
+            appWidgetManager.installedProviders.firstOrNull { it.provider == provider }
+        }.getOrNull()
     }
 
     fun tryBindWidget(appWidgetId: Int, provider: ComponentName): Boolean {
@@ -68,22 +92,25 @@ class GlowWidgetHostManager(context: Context) {
         activityContext: Context,
         appWidgetId: Int,
         info: AppWidgetProviderInfo
-    ): AppWidgetHostView {
-        val existing = cachedViews[appWidgetId]
-        val view = if (existing != null) {
-            existing
-        } else {
-            appWidgetHost.createView(activityContext, appWidgetId, info).also { created ->
-                created.setAppWidget(appWidgetId, info)
-                cachedViews[appWidgetId] = created
+    ): AppWidgetHostView? {
+        return runCatching {
+            val existing = cachedViews[appWidgetId]
+            val view = if (existing != null) {
+                existing
+            } else {
+                appWidgetHost.createView(activityContext, appWidgetId, info).also { created ->
+                    created.setAppWidget(appWidgetId, info)
+                    cachedViews[appWidgetId] = created
+                }
             }
-        }
-        (view.parent as? ViewGroup)?.removeView(view)
-        return view
+            (view.parent as? ViewGroup)?.removeView(view)
+            view
+        }.getOrNull()
     }
 
     fun loadInstalledWidgets(): List<InstalledWidgetOption> {
         val pm = appContext.packageManager
+        val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
         val providers = runCatching { appWidgetManager.installedProviders }.getOrDefault(emptyList())
         return providers.mapNotNull { info ->
             val provider = info.provider ?: return@mapNotNull null
@@ -98,10 +125,13 @@ class GlowWidgetHostManager(context: Context) {
                 .getOrDefault("")
                 .ifEmpty { appLabel }
 
+            // minWidth/minHeight are in pixels — convert to dp before computing 70dp cell spans
+            val minWidthDp = info.minWidth / density
+            val minHeightDp = info.minHeight / density
             val spanX = info.targetCellWidth.takeIf { it > 0 }
-                ?: ceil((info.minWidth + 30.0) / 70.0).toInt().coerceIn(2, 4)
+                ?: ceil((minWidthDp + 30.0) / 70.0).toInt().coerceIn(2, 4)
             val spanY = info.targetCellHeight.takeIf { it > 0 }
-                ?: ceil((info.minHeight + 30.0) / 70.0).toInt().coerceIn(1, 4)
+                ?: ceil((minHeightDp + 30.0) / 70.0).toInt().coerceIn(1, 4)
 
             InstalledWidgetOption(
                 provider = provider,

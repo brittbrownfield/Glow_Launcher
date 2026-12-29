@@ -5,15 +5,22 @@ import com.glowlauncher.model.NewsUiState
 import com.glowlauncher.model.RssFeedSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.EntityResolver
 import org.xml.sax.InputSource
+import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -30,39 +37,108 @@ object RssNewsClient {
 
     private const val CONNECT_TIMEOUT_MS = 6_000
     private const val READ_TIMEOUT_MS = 6_000
+    private const val MAX_REDIRECTS = 5
+    private const val MAX_RESPONSE_BYTES = 1_048_576 // 1 MB cap to prevent OOM
     private const val MAX_ARTICLES_PER_FEED = 10
     private const val MAX_TOTAL_ARTICLES = 36
 
-    private val htmlTagRegex = Regex("<[^>]*>")
+    private val scriptStyleRegex = Regex("<(script|style)[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
+    private val htmlTagRegex = Regex("</?[a-zA-Z!][^>]*>")
+    private val entityRegex = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
     private val whitespaceRegex = Regex("\\s+")
 
+    private val namedEntities = mapOf(
+        "amp" to "&",
+        "lt" to "<",
+        "gt" to ">",
+        "quot" to "\"",
+        "apos" to "'",
+        "nbsp" to " ",
+        "mdash" to "—",
+        "ndash" to "–",
+        "rsquo" to "’",
+        "lsquo" to "‘",
+        "rdquo" to "”",
+        "ldquo" to "“",
+        "hellip" to "…"
+    )
+
     fun isValidFeedUrl(url: String): Boolean {
-        val trimmed = url.trim().lowercase()
-        return trimmed.startsWith("https://") || trimmed.startsWith("http://")
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        return runCatching {
+            val uri = URI(trimmed)
+            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+    }
+
+    fun isValidArticleLink(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        return runCatching {
+            val uri = URI(trimmed)
+            val scheme = uri.scheme?.lowercase()
+            (scheme == "https" || scheme == "http") && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
     }
 
     fun fetchFeedXml(feedUrl: String): Result<String> {
         if (!isValidFeedUrl(feedUrl)) {
-            return Result.failure(IllegalArgumentException("Feed URL must start with http:// or https://"))
+            return Result.failure(IllegalArgumentException("Feed URL must be a valid https:// address"))
         }
         return runCatching {
-            val conn = (URL(feedUrl.trim()).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "GlowLauncher/0.2 (Android)")
-                setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml")
-            }
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    throw IllegalStateException("HTTP $code")
+            var currentUrl = feedUrl.trim()
+            var redirects = 0
+            while (true) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "GlowLauncher/0.2 (Android)")
+                    setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml")
                 }
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                conn.disconnect()
+                try {
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val location = conn.getHeaderField("Location").orEmpty().trim()
+                        if (location.isEmpty() || redirects >= MAX_REDIRECTS) {
+                            throw IllegalStateException("Too many or empty redirects ($code)")
+                        }
+                        val resolved = URI(currentUrl).resolve(location).toString()
+                        if (!isValidFeedUrl(resolved)) {
+                            throw IllegalStateException("Redirect target must be https://")
+                        }
+                        currentUrl = resolved
+                        redirects++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        throw IllegalStateException("HTTP $code")
+                    }
+                    return@runCatching readBoundedUtf8(conn)
+                } finally {
+                    conn.disconnect()
+                }
             }
+            @Suppress("UNREACHABLE_CODE")
+            ""
+        }
+    }
+
+    private fun readBoundedUtf8(conn: HttpURLConnection): String {
+        conn.inputStream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (total < MAX_RESPONSE_BYTES) {
+                val maxRead = minOf(buffer.size, MAX_RESPONSE_BYTES - total)
+                val read = input.read(buffer, 0, maxRead)
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+                total += read
+            }
+            return out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -71,7 +147,8 @@ object RssNewsClient {
         sourceName: String,
         nowMs: Long = System.currentTimeMillis()
     ): List<NewsArticle> {
-        if (xml.isBlank()) return emptyList()
+        val cleanedXml = xml.trimStart('\uFEFF').trim()
+        if (cleanedXml.isBlank()) return emptyList()
         return runCatching {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = false
@@ -80,7 +157,11 @@ object RssNewsClient {
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
                 isExpandEntityReferences = false
             }
-            val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml.trim())))
+            val builder = factory.newDocumentBuilder().apply {
+                // Always block external entity resolution even on Android libcore DOM implementations
+                setEntityResolver(EntityResolver { _, _ -> InputSource(StringReader("")) })
+            }
+            val doc = builder.parse(InputSource(StringReader(cleanedXml)))
             val root = doc.documentElement ?: return emptyList()
 
             val items = root.getElementsByTagName("item")
@@ -104,12 +185,12 @@ object RssNewsClient {
             val elem = nodes.item(i) as? Element ?: continue
             val title = cleanText(childText(elem, "title"))
             val link = childText(elem, "link").trim()
-            if (title.isEmpty() || !isValidFeedUrl(link)) continue
+            if (title.isEmpty() || !isValidArticleLink(link)) continue
             val desc = cleanText(childText(elem, "description")).take(220)
             val pubRaw = childText(elem, "pubDate").ifBlank { childText(elem, "dc:date") }
             val publishedMs = parseTimestampMs(pubRaw, fallbackMs = nowMs - i * 60_000L)
             result += NewsArticle(
-                id = "${sourceName}_${link.hashCode()}",
+                id = "${sourceName}|${link}",
                 title = title,
                 summary = desc,
                 linkUrl = link,
@@ -131,13 +212,13 @@ object RssNewsClient {
             val elem = nodes.item(i) as? Element ?: continue
             val title = cleanText(childText(elem, "title"))
             val link = findAtomLink(elem).trim()
-            if (title.isEmpty() || !isValidFeedUrl(link)) continue
+            if (title.isEmpty() || !isValidArticleLink(link)) continue
             val summaryRaw = childText(elem, "summary").ifBlank { childText(elem, "content") }
             val summary = cleanText(summaryRaw).take(220)
             val dateRaw = childText(elem, "published").ifBlank { childText(elem, "updated") }
             val publishedMs = parseTimestampMs(dateRaw, fallbackMs = nowMs - i * 60_000L)
             result += NewsArticle(
-                id = "${sourceName}_${link.hashCode()}",
+                id = "${sourceName}|${link}",
                 title = title,
                 summary = summary,
                 linkUrl = link,
@@ -176,18 +257,31 @@ object RssNewsClient {
         return fallback
     }
 
+    /**
+     * Strips <script>/<style> blocks and HTML tags FIRST, then decodes named and numeric HTML
+     * entities in a single pass so literal `<` / `&` characters are never corrupted.
+     */
     fun cleanText(raw: String): String {
         if (raw.isBlank()) return ""
-        val decoded = raw
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace("&nbsp;", " ")
-        val stripped = htmlTagRegex.replace(decoded, " ")
-        return whitespaceRegex.replace(stripped, " ").trim()
+        val withoutScripts = scriptStyleRegex.replace(raw, " ")
+        val withoutTags = htmlTagRegex.replace(withoutScripts, " ")
+        val decoded = entityRegex.replace(withoutTags) { match ->
+            val token = match.groupValues[1]
+            when {
+                token.startsWith("#x", ignoreCase = true) -> {
+                    token.drop(2).toIntOrNull(16)?.let { code ->
+                        runCatching { String(Character.toChars(code)) }.getOrNull()
+                    } ?: match.value
+                }
+                token.startsWith("#") -> {
+                    token.drop(1).toIntOrNull(10)?.let { code ->
+                        runCatching { String(Character.toChars(code)) }.getOrNull()
+                    } ?: match.value
+                }
+                else -> namedEntities[token.lowercase()] ?: match.value
+            }
+        }
+        return whitespaceRegex.replace(decoded, " ").trim()
     }
 
     fun parseTimestampMs(raw: String, fallbackMs: Long): Long {
@@ -201,23 +295,29 @@ object RssNewsClient {
         return fallbackMs
     }
 
-    fun fetchEnabledFeeds(
+    suspend fun fetchEnabledFeedsConcurrent(
         feeds: List<RssFeedSource>,
-        nowMs: Long = System.currentTimeMillis()
-    ): List<NewsArticle> {
+        nowMs: Long = System.currentTimeMillis(),
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): List<NewsArticle> = coroutineScope {
+        val enabled = feeds.filter { it.enabled }
+        val perFeedLists = enabled.map { feed ->
+            async(ioDispatcher) {
+                val xml = fetchFeedXml(feed.url).getOrNull() ?: return@async emptyList<NewsArticle>()
+                parseFeedXml(xml, feed.name, nowMs)
+            }
+        }.awaitAll()
+
         val seenLinks = HashSet<String>()
         val collected = mutableListOf<NewsArticle>()
-        for (feed in feeds) {
-            if (!feed.enabled) continue
-            val xml = fetchFeedXml(feed.url).getOrNull() ?: continue
-            val parsed = parseFeedXml(xml, feed.name, nowMs)
-            for (article in parsed) {
+        for (list in perFeedLists) {
+            for (article in list) {
                 if (seenLinks.add(article.linkUrl)) {
                     collected += article
                 }
             }
         }
-        return collected
+        collected
             .sortedByDescending { it.publishedAtMs }
             .take(MAX_TOTAL_ARTICLES)
     }
@@ -234,39 +334,51 @@ class RssNewsRepository(
 
     private val _newsFlow = MutableStateFlow(NewsUiState())
     override val newsFlow: StateFlow<NewsUiState> = _newsFlow.asStateFlow()
+    private var activeFetchJob: Job? = null
 
     override suspend fun refreshIfStale(feeds: List<RssFeedSource>, force: Boolean) {
         val now = clockMs()
         val current = _newsFlow.value
         val enabled = feeds.filter { it.enabled }
         if (enabled.isEmpty()) {
+            activeFetchJob?.cancel()
             _newsFlow.value = NewsUiState(articles = emptyList(), isLoading = false, lastUpdatedMs = now)
             return
         }
         if (!force && current.articles.isNotEmpty() && (now - current.lastUpdatedMs) < CACHE_TTL_MS) {
             return
         }
-        if (current.isLoading) return
+        if (!force && current.isLoading) return
+        if (force) {
+            activeFetchJob?.cancel()
+        }
 
         _newsFlow.value = current.copy(isLoading = true, errorMessage = null)
-        val fetched = withContext(ioDispatcher) {
-            runCatching { RssNewsClient.fetchEnabledFeeds(enabled, now) }
-        }
-        fetched.fold(
-            onSuccess = { articles ->
-                _newsFlow.value = NewsUiState(
-                    articles = if (articles.isNotEmpty()) articles else current.articles,
-                    isLoading = false,
-                    lastUpdatedMs = now,
-                    errorMessage = if (articles.isEmpty() && current.articles.isEmpty()) "No headlines available right now" else null
-                )
-            },
-            onFailure = { err ->
-                _newsFlow.value = current.copy(
-                    isLoading = false,
-                    errorMessage = err.message ?: "Unable to refresh headlines"
-                )
+        val enabledNames = enabled.map { it.name }.toSet()
+        coroutineScope {
+            val job = async(ioDispatcher) {
+                runCatching { RssNewsClient.fetchEnabledFeedsConcurrent(enabled, now, ioDispatcher) }
             }
-        )
+            activeFetchJob = job
+            val fetched = job.await()
+            fetched.fold(
+                onSuccess = { articles ->
+                    val filteredPrev = current.articles.filter { it.sourceName in enabledNames }
+                    val finalArticles = if (articles.isNotEmpty()) articles else filteredPrev
+                    _newsFlow.value = NewsUiState(
+                        articles = finalArticles,
+                        isLoading = false,
+                        lastUpdatedMs = if (articles.isNotEmpty()) now else current.lastUpdatedMs,
+                        errorMessage = if (finalArticles.isEmpty()) "No headlines available right now" else null
+                    )
+                },
+                onFailure = { err ->
+                    _newsFlow.value = current.copy(
+                        isLoading = false,
+                        errorMessage = err.message ?: "Unable to refresh headlines"
+                    )
+                }
+            )
+        }
     }
 }

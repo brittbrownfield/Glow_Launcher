@@ -197,5 +197,87 @@ class LayoutStateReducerTest {
         val removed = LayoutStateReducer.removeWidget(state, 42)
         assertTrue(removed.widgets.isEmpty())
     }
+
+    @Test
+    fun pinToHomeAndGridToDockAvoidDuplicatesWithFoldersAndGrid() {
+        val folder = com.glowlauncher.model.AppFolder(
+            id = "f1",
+            name = "Work",
+            page = 0,
+            col = 0,
+            row = 0,
+            appKeys = listOf("teams/Main", "outlook/Main")
+        )
+        val gridSlot = GridSlot(page = 0, col = 1, row = 0, appKey = "gmail/Main")
+        val dockDuplicate = DockSlot(index = 0, appKey = "teams/Main")
+        val initial = LauncherLayoutState(
+            gridSlots = listOf(gridSlot),
+            dockSlots = listOf(dockDuplicate),
+            folders = listOf(folder)
+        )
+
+        // Pinning an app already inside a folder must not create a duplicate GridSlot
+        val afterPin = LayoutStateReducer.pinToHome(initial, "teams/Main", page = 0)
+        assertEquals(initial.gridSlots, afterPin.gridSlots)
+
+        // Dragging Grid -> Dock when displaced dock app already lives in a folder must not duplicate it on Grid
+        val afterGridToDock = LayoutStateReducer.applyDragDrop(
+            initial,
+            DragSource.Grid(gridSlot),
+            DropTarget.Dock(0)
+        )
+        assertEquals("gmail/Main", afterGridToDock.dockSlots.single().appKey)
+        assertTrue(afterGridToDock.gridSlots.none { it.appKey == "teams/Main" })
+    }
+
+    @Test
+    fun removeAppFromFolderAbortsInsteadOfDroppingWhenGridIsFull() {
+        val fullSlots = (0 until 16).mapNotNull { idx ->
+            val col = idx % 4
+            val row = idx / 4
+            if (col == 0 && row == 0) null
+            else GridSlot(page = 0, col = col, row = row, appKey = "app$idx/Main")
+        }
+        val folder = com.glowlauncher.model.AppFolder(
+            id = "f1",
+            name = "Full",
+            page = 0,
+            col = 0,
+            row = 0,
+            appKeys = listOf("a/Main", "b/Main", "c/Main")
+        )
+        val fullState = LauncherLayoutState(gridSlots = fullSlots, folders = listOf(folder))
+
+        val unchanged = LayoutStateReducer.removeAppFromFolder(
+            state = fullState,
+            folderId = "f1",
+            appKey = "c/Main",
+            moveToGrid = true,
+            rightPageCount = 0
+        )
+        assertEquals(fullState, unchanged)
+    }
+
+    @Test
+    fun reflowPageToMaxRowsRelocatesOverflowingFoldersAndSlotsWithoutDropping() {
+        val folder = com.glowlauncher.model.AppFolder(
+            id = "f_low",
+            name = "Media",
+            page = 1,
+            col = 0,
+            row = 3,
+            appKeys = listOf("spotify/Main", "yt/Main")
+        )
+        val slot = GridSlot(page = 1, col = 1, row = 3, appKey = "netflix/Main")
+        val initial = LauncherLayoutState(gridSlots = listOf(slot), folders = listOf(folder))
+
+        val reflowed = LayoutStateReducer.reflowPageToMaxRows(initial, page = 1, maxRows = 2, cols = 4)
+        assertTrue(reflowed.folders.single().row < 2)
+        assertTrue(reflowed.gridSlots.single().row < 2)
+        assertTrue(
+            reflowed.folders.single().col != reflowed.gridSlots.single().col ||
+                reflowed.folders.single().row != reflowed.gridSlots.single().row
+        )
+    }
 }
 
