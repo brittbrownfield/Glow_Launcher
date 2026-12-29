@@ -593,6 +593,16 @@ class MainActivity : ComponentActivity() {
                     onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
                     onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                     onOpenOwnAppInfo = ::openOwnAppInfo,
+                    onToggleRssFeed = viewModel::toggleRssFeed,
+                    onAddCustomRssFeed = viewModel::addCustomRssFeed,
+                    onRemoveRssFeed = viewModel::removeRssFeed,
+                    onOpenWidgetPicker = {
+                        viewModel.closeSettings()
+                        if (uiState.settings.rightPageCount == 0) {
+                            viewModel.updateSettings { it.copy(rightPageCount = 1) }
+                        }
+                        widgetPickerTargetPage = currentLogicalPage.coerceAtLeast(1)
+                    },
                     onDismiss = viewModel::closeSettings
                 )
             }

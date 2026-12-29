@@ -282,4 +282,81 @@ class LauncherViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.layout.gridSlots.none { it.appKey == "com.hulu.plus/Main" })
     }
+
+    @Test
+    fun wave2CatchUpFoldersAndWidgetTrimmingWorkCleanly() = runTest(testDispatcher) {
+        val prefs = FakePrefsStore()
+        val apps = FakeAppsSource(sampleApps)
+        val catchUpFlow = MutableStateFlow(
+            listOf(
+                com.glowlauncher.model.CatchUpItem(
+                    id = "c1",
+                    notificationKey = "nk1",
+                    packageName = "com.microsoft.teams",
+                    appLabel = "Teams",
+                    title = "Standup",
+                    body = "Starting in 5m",
+                    timestampMs = 999_000L,
+                    category = com.glowlauncher.model.CatchUpCategory.WORK
+                )
+            )
+        )
+        val trimmedWidgets = mutableListOf<Int>()
+        val vm = LauncherViewModel(
+            appsSource = apps,
+            prefsStore = prefs,
+            weatherSource = FakeWeatherSource(),
+            unreadCountsFlow = MutableStateFlow(emptyMap()),
+            nowPlayingFlow = MutableStateFlow(null),
+            catchUpItemsFlow = catchUpFlow,
+            onMarkCatchUpItem = { id ->
+                catchUpFlow.value = catchUpFlow.value.map { if (it.id == id) it.copy(isCaughtUp = true) else it }
+            },
+            onWidgetsTrimmed = { trimmedWidgets += it },
+            clockMs = { 1_000_000L },
+            ioDispatcher = testDispatcher
+        )
+        runCurrent()
+
+        // Catch Up summary counts live Work item and clears when marked caught up
+        assertEquals(1, vm.uiState.value.catchUpSummary.workUnread)
+        vm.markCatchUpItemDone("c1")
+        runCurrent()
+        assertEquals(0, vm.uiState.value.catchUpSummary.totalUnread)
+
+        // Create folder from drop, rename it, and remove app (dissolving back to GridSlot)
+        val slot0 = vm.uiState.value.layout.gridSlots[0]
+        val slot1 = vm.uiState.value.layout.gridSlots[1]
+        vm.applyDragDrop(
+            com.glowlauncher.domain.DragSource.Grid(slot0),
+            com.glowlauncher.domain.DropTarget.FolderMerge(slot1)
+        )
+        runCurrent()
+        val folder = vm.uiState.value.layout.folders.single()
+        vm.renameFolder(folder.id, "Media")
+        runCurrent()
+        assertEquals("Media", vm.uiState.value.layout.folders.single().name)
+
+        vm.removeAppFromFolder(folder.id, slot0.appKey, moveToGrid = false)
+        runCurrent()
+        assertTrue(vm.uiState.value.layout.folders.isEmpty())
+
+        // Adding widget to page 1 then shrinking rightPageCount to 0 notifies trimmed widget IDs
+        vm.addWidget(
+            com.glowlauncher.model.WidgetSlot(
+                appWidgetId = 77,
+                providerPackage = "com.google.android.calendar",
+                providerClass = "CalendarWidget",
+                page = 1
+            )
+        )
+        runCurrent()
+        assertEquals(1, vm.uiState.value.layout.widgets.size)
+
+        vm.updateSettings { it.copy(rightPageCount = 0) }
+        runCurrent()
+        assertTrue(vm.uiState.value.layout.widgets.isEmpty())
+        assertEquals(listOf(77), trimmedWidgets)
+    }
 }
+

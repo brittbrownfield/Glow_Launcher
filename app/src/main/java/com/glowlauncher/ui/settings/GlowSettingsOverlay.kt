@@ -65,11 +65,17 @@ fun GlowSettingsOverlay(
     onOpenAccessibilitySettings: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenOwnAppInfo: () -> Unit,
+    onToggleRssFeed: (String) -> Unit,
+    onAddCustomRssFeed: (String, String) -> Unit,
+    onRemoveRssFeed: (String) -> Unit,
+    onOpenWidgetPicker: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings = uiState.settings
     var cityInput by remember(settings.manualCity) { mutableStateOf(settings.manualCity) }
+    var customFeedName by remember { mutableStateOf("") }
+    var customFeedUrl by remember { mutableStateOf("") }
     val scrimAlpha = if (blurEnabled) 0.42f else 0.76f
 
     Box(
@@ -101,7 +107,7 @@ fun GlowSettingsOverlay(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "PIXEL 10 PRO · WAVE 1",
+                        text = "PIXEL 10 PRO · WAVE 2",
                         color = Color.White.copy(alpha = 0.6f),
                         fontSize = 10.sp,
                         letterSpacing = 0.8.sp
@@ -220,6 +226,156 @@ fun GlowSettingsOverlay(
                     checked = settings.showPage2WeatherCard,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(showPage2WeatherCard = enabled) } }
                 )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.09f))
+                        .clickable(onClick = onOpenWidgetPicker)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Add Android Widget", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Place live Android widgets on Right Pages", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                    }
+                    Text("+ Add", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+                SectionHeader("CATCH UP & NEWS (LEFT SWIPE)")
+
+                ToggleRow(
+                    title = "Left-swipe Catch Up panel",
+                    subtitle = "Rolling 24h digest for Teams, Email, Social + RSS News",
+                    checked = settings.catchUpEnabled,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(catchUpEnabled = enabled) } }
+                )
+
+                if (settings.catchUpEnabled) {
+                    settings.rssFeeds.forEach { feed ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(feed.name, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text(feed.url, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, maxLines = 1)
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (feed.id.startsWith("custom_")) {
+                                    Text(
+                                        text = "✕",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier
+                                            .clickable { onRemoveRssFeed(feed.id) }
+                                            .padding(4.dp)
+                                    )
+                                }
+                                Switch(
+                                    checked = feed.enabled,
+                                    onCheckedChange = { onToggleRssFeed(feed.id) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Color(0xFF22C55E),
+                                        uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
+                                        uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Add custom RSS / Atom feed", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        BasicTextField(
+                            value = customFeedName,
+                            onValueChange = { customFeedName = it },
+                            singleLine = true,
+                            cursorBrush = SolidColor(Color(0xFF22C55E)),
+                            textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+                            decorationBox = { inner ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    if (customFeedName.isEmpty()) {
+                                        Text("Feed name (optional)", color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = customFeedUrl,
+                                onValueChange = { customFeedUrl = it },
+                                singleLine = true,
+                                cursorBrush = SolidColor(Color(0xFF22C55E)),
+                                textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
+                                modifier = Modifier.weight(1f),
+                                decorationBox = { inner ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        if (customFeedUrl.isEmpty()) {
+                                            Text("https://example.com/rss.xml", color = Color.White.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                            Text(
+                                text = "Add",
+                                color = Color(0xFF4ADE80),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22C55E).copy(alpha = 0.22f))
+                                    .clickable {
+                                        if (customFeedUrl.isNotBlank()) {
+                                            onAddCustomRssFeed(customFeedName, customFeedUrl)
+                                            customFeedName = ""
+                                            customFeedUrl = ""
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
