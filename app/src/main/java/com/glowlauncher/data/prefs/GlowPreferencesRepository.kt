@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.LaunchRecord
+import com.glowlauncher.model.plusHour
 import com.glowlauncher.model.LauncherLayoutState
 import com.glowlauncher.model.WeatherSnapshot
 import kotlinx.coroutines.flow.Flow
@@ -126,9 +127,11 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
         dataStore.edit { prefs ->
             val current = GlowPreferencesSerializer.decodeLaunchRecords(prefs[Keys.LAUNCH_RECORDS]).toMutableMap()
             val prev = current[appKey]
+            val hour = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).hour
             current[appKey] = LaunchRecord(
                 lastLaunchedMs = nowMs,
-                launchCount = (prev?.launchCount ?: 0) + 1
+                launchCount = (prev?.launchCount ?: 0) + 1,
+                hourCounts = (prev?.hourCounts ?: emptyList()).plusHour(hour)
             )
             prefs[Keys.LAUNCH_RECORDS] = GlowPreferencesSerializer.encodeLaunchRecords(current)
         }

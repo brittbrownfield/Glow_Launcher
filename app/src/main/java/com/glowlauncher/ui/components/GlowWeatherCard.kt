@@ -60,6 +60,8 @@ fun GlowWeatherCard(
         glowColor = accent,
         cornerRadius = 24.dp,
         contentPadding = PaddingValues(16.dp),
+        // Soft enough to fade out fully inside the page's scroll area (no straight cut-off).
+        glowBlur = 18.dp,
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onRefresh)

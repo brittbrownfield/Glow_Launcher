@@ -52,7 +52,51 @@ object UsageStatsEnricher {
                 launchCount = (prev?.launchCount ?: 0) + weight
             )
         }
+
+        // Hour-of-day pattern: each time an app comes to the front (ignoring quick returns
+        // within 2 minutes) counts toward the hour it happened in.
+        // Two weeks of events is a big read, so it's redone at most every 30 minutes.
+        val cached = hourCache
+        val hours: Map<String, IntArray> = if (cached != null && now - cached.first < 30 * 60_000L) {
+            cached.second
+        } else {
+            readHourPattern(manager, appKeyByPackage, now - lookbackMs, now).also { hourCache = now to it }
+        }
+        for ((appKey, counts) in hours) {
+            val rec = result[appKey] ?: LaunchRecord(lastLaunchedMs = 0L, launchCount = counts.sum())
+            result[appKey] = rec.copy(hourCounts = counts.toList())
+        }
         return result
+    }
+
+    @Volatile
+    private var hourCache: Pair<Long, Map<String, IntArray>>? = null
+
+    private fun readHourPattern(
+        manager: UsageStatsManager,
+        appKeyByPackage: Map<String, String>,
+        from: Long,
+        now: Long
+    ): Map<String, IntArray> {
+        val hours = mutableMapOf<String, IntArray>()
+        val lastResume = mutableMapOf<String, Long>()
+        val zone = java.time.ZoneId.systemDefault()
+        runCatching {
+            val events = manager.queryEvents(from, now)
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
+                val pkg = event.packageName ?: continue
+                val appKey = appKeyByPackage[pkg] ?: continue
+                val prevTs = lastResume[pkg] ?: 0L
+                lastResume[pkg] = event.timeStamp
+                if (event.timeStamp - prevTs < 2 * 60_000L) continue
+                val hour = java.time.Instant.ofEpochMilli(event.timeStamp).atZone(zone).hour
+                hours.getOrPut(appKey) { IntArray(24) }[hour] += 1
+            }
+        }
+        return hours
     }
 
     fun queryLastForegroundEvent(

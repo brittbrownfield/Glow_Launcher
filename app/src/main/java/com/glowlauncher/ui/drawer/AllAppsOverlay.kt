@@ -302,7 +302,7 @@ fun AllAppsOverlay(
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
-                                text = "Search ${uiState.allApps.size} apps…",
+                                text = "Search",
                                 color = Color.White.copy(alpha = 0.56f),
                                 fontSize = 15.sp
                             )
@@ -362,7 +362,7 @@ fun AllAppsOverlay(
                             contentType = "section_header"
                         ) {
                             Text(
-                                text = "RECENTLY USED",
+                                text = "SUGGESTED FOR YOU",
                                 color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,

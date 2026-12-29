@@ -161,7 +161,9 @@ class LauncherViewModel(
                         launchRecords = mergedRecords,
                         nowMs = clockMs(),
                         limit = 8,
-                        requireUsageHistory = true
+                        requireUsageHistory = true,
+                        hourOfDay = java.time.Instant.ofEpochMilli(clockMs()).atZone(java.time.ZoneId.systemDefault()).hour,
+                        onHomeKeys = LayoutStateReducer.pinnedKeys(core.layout)
                     )
                 } else {
                     emptyList()
@@ -744,7 +746,9 @@ class LauncherViewModel(
             } else {
                 LaunchRecord(
                     lastLaunchedMs = maxOf(existing.lastLaunchedMs, rec.lastLaunchedMs),
-                    launchCount = existing.launchCount + rec.launchCount
+                    launchCount = existing.launchCount + rec.launchCount,
+                    // Usage history covers the same opens as local records, so prefer it.
+                    hourCounts = if (rec.hourCounts.size == 24) rec.hourCounts else existing.hourCounts
                 )
             }
         }

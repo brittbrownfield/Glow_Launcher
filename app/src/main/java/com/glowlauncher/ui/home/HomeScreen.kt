@@ -832,17 +832,49 @@ private fun GlowTickerPill(
     }
     if (items.isEmpty()) return
 
-    var index by remember { mutableIntStateOf(0) }
-    LaunchedEffect(items.size) {
-        index = 0
-        if (items.size > 1) {
-            while (true) {
-                delay(5_000)
-                index = (index + 1) % items.size
+    // Dynamic rotation: Catch Up, live games and today's games are the main loop. Games on
+    // other days only drop in now and then (every other loop), or slowly when nothing else is on.
+    val nowMs = System.currentTimeMillis()
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    fun isTimely(item: TickerItem): Boolean = when (item) {
+        is TickerItem.CatchUp -> true
+        is TickerItem.Game -> when (item.game.state) {
+            GameState.LIVE -> true
+            GameState.FINAL -> nowMs - item.game.startMs < 15L * 3_600_000L
+            GameState.UPCOMING ->
+                java.time.Instant.ofEpochMilli(item.game.startMs).atZone(zone).toLocalDate() == today
+        }
+    }
+    val main = items.filter(::isTimely)
+    val extra = items.filterNot(::isTimely)
+
+    var currentKey by remember { mutableStateOf(items.first().key) }
+    LaunchedEffect(main.map { it.key }, extra.map { it.key }) {
+        var cycle = 0
+        var extraIndex = 0
+        while (true) {
+            if (main.isEmpty()) {
+                for (item in extra) {
+                    currentKey = item.key
+                    delay(15_000)
+                }
+            } else {
+                for (item in main) {
+                    currentKey = item.key
+                    val live = item is TickerItem.Game && item.game.state == GameState.LIVE
+                    delay(if (live) 9_000 else 6_000)
+                }
+                if (extra.isNotEmpty() && cycle % 2 == 1) {
+                    currentKey = extra[extraIndex % extra.size].key
+                    extraIndex++
+                    delay(4_000)
+                }
+                cycle++
             }
         }
     }
-    val current = items[index.coerceIn(0, items.lastIndex)]
+    val current = items.firstOrNull { it.key == currentKey } ?: items.first()
 
     GlowFrostedPill(
         accentColor = when (current) {
@@ -909,13 +941,6 @@ private fun GlowTickerPill(
                 }
             }
         }
-        if (items.size > 1) {
-            Text(
-                text = "${index.coerceIn(0, items.lastIndex) + 1}/${items.size}",
-                color = Color.White.copy(alpha = 0.45f),
-                fontSize = 10.sp
-            )
-        }
     }
 }
 
@@ -969,7 +994,7 @@ private fun HomeRightPage(
                 .fillMaxWidth()
                 .weight(1f, fill = true)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showWeather) {

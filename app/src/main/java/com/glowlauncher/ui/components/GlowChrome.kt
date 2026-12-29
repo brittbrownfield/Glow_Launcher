@@ -112,6 +112,8 @@ fun GlowOverlayPanel(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = GlowTokens.OverlayCornerRadius,
     contentPadding: PaddingValues = PaddingValues(14.dp),
+    /** How far the outer bloom spreads; smaller for cards inside scrolling pages. */
+    glowBlur: Dp = 34.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val animatedGlow by animateColorAsState(
@@ -127,8 +129,8 @@ fun GlowOverlayPanel(
                 val radiusPx = cornerRadius.toPx()
                 val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 12.dp.toPx()
-                    maskFilter = BlurMaskFilter(34.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    strokeWidth = (glowBlur * 0.35f).toPx()
+                    maskFilter = BlurMaskFilter(glowBlur.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE

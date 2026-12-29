@@ -40,4 +40,23 @@ class SuggestedAppsRankerTest {
         val ranked = SuggestedAppsRanker.rankSuggestedApps(apps, emptyMap(), nowMs = 10_000L, limit = 8)
         assertEquals(listOf("alpha", "Mid", "Zeta"), ranked.map { it.label })
     }
+
+    @Test
+    fun timeOfDayPatternWinsAtItsHour() {
+        val now = 1_000_000_000L
+        val apps = listOf(
+            com.glowlauncher.model.AppEntry(packageName = "pkg.morning", activityName = "Main", label = "Morning"),
+            com.glowlauncher.model.AppEntry(packageName = "pkg.night", activityName = "Main", label = "Night")
+        )
+        val morning = MutableList(24) { 0 }.also { it[8] = 20 }
+        val night = MutableList(24) { 0 }.also { it[22] = 20 }
+        val records = mapOf(
+            "pkg.morning/Main" to LaunchRecord(now - 3_600_000L, 20, morning),
+            "pkg.night/Main" to LaunchRecord(now - 3_600_000L, 20, night)
+        )
+        val at8 = SuggestedAppsRanker.rankSuggestedApps(apps, records, now, hourOfDay = 8)
+        val at22 = SuggestedAppsRanker.rankSuggestedApps(apps, records, now, hourOfDay = 22)
+        assertEquals("Morning", at8.first().label)
+        assertEquals("Night", at22.first().label)
+    }
 }
