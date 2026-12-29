@@ -1528,13 +1528,7 @@ private fun PersistentBottomDock(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .width(64.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.50f))
-                .clickable(onClick = onTapAllAppsHandle)
-        )
+        // No handle bar under the dock: it read as a second home bar. Swipe up opens the drawer.
+
     }
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.glowlauncher"
         minSdk = 34
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.7.0"
+        versionCode = 21
+        versionName = "0.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,7 +36,9 @@ android {
             // Sign release (isDebuggable = false, full ART AOT Compose speed!) with the exact same
             // keystore so updates install cleanly in-place over v0.1.2/v0.1.3 with zero uninstall.
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            // R8 strips unused library code: about 21 MB down to a few MB, so updates download fast.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
