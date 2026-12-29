@@ -1,5 +1,15 @@
 package com.glowlauncher.ui.catchup
 
+import com.glowlauncher.data.calendar.CalendarRepository
+import com.glowlauncher.data.calendar.CalendarEvent
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.Context
+import android.Manifest
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -65,6 +75,28 @@ fun CatchUpScreen(
     modifier: Modifier = Modifier
 ) {
     val selectedCategory = uiState.catchUpCategory
+
+    // ---- Calendar: today's (and tomorrow morning's) events at the top of All
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val calendarEvents by CalendarRepository.eventsFlow.collectAsState()
+    var calendarGranted by remember { mutableStateOf(CalendarRepository.hasPermission(context)) }
+    val calendarPrefs = remember { context.getSharedPreferences("glow_calendar", Context.MODE_PRIVATE) }
+    var calendarPromptHidden by remember { mutableStateOf(calendarPrefs.getBoolean("hide_prompt", false)) }
+    val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        calendarGranted = granted
+        if (granted) scope.launch { CalendarRepository.refresh(context) }
+        else {
+            calendarPromptHidden = true
+            calendarPrefs.edit().putBoolean("hide_prompt", true).apply()
+        }
+    }
+    val showAgenda = uiState.settings.showCalendar && selectedCategory == CatchUpCategory.ALL
+    val agenda = remember(calendarEvents) {
+        val now = System.currentTimeMillis()
+        calendarEvents.filter { CalendarRepository.isTodayOrTomorrowMorning(it, now) }
+    }
+    var agendaExpanded by remember { mutableStateOf(false) }
     val nowMs = remember(uiState.catchUpItems, uiState.news.lastUpdatedMs) { System.currentTimeMillis() }
 
     val panelGlowColor = remember(selectedCategory, uiState.catchUpSummary, uiState.glowColorsByPackage) {
@@ -225,6 +257,75 @@ fun CatchUpScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
+                if (showAgenda && !calendarGranted && !calendarPromptHidden) {
+                    item(key = "calendar_prompt") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF38BDF8).copy(alpha = 0.10f))
+                                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("See your day here", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Upcoming meetings and events from your calendar, plus \"in 15 min\" on the home pill.",
+                                    color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Allow", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(CircleShape).background(Color(0xFF38BDF8).copy(alpha = 0.5f))
+                                        .clickable { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                                Text(
+                                    "Not now", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp,
+                                    modifier = Modifier.clip(CircleShape).clickable {
+                                        calendarPromptHidden = true
+                                        calendarPrefs.edit().putBoolean("hide_prompt", true).apply()
+                                    }.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showAgenda && calendarGranted && agenda.isNotEmpty()) {
+                    item(key = "section_agenda") {
+                        Text(
+                            "UP NEXT",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                    val shown = if (agendaExpanded) agenda else agenda.take(3)
+                    items(shown, key = { "agenda_${it.eventId}_${it.startMs}" }) { ev ->
+                        AgendaCard(ev, nowMs = System.currentTimeMillis()) {
+                            runCatching { context.startActivity(CalendarRepository.openIntent(ev)) }
+                        }
+                    }
+                    if (agenda.size > 3) {
+                        item(key = "agenda_more") {
+                            Text(
+                                if (agendaExpanded) "Show less" else "+${agenda.size - 3} more today",
+                                color = Color.White.copy(alpha = 0.62f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .clickable { agendaExpanded = !agendaExpanded }
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (!uiState.permissions.notificationAccessEnabled && selectedCategory != CatchUpCategory.NEWS) {
                     item(key = "notif_setup_banner") {
                         Row(
@@ -758,4 +859,46 @@ private fun mixFeeds(articles: List<NewsArticle>): List<NewsArticle> {
         out += pending.removeAt(if (idx >= 0) idx else 0)
     }
     return out
+}
+
+@Composable
+private fun AgendaCard(event: CalendarEvent, nowMs: Long, onOpen: () -> Unit) {
+    val color = if (event.colorArgb != 0) Color(event.colorArgb or 0xFF000000.toInt()) else Color(0xFF38BDF8)
+    val ongoing = event.startMs <= nowMs && !event.allDay
+    val soon = !ongoing && !event.allDay && event.startMs - nowMs in 0..30L * 60_000L
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = if (ongoing || soon) 0.11f else 0.07f))
+            .border(1.dp, color.copy(alpha = if (ongoing || soon) 0.7f else 0.3f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.width(4.dp).height(34.dp).clip(RoundedCornerShape(2.dp)).background(color))
+        Column(Modifier.weight(1f)) {
+            Text(event.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                buildString {
+                    append(CalendarRepository.formatWhen(event, nowMs))
+                    if (event.location.isNotBlank()) append(" · ${event.location}")
+                },
+                color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (soon) {
+            Text(
+                "in ${((event.startMs - nowMs) + 59_999L) / 60_000L}m",
+                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        } else if (ongoing) {
+            Text(
+                "NOW", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+    }
 }

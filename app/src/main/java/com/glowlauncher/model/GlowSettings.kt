@@ -39,5 +39,11 @@ data class GlowSettings(
     val newsTopics: Set<String> = setOf("top", "technology", "sports"),
     val localNewsCity: String = "",
     val customNewsTopics: List<String> = emptyList(),
-    val teamNews: Boolean = true
+    val teamNews: Boolean = true,
+    /** Upcoming events on the home pill and at the top of Catch Up. */
+    val showCalendar: Boolean = true,
+    /** Double-tap empty Home space to turn the screen off (uses the accessibility service). */
+    val doubleTapToSleep: Boolean = true,
+    /** Glow and fill the dock while charging. */
+    val chargingGlow: Boolean = true
 )

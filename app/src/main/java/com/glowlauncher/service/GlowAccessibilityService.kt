@@ -40,6 +40,12 @@ class GlowAccessibilityService : AccessibilityService() {
             return service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         }
 
+        /** Turns the screen off like the power button. Returns false if the service isn't on. */
+        fun lockScreen(): Boolean {
+            val service = instanceRef?.get() ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        }
+
         fun isEnabled(context: Context): Boolean {
             if (instanceRef?.get() != null) return true
             val enabled = Settings.Secure.getString(

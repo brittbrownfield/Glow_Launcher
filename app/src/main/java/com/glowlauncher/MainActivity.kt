@@ -411,6 +411,32 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val games by EspnScores.gamesFlow.collectAsState()
 
+        // Calendar: on screen, every 2 minutes (keeps "in 15 min" honest) and whenever events change.
+        LaunchedEffect(uiState.settings.showCalendar) {
+            if (!uiState.settings.showCalendar) {
+                com.glowlauncher.data.calendar.CalendarRepository.clear()
+                return@LaunchedEffect
+            }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        scope.launch { com.glowlauncher.data.calendar.CalendarRepository.refresh(this@MainActivity) }
+                    }
+                }
+                runCatching {
+                    contentResolver.registerContentObserver(android.provider.CalendarContract.CONTENT_URI, true, observer)
+                }
+                try {
+                    while (true) {
+                        com.glowlauncher.data.calendar.CalendarRepository.refresh(this@MainActivity)
+                        kotlinx.coroutines.delay(2 * 60_000L)
+                    }
+                } finally {
+                    contentResolver.unregisterContentObserver(observer)
+                }
+            }
+        }
+
         // Favorite-team scores: every minute while a game is live, every 15 minutes otherwise,
         // only while the launcher is on screen.
         LaunchedEffect(uiState.settings.favoriteTeams) {
@@ -579,6 +605,15 @@ class MainActivity : ComponentActivity() {
                         ).show()
                     }
                 },
+                onDoubleTapSleep = {
+                    if (!GlowAccessibilityService.lockScreen()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Turn on Glow's accessibility service in Glow Settings to double-tap to sleep",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
                 onLongPressWallpaper = viewModel::openSettings,
                 onTogglePlayPause = { GlowNotificationService.togglePlayPause() },
                 onWeatherClick = {
@@ -655,6 +690,19 @@ class MainActivity : ComponentActivity() {
                 onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
                 onDrawerDragDelta = ::handleDrawerDragDelta,
                 onDrawerDragEnd = ::handleDrawerDragEnd,
+                onOpenCatchUpItem = { item ->
+                    val opened = GlowNotificationService.openItemOrFallback(
+                        context = this@MainActivity,
+                        item = item,
+                        launchPackageFallback = viewModel::launchPackage
+                    )
+                    if (opened) viewModel.markCatchUpItemDone(item.id)
+                },
+                onOpenArticle = { article -> openUrl(article.linkUrl) },
+                onCloseDrawer = {
+                    viewModel.updateSearchQuery("")
+                    scope.launch { drawerProgress.snapTo(0f) }
+                },
                 modifier = Modifier.graphicsLayer {
                     translationY = (1f - progress) * containerHeightPx
                     alpha = if (progress <= 0.002f) 0f else 1f

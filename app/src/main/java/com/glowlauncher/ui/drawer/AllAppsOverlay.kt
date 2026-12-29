@@ -1,5 +1,20 @@
 package com.glowlauncher.ui.drawer
 
+import com.glowlauncher.model.NewsArticle
+import com.glowlauncher.model.CatchUpItem
+import com.glowlauncher.domain.CatchUpClassifier
+import com.glowlauncher.domain.QuickAnswers
+import com.glowlauncher.data.search.DeviceSearch
+import com.glowlauncher.data.calendar.CalendarRepository
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.Context
+import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,6 +110,9 @@ fun AllAppsOverlay(
     onLongPressApp: (AppEntry) -> Unit,
     onDrawerDragDelta: (Float) -> Unit,
     onDrawerDragEnd: (Float) -> Unit,
+    onOpenCatchUpItem: (CatchUpItem) -> Unit = {},
+    onOpenArticle: (NewsArticle) -> Unit = {},
+    onCloseDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
@@ -103,6 +121,55 @@ fun AllAppsOverlay(
 
     val baseBorderGlow = Color(uiState.allAppsBorderColorArgb)
     val isSearching = uiState.searchQuery.isNotBlank()
+
+    // ---- Search beyond apps: answers, shortcuts, contacts, settings (off the main thread)
+    val context = LocalContext.current
+    val searchPrefs = remember { context.getSharedPreferences("glow_search", Context.MODE_PRIVATE) }
+    var contactsGranted by remember { mutableStateOf(DeviceSearch.hasContactsPermission(context)) }
+    var contactsPromptHidden by remember { mutableStateOf(searchPrefs.getBoolean("hide_contacts_prompt", false)) }
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        contactsGranted = granted
+        if (!granted) {
+            contactsPromptHidden = true
+            searchPrefs.edit().putBoolean("hide_contacts_prompt", true).apply()
+        }
+    }
+    var deviceResults by remember { mutableStateOf(DeviceResults()) }
+    val labelByPackage = remember(uiState.allApps) { uiState.allApps.associate { it.packageName to it.label } }
+    LaunchedEffect(uiState.searchQuery, contactsGranted) {
+        val q = uiState.searchQuery
+        if (q.isBlank()) {
+            deviceResults = DeviceResults()
+            return@LaunchedEffect
+        }
+        val answer = QuickAnswers.answer(q)
+        deviceResults = deviceResults.copy(query = q, answer = answer, settings = DeviceSearch.matchSettings(q))
+        delay(140)
+        deviceResults = withContext(Dispatchers.IO) {
+            val shortcuts = DeviceSearch.matchShortcuts(
+                DeviceSearch.loadShortcuts(context) { pkg -> labelByPackage[pkg] ?: pkg },
+                q
+            )
+            DeviceResults(
+                query = q,
+                answer = answer,
+                shortcuts = shortcuts,
+                contacts = if (contactsGranted) DeviceSearch.searchContacts(context, q) else emptyList(),
+                settings = DeviceSearch.matchSettings(q)
+            )
+        }
+    }
+    val calendarEvents by CalendarRepository.eventsFlow.collectAsState()
+    val q = uiState.searchQuery
+    val eventMatches = remember(q, calendarEvents) { calendarEvents.filter { textMatches(it.title, q) || textMatches(it.location, q) }.take(3) }
+    val catchUpMatches = remember(q, uiState.catchUpItems) {
+        uiState.catchUpItems.filter { textMatches(it.title, q) || textMatches(it.body, q) || textMatches(it.appLabel, q) }
+            .sortedByDescending { it.timestampMs }.take(4)
+    }
+    val newsMatches = remember(q, uiState.news.articles) { uiState.news.articles.filter { textMatches(it.title, q) }.take(3) }
+    val hasOtherResults = deviceResults.answer != null || deviceResults.shortcuts.isNotEmpty() ||
+        deviceResults.contacts.isNotEmpty() || deviceResults.settings.isNotEmpty() ||
+        eventMatches.isNotEmpty() || catchUpMatches.isNotEmpty() || newsMatches.isNotEmpty()
 
     fun isAtTop(): Boolean =
         gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
@@ -322,7 +389,12 @@ fun AllAppsOverlay(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
                                 onGo = {
-                                    uiState.filteredAlphaApps.firstOrNull()?.let { onLaunchApp(it.key) }
+                                    val top = uiState.filteredAlphaApps.firstOrNull()
+                                    if (top != null) onLaunchApp(top.key)
+                                    else if (uiState.searchQuery.isNotBlank()) {
+                                        DeviceSearch.webSearch(context, uiState.searchQuery)
+                                        onCloseDrawer()
+                                    }
                                 }
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -416,7 +488,13 @@ fun AllAppsOverlay(
                         }
                     }
 
-                    item(
+                    deviceResults.answer?.takeIf { isSearching }?.let { answer ->
+                        item(key = "search_answer", span = { GridItemSpan(4) }, contentType = "answer") {
+                            AnswerCard(answer, accent = baseBorderGlow, context = context)
+                        }
+                    }
+
+                    if (!(isSearching && uiState.filteredAlphaApps.isEmpty() && hasOtherResults)) item(
                         key = "header_all_apps",
                         span = { GridItemSpan(4) },
                         contentType = "section_header"
@@ -435,7 +513,7 @@ fun AllAppsOverlay(
                     }
 
                     if (uiState.filteredAlphaApps.isEmpty()) {
-                        item(
+                        if (!hasOtherResults) item(
                             key = "empty_search",
                             span = { GridItemSpan(4) },
                             contentType = "empty_state"
@@ -485,6 +563,138 @@ fun AllAppsOverlay(
                                     onFocusApp(app.key)
                                     onLongPressApp(app)
                                 }
+                            )
+                        }
+                    }
+
+                    if (isSearching) {
+                        val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(4) }
+
+                        if (deviceResults.shortcuts.isNotEmpty()) {
+                            item(key = "sec_shortcuts", span = full) { SearchSectionLabel("SHORTCUTS") }
+                            items(deviceResults.shortcuts, key = { "sc_${it.id}" }, span = { GridItemSpan(4) }) { sc ->
+                                val appIcon = uiState.allApps.firstOrNull { it.packageName == sc.packageName }?.let { iconProvider(it.key) }
+                                SearchRow(
+                                    title = sc.label,
+                                    subtitle = sc.appLabel,
+                                    icon = remember(sc.id) { DeviceSearch.shortcutIcon(context, sc) } ?: appIcon,
+                                    onClick = {
+                                        if (DeviceSearch.startShortcut(context, sc)) onCloseDrawer()
+                                    }
+                                )
+                            }
+                        }
+
+                        if (q.trim().length >= 2 && (deviceResults.contacts.isNotEmpty() || (!contactsGranted && !contactsPromptHidden))) {
+                            item(key = "sec_contacts", span = full) { SearchSectionLabel("CONTACTS") }
+                            if (!contactsGranted) {
+                                item(key = "contacts_allow", span = full) {
+                                    SearchRow(
+                                        title = "Search your contacts too",
+                                        subtitle = "Call or text people right from here",
+                                        glyph = "👤",
+                                        onClick = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
+                                        trailing = {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                RowButton("Allow", Color(0xFF22C55E)) { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
+                                                RowButton("✕", Color.White) {
+                                                    contactsPromptHidden = true
+                                                    searchPrefs.edit().putBoolean("hide_contacts_prompt", true).apply()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            items(deviceResults.contacts, key = { "ct_${it.contactId}" }, span = { GridItemSpan(4) }) { c ->
+                                SearchRow(
+                                    title = c.name,
+                                    subtitle = c.phone,
+                                    icon = remember(c.contactId) { DeviceSearch.contactPhoto(context, c) },
+                                    glyph = initials(c.name),
+                                    glyphColor = Color(0xFFA78BFA),
+                                    onClick = { DeviceSearch.openContact(context, c); onCloseDrawer() },
+                                    trailing = if (c.phone != null) {
+                                        {
+                                            val phone = c.phone
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                RowButton("Call", Color(0xFF22C55E)) { DeviceSearch.call(context, phone); onCloseDrawer() }
+                                                RowButton("Text", Color(0xFF38BDF8)) { DeviceSearch.text(context, phone); onCloseDrawer() }
+                                            }
+                                        }
+                                    } else null
+                                )
+                            }
+                        }
+
+                        if (deviceResults.settings.isNotEmpty()) {
+                            item(key = "sec_settings", span = full) { SearchSectionLabel("SETTINGS") }
+                            items(deviceResults.settings, key = { "st_${it.title}" }, span = { GridItemSpan(4) }) { st ->
+                                SearchRow(
+                                    title = st.title,
+                                    subtitle = "Android settings",
+                                    glyph = "⚙",
+                                    glyphColor = Color(0xFF94A3B8),
+                                    onClick = { DeviceSearch.openSettings(context, st); onCloseDrawer() }
+                                )
+                            }
+                        }
+
+                        if (eventMatches.isNotEmpty()) {
+                            item(key = "sec_calendar", span = full) { SearchSectionLabel("CALENDAR") }
+                            items(eventMatches, key = { "ev_${it.eventId}_${it.startMs}" }, span = { GridItemSpan(4) }) { ev ->
+                                SearchRow(
+                                    title = ev.title,
+                                    subtitle = CalendarRepository.formatWhen(ev, System.currentTimeMillis()),
+                                    glyph = "📅",
+                                    glyphColor = eventColor(ev),
+                                    onClick = {
+                                        runCatching { context.startActivity(CalendarRepository.openIntent(ev)) }
+                                        onCloseDrawer()
+                                    }
+                                )
+                            }
+                        }
+
+                        if (catchUpMatches.isNotEmpty() || newsMatches.isNotEmpty()) {
+                            item(key = "sec_catchup", span = full) { SearchSectionLabel("CATCH UP & NEWS") }
+                            items(catchUpMatches, key = { "cu_${it.id}" }, span = { GridItemSpan(4) }) { item ->
+                                val app = uiState.allApps.firstOrNull { it.packageName == item.packageName }
+                                SearchRow(
+                                    title = item.title,
+                                    subtitle = "${item.appLabel} · ${CatchUpClassifier.cleanBody(item.body)}",
+                                    icon = app?.let { iconProvider(it.key) },
+                                    onClick = { onOpenCatchUpItem(item); onCloseDrawer() }
+                                )
+                            }
+                            items(newsMatches, key = { "nw_${it.id}" }, span = { GridItemSpan(4) }) { a ->
+                                SearchRow(
+                                    title = a.title,
+                                    subtitle = a.sourceName,
+                                    glyph = "📰",
+                                    glyphColor = Color(0xFF22C55E),
+                                    onClick = { onOpenArticle(a); onCloseDrawer() }
+                                )
+                            }
+                        }
+
+                        item(key = "sec_web", span = full) { SearchSectionLabel("SEARCH ELSEWHERE") }
+                        item(key = "web_google", span = full) {
+                            SearchRow(
+                                title = "Search Google for \"${q.trim()}\"",
+                                subtitle = null,
+                                glyph = "G",
+                                glyphColor = Color(0xFF4285F4),
+                                onClick = { DeviceSearch.webSearch(context, q); onCloseDrawer() }
+                            )
+                        }
+                        item(key = "web_play", span = full) {
+                            SearchRow(
+                                title = "Search Play Store for \"${q.trim()}\"",
+                                subtitle = null,
+                                glyph = "▶",
+                                glyphColor = Color(0xFF34A853),
+                                onClick = { DeviceSearch.playStoreSearch(context, q); onCloseDrawer() }
                             )
                         }
                     }

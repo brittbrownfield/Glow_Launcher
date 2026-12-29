@@ -246,6 +246,46 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
+                SectionHeader("GESTURES & CHARGING")
+
+                ToggleRow(
+                    title = "Double-tap to sleep",
+                    subtitle = if (uiState.permissions.accessibilityEnabled) "Double-tap empty Home space to turn the screen off"
+                    else "Needs Glow's accessibility service (Permissions below)",
+                    checked = settings.doubleTapToSleep,
+                    onCheckedChange = { on -> onUpdateSettings { it.copy(doubleTapToSleep = on) } }
+                )
+                ToggleRow(
+                    title = "Swipe down for notifications",
+                    subtitle = "Always on: swipe down anywhere on empty Home space",
+                    checked = uiState.permissions.accessibilityEnabled,
+                    onCheckedChange = { onOpenAccessibilitySettings() }
+                )
+                ToggleRow(
+                    title = "Charging glow",
+                    subtitle = "Dock glows and fills with your battery level while plugged in",
+                    checked = settings.chargingGlow,
+                    onCheckedChange = { on -> onUpdateSettings { it.copy(chargingGlow = on) } }
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+                SectionHeader("CALENDAR")
+
+                ToggleRow(
+                    title = "Show my calendar",
+                    subtitle = "Up next on the home pill (\"Standup in 15 min\") and today's events at the top of Catch Up",
+                    checked = settings.showCalendar,
+                    onCheckedChange = { on -> onUpdateSettings { it.copy(showCalendar = on) } }
+                )
+                RuntimePermissionRow(
+                    title = "Calendar access",
+                    subtitle = "Reads events from Google Calendar and accounts synced to it (like Outlook)",
+                    permission = android.Manifest.permission.READ_CALENDAR
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
                 SectionHeader("CATCH UP & NEWS (LEFT SWIPE)")
 
                 ToggleRow(
@@ -518,10 +558,15 @@ fun GlowSettingsOverlay(
                     onClick = onOpenNotificationAccess
                 )
                 PermissionRow(
-                    title = "Swipe-Down Shade (Accessibility)",
-                    subtitle = "Pull down anywhere on empty Home space for notifications",
+                    title = "Gestures (Accessibility)",
+                    subtitle = "Swipe down for notifications and double-tap to sleep",
                     active = uiState.permissions.accessibilityEnabled,
                     onClick = onOpenAccessibilitySettings
+                )
+                RuntimePermissionRow(
+                    title = "Contacts (Search)",
+                    subtitle = "Find, call and text people from the app drawer search",
+                    permission = android.Manifest.permission.READ_CONTACTS
                 )
                 PermissionRow(
                     title = "Usage Access (Optional)",
@@ -652,4 +697,40 @@ private fun PermissionRow(
             fontWeight = FontWeight.Bold
         )
     }
+}
+
+/** A permission row for normal runtime permissions (calendar, contacts): asks in place. */
+@Composable
+private fun RuntimePermissionRow(title: String, subtitle: String, permission: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var granted by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var denials by remember { mutableStateOf(0) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        granted = ok
+        if (!ok) denials++
+        if (!ok && denials >= 2) {
+            // Denied twice: Android stops asking, so send them to app settings instead.
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", context.packageName, null)
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+    PermissionRow(
+        title = title,
+        subtitle = subtitle,
+        active = granted,
+        onClick = { if (!granted) launcher.launch(permission) }
+    )
 }

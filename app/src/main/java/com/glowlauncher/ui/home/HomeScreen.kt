@@ -1,5 +1,16 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import com.glowlauncher.ui.components.chargeColor
+import com.glowlauncher.ui.components.chargingGlow
+import com.glowlauncher.ui.components.rememberBatteryState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.collectAsState
+import com.glowlauncher.data.calendar.CalendarRepository
+import com.glowlauncher.data.calendar.CalendarEvent
 import com.glowlauncher.ui.components.weatherGlowColor
 import androidx.compose.animation.animateContentSize
 import com.glowlauncher.data.sports.EspnScores
@@ -141,6 +152,7 @@ fun HomeScreen(
     onDrawerDragEnd: (Float) -> Unit,
     onTapAllAppsHandle: () -> Unit,
     onSwipeDownShade: () -> Unit,
+    onDoubleTapSleep: () -> Unit = {},
     onLongPressWallpaper: () -> Unit,
     games: List<TeamGame> = emptyList(),
     onOpenGame: (TeamGame) -> Unit = {},
@@ -297,10 +309,15 @@ fun HomeScreen(
                     }
                 }
             }
-            .pointerInput(isOnCatchUp, isOnRightPage) {
+            .pointerInput(isOnCatchUp, isOnRightPage, uiState.settings.doubleTapToSleep) {
                 if (!isOnCatchUp) {
                     detectTapGestures(
                         onTap = { if (widgetEditMode) widgetEditMode = false },
+                        onDoubleTap = if (uiState.settings.doubleTapToSleep && !isOnRightPage) {
+                            { _ -> onDoubleTapSleep() }
+                        } else {
+                            null
+                        },
                         onLongPress = {
                             if (isOnRightPage) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -791,6 +808,9 @@ private sealed interface TickerItem {
     data class Game(val game: TeamGame, val text: String, val glow: Color) : TickerItem {
         override val key = "game_${game.team.league}_${game.team.teamId}"
     }
+    data class Event(val event: CalendarEvent, val text: String, val glow: Color, val soon: Boolean) : TickerItem {
+        override val key = "event"
+    }
 }
 
 /**
@@ -805,8 +825,25 @@ private fun GlowTickerPill(
     onOpenGame: (TeamGame) -> Unit
 ) {
     val summary = uiState.catchUpSummary
-    val items: List<TickerItem> = remember(summary, games, uiState.settings.catchUpEnabled, uiState.glowColorsByPackage) {
+    val calendarEvents by CalendarRepository.eventsFlow.collectAsState()
+    // Re-evaluated every 30s so "in 15 min" counts down.
+    var minuteTick by remember { mutableStateOf(System.currentTimeMillis() / 30_000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            minuteTick = System.currentTimeMillis() / 30_000L
+        }
+    }
+    val items: List<TickerItem> = remember(summary, games, uiState.settings.catchUpEnabled, uiState.glowColorsByPackage, calendarEvents, minuteTick, uiState.settings.showCalendar) {
         buildList {
+            val nowEv = System.currentTimeMillis()
+            if (uiState.settings.showCalendar) {
+                CalendarRepository.pillEvent(calendarEvents, nowEv)?.let { ev ->
+                    val color = if (ev.colorArgb != 0) Color(ev.colorArgb or 0xFF000000.toInt()) else Color(0xFF38BDF8)
+                    val soon = ev.startMs - nowEv <= 30L * 60_000L
+                    add(TickerItem.Event(ev, CalendarRepository.formatPill(ev, nowEv), color, soon))
+                }
+            }
             if (uiState.settings.catchUpEnabled && summary.totalUnread > 0) {
                 val parts = buildList {
                     if (summary.workUnread > 0) add("${summary.workUnread} Work")
@@ -831,6 +868,7 @@ private fun GlowTickerPill(
         }
     }
     if (items.isEmpty()) return
+    val tickerContext = LocalContext.current
 
     // Dynamic rotation: Catch Up, live games and today's games are the main loop. Games on
     // other days only drop in now and then (every other loop), or slowly when nothing else is on.
@@ -839,6 +877,7 @@ private fun GlowTickerPill(
     val today = java.time.LocalDate.now(zone)
     fun isTimely(item: TickerItem): Boolean = when (item) {
         is TickerItem.CatchUp -> true
+        is TickerItem.Event -> true
         is TickerItem.Game -> when (item.game.state) {
             GameState.LIVE -> true
             GameState.FINAL -> nowMs - item.game.startMs < 15L * 3_600_000L
@@ -862,7 +901,8 @@ private fun GlowTickerPill(
             } else {
                 for (item in main) {
                     currentKey = item.key
-                    val live = item is TickerItem.Game && item.game.state == GameState.LIVE
+                    val live = (item is TickerItem.Game && item.game.state == GameState.LIVE) ||
+                        (item is TickerItem.Event && item.soon)
                     delay(if (live) 9_000 else 6_000)
                 }
                 if (extra.isNotEmpty() && cycle % 2 == 1) {
@@ -880,12 +920,14 @@ private fun GlowTickerPill(
         accentColor = when (current) {
             is TickerItem.CatchUp -> current.glow
             is TickerItem.Game -> current.glow
+            is TickerItem.Event -> current.glow
         },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
         onClick = {
             when (current) {
                 is TickerItem.CatchUp -> onOpenCatchUp()
                 is TickerItem.Game -> onOpenGame(current.game)
+                is TickerItem.Event -> runCatching { tickerContext.startActivity(CalendarRepository.openIntent(current.event)) }
             }
         }
     ) {
@@ -915,6 +957,28 @@ private fun GlowTickerPill(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text("←", color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    is TickerItem.Event -> {
+                        Text(
+                            text = if (item.event.startMs <= System.currentTimeMillis()) "NOW" else "UP NEXT",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(item.glow.copy(alpha = if (item.soon) 0.75f else 0.35f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Text(
+                            text = item.text,
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 260.dp)
+                        )
                     }
                     is TickerItem.Game -> {
                         val live = item.game.state == GameState.LIVE
@@ -1396,11 +1460,13 @@ private fun PersistentBottomDock(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val battery by rememberBatteryState()
+        val chargeModifier = Modifier.chargingGlow(battery, uiState.settings.chargingGlow, cornerRadius = 26.dp)
         if (uiState.settings.frostedDockPill) {
             GlowFrostedTray(
                 cornerRadius = 26.dp,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().then(chargeModifier)
             ) {
                 dockRow()
             }
@@ -1408,10 +1474,25 @@ private fun PersistentBottomDock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(chargeModifier)
                     .padding(vertical = 4.dp)
             ) {
                 dockRow()
             }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.settings.chargingGlow && battery.charging,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Text(
+                text = if (battery.level >= 0.995f) "⚡ Fully charged" else "⚡ ${(battery.level * 100).roundToInt()}% · Charging",
+                color = chargeColor(battery.level),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp
+            )
         }
 
         Box(
