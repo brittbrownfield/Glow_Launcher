@@ -1,0 +1,59 @@
+name: Build Glow Launcher APK
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests and build release APK
+        run: ./gradlew testDebugUnitTest assembleRelease
+
+      - name: Rename APK for direct download
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-wave1}"
+          SAFE_TAG="${TAG_NAME//\//-}"
+          cp app/build/outputs/apk/release/app-release.apk "Glow_Launcher-${SAFE_TAG}.apk"
+
+      - name: Upload Glow Launcher Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: glow-launcher-apk
+          path: Glow_Launcher-*.apk
+
+      - name: Publish direct 1-click GitHub Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_FILE="Glow_Launcher-${TAG}.apk"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_FILE}" --clobber
+          else
+            gh release create "${TAG}" "${APK_FILE}" \
+              --title "Glow Launcher ${TAG}" \
+              --notes "Direct 1-click APK download for Google Pixel 10 Pro (Android 14–16). Tap **${APK_FILE}** below to download and install directly on your phone. After installing, long-press empty Home wallpaper to open Glow Settings."
+          fi

@@ -1,0 +1,394 @@
+package com.glowlauncher.service
+
+import android.app.ActivityOptions
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import com.glowlauncher.data.catchup.CatchUpDigestStore
+import com.glowlauncher.domain.CatchUpClassifier
+import com.glowlauncher.model.CatchUpCategory
+import com.glowlauncher.model.CatchUpItem
+import com.glowlauncher.model.NowPlayingState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+class GlowNotificationService : NotificationListenerService() {
+
+    private var mediaSessionManager: MediaSessionManager? = null
+    private val trackedControllers = mutableListOf<Pair<MediaController, MediaController.Callback>>()
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        attachAllMediaControllers(controllers.orEmpty())
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureStoreInitialized(applicationContext)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        ensureStoreInitialized(applicationContext)
+        _isConnectedFlow.value = true
+        refreshActiveNotifications()
+        startMediaSessionTracking()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        _isConnectedFlow.value = false
+        stopMediaSessionTracking()
+        _unreadCountsFlow.value = emptyMap()
+        _nowPlayingFlow.value = null
+    }
+
+    override fun onDestroy() {
+        stopMediaSessionTracking()
+        super.onDestroy()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        refreshUnreadCounts()
+        if (sbn != null) {
+            ingestStatusBarNotification(sbn)
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        refreshUnreadCounts()
+        sbn?.key?.let { key ->
+            pendingIntents.remove(key)
+        }
+    }
+
+    private fun refreshActiveNotifications() {
+        refreshUnreadCounts()
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+        for (sbn in active) {
+            ingestStatusBarNotification(sbn)
+        }
+    }
+
+    private fun refreshUnreadCounts() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val counts = mutableMapOf<String, Int>()
+        for (sbn in active) {
+            if (!isEligibleNotification(sbn)) continue
+            val pkg = sbn.packageName ?: continue
+            counts[pkg] = (counts[pkg] ?: 0) + 1
+        }
+        _unreadCountsFlow.value = counts
+    }
+
+    private fun isEligibleNotification(sbn: StatusBarNotification): Boolean {
+        if (sbn.isOngoing || !sbn.isClearable) return false
+        val notification = sbn.notification ?: return false
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return false
+        if (notification.category == Notification.CATEGORY_TRANSPORT) return false
+        val pkg = sbn.packageName ?: return false
+        if (pkg == packageName) return false
+        return true
+    }
+
+    private fun ingestStatusBarNotification(sbn: StatusBarNotification) {
+        if (!isEligibleNotification(sbn)) return
+        val notification = sbn.notification ?: return
+        val pkg = sbn.packageName ?: return
+        val extras = notification.extras ?: return
+
+        val title = (
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                ?: extras.getCharSequence(Notification.EXTRA_TITLE)
+                ?: ""
+            ).toString().trim().take(160)
+
+        val body = (
+            extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+                ?: ""
+            ).toString().trim().take(400)
+
+        if (title.isEmpty() && body.isEmpty()) return
+
+        val appLabel = resolveAppLabel(pkg)
+        val notifKey = sbn.key ?: "${pkg}_${sbn.id}"
+
+        val nowMs = System.currentTimeMillis()
+        val postedAt = sbn.postTime.takeIf { it > 0L } ?: nowMs
+        val category = CatchUpClassifier.classify(pkg, categoryOverridesRef)
+        val item = CatchUpItem(
+            id = "${notifKey}_${postedAt}",
+            notificationKey = notifKey,
+            packageName = pkg,
+            appLabel = appLabel,
+            title = title.ifEmpty { appLabel },
+            body = body,
+            timestampMs = postedAt,
+            category = category,
+            isCaughtUp = false
+        )
+
+        synchronized(digestLock) {
+            val next = CatchUpClassifier.upsertAndPrune(
+                existing = _catchUpItemsFlow.value,
+                incoming = item,
+                nowMs = nowMs
+            )
+            _catchUpItemsFlow.value = next
+
+            notification.contentIntent?.let { pi ->
+                pendingIntents[notifKey] = pi
+                if (pendingIntents.size > 120) {
+                    val activeKeys = next.map { it.notificationKey }.toSet()
+                    pendingIntents.keys.retainAll(activeKeys)
+                }
+            }
+        }
+        requestPersist()
+    }
+
+    private fun resolveAppLabel(pkg: String): String {
+        return appLabelCache.getOrPut(pkg) {
+            runCatching {
+                val appInfo = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(appInfo).toString().trim()
+            }.getOrNull().orEmpty().ifEmpty { pkg.substringAfterLast('.') }
+        }
+    }
+
+    private fun startMediaSessionTracking() {
+        runCatching {
+            val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
+            mediaSessionManager = manager
+            val component = ComponentName(this, GlowNotificationService::class.java)
+            manager.addOnActiveSessionsChangedListener(sessionsListener, component)
+            attachAllMediaControllers(manager.getActiveSessions(component))
+        }
+    }
+
+    private fun stopMediaSessionTracking() {
+        runCatching {
+            mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
+            trackedControllers.forEach { (controller, callback) ->
+                runCatching { controller.unregisterCallback(callback) }
+            }
+        }
+        trackedControllers.clear()
+        currentControllerRef = null
+    }
+
+    private fun attachAllMediaControllers(controllers: List<MediaController>) {
+        trackedControllers.forEach { (controller, callback) ->
+            runCatching { controller.unregisterCallback(callback) }
+        }
+        trackedControllers.clear()
+
+        for (controller in controllers) {
+            val cb = object : MediaController.Callback() {
+                override fun onPlaybackStateChanged(state: PlaybackState?) = selectAndPublishPrimary()
+                override fun onMetadataChanged(metadata: MediaMetadata?) = selectAndPublishPrimary()
+            }
+            runCatching {
+                controller.registerCallback(cb)
+                trackedControllers += controller to cb
+            }
+        }
+        selectAndPublishPrimary()
+    }
+
+    private fun selectAndPublishPrimary() {
+        val controllers = trackedControllers.map { it.first }
+        val primary = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PAUSED
+        }
+        currentControllerRef = primary
+        publishNowPlaying(primary)
+    }
+
+    private fun publishNowPlaying(controller: MediaController?) {
+        if (controller == null) {
+            _nowPlayingFlow.value = null
+            return
+        }
+        val state = controller.playbackState?.state
+        val isPlaying = state == PlaybackState.STATE_PLAYING
+        val isPaused = state == PlaybackState.STATE_PAUSED
+        if (!isPlaying && !isPaused) {
+            _nowPlayingFlow.value = null
+            return
+        }
+        val metadata = controller.metadata
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim().orEmpty()
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
+        if (title.isEmpty()) {
+            _nowPlayingFlow.value = null
+            return
+        }
+        _nowPlayingFlow.value = NowPlayingState(
+            packageName = controller.packageName,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying
+        )
+    }
+
+    companion object {
+        private val _unreadCountsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
+        val unreadCountsFlow: StateFlow<Map<String, Int>> = _unreadCountsFlow.asStateFlow()
+
+        private val _nowPlayingFlow = MutableStateFlow<NowPlayingState?>(null)
+        val nowPlayingFlow: StateFlow<NowPlayingState?> = _nowPlayingFlow.asStateFlow()
+
+        private val _catchUpItemsFlow = MutableStateFlow<List<CatchUpItem>>(emptyList())
+        val catchUpItemsFlow: StateFlow<List<CatchUpItem>> = _catchUpItemsFlow.asStateFlow()
+
+        private val _isConnectedFlow = MutableStateFlow(false)
+        val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
+
+        private val digestLock = Any()
+        private val pendingIntents = ConcurrentHashMap<String, PendingIntent>()
+        private val appLabelCache = ConcurrentHashMap<String, String>()
+
+        // Single serialized conflated writer ensures disk writes never race or overwrite newer state
+        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val persistTrigger = Channel<Unit>(Channel.CONFLATED)
+
+        @Volatile
+        private var currentControllerRef: MediaController? = null
+
+        @Volatile
+        private var digestStoreRef: CatchUpDigestStore? = null
+
+        @Volatile
+        private var categoryOverridesRef: Map<String, CatchUpCategory> = emptyMap()
+
+        init {
+            persistScope.launch {
+                for (signal in persistTrigger) {
+                    val store = digestStoreRef ?: continue
+                    val snapshot = synchronized(digestLock) { _catchUpItemsFlow.value }
+                    store.save(snapshot, System.currentTimeMillis())
+                }
+            }
+        }
+
+        private fun requestPersist() {
+            persistTrigger.trySend(Unit)
+        }
+
+        fun ensureStoreInitialized(context: Context) {
+            if (digestStoreRef != null) return
+            synchronized(digestLock) {
+                if (digestStoreRef != null) return
+                val store = CatchUpDigestStore(context.applicationContext)
+                digestStoreRef = store
+                persistScope.launch {
+                    val loaded = store.load(System.currentTimeMillis())
+                    if (loaded.isNotEmpty()) {
+                        synchronized(digestLock) {
+                            var merged = loaded
+                            for (live in _catchUpItemsFlow.value) {
+                                merged = CatchUpClassifier.upsertAndPrune(merged, live, System.currentTimeMillis())
+                            }
+                            _catchUpItemsFlow.value = merged
+                        }
+                    }
+                }
+            }
+        }
+
+        fun updateCategoryOverrides(overrides: Map<String, CatchUpCategory>) {
+            categoryOverridesRef = overrides
+            synchronized(digestLock) {
+                val reclassified = _catchUpItemsFlow.value.map { item ->
+                    item.copy(category = CatchUpClassifier.classify(item.packageName, overrides))
+                }
+                _catchUpItemsFlow.value = reclassified
+            }
+            requestPersist()
+        }
+
+        fun markCaughtUp(itemId: String) {
+            synchronized(digestLock) {
+                val next = CatchUpClassifier.markCaughtUp(_catchUpItemsFlow.value, itemId)
+                _catchUpItemsFlow.value = next
+            }
+            requestPersist()
+        }
+
+        fun markAllCaughtUp(category: CatchUpCategory = CatchUpCategory.ALL) {
+            synchronized(digestLock) {
+                val next = CatchUpClassifier.markAllCaughtUp(_catchUpItemsFlow.value, category)
+                _catchUpItemsFlow.value = next
+            }
+            requestPersist()
+        }
+
+        fun openItemOrFallback(
+            context: Context,
+            item: CatchUpItem,
+            launchPackageFallback: (String) -> Boolean
+        ): Boolean {
+            val pi = pendingIntents[item.notificationKey]
+            val openedViaIntent = if (pi != null) {
+                runCatching {
+                    val options = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    pi.send(context, 0, null, null, null, null, options)
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (!openedViaIntent) {
+                pendingIntents.remove(item.notificationKey)
+                return launchPackageFallback(item.packageName)
+            }
+            return true
+        }
+
+        fun togglePlayPause() {
+            val controller = currentControllerRef ?: return
+            runCatching {
+                val state = controller.playbackState?.state
+                if (state == PlaybackState.STATE_PLAYING) {
+                    controller.transportControls.pause()
+                } else {
+                    controller.transportControls.play()
+                }
+            }
+        }
+
+        fun isEnabled(context: Context): Boolean {
+            val flat = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            )
+            return ServiceComponentMatcher.containsPackage(flat, context.packageName)
+        }
+    }
+}

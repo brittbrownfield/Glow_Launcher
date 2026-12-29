@@ -1,0 +1,36 @@
+package com.glowlauncher.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class HaloIntensity {
+    SUBTLE,
+    MEDIUM,
+    VIVID
+}
+
+@Serializable
+enum class TempUnit {
+    FAHRENHEIT,
+    CELSIUS
+}
+
+@Serializable
+data class GlowSettings(
+    val haloIntensity: HaloIntensity = HaloIntensity.MEDIUM,
+    val unreadBoostEnabled: Boolean = true,
+    val frostedDockPill: Boolean = true,
+    val frostedGridTray: Boolean = false,
+    val dockSlotCount: Int = 4,
+    val showDockLabels: Boolean = false,
+    val rightPageCount: Int = 1,
+    val showPage2WeatherCard: Boolean = true,
+    val useAutoLocation: Boolean = true,
+    val manualCity: String = "",
+    val manualLat: Double? = null,
+    val manualLon: Double? = null,
+    val tempUnit: TempUnit = TempUnit.FAHRENHEIT,
+    val catchUpEnabled: Boolean = true,
+    val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.defaults,
+    val categoryOverrides: Map<String, CatchUpCategory> = emptyMap()
+)
