@@ -507,7 +507,7 @@ private fun HomeRightPage(
     onRefreshWeather: () -> Unit
 ) {
     val showWeather = pageIndex == 1 && uiState.settings.showPage2WeatherCard
-    val rows = if (showWeather) 2 else 4
+    val rows = if (showWeather) 3 else 4
 
     Column(
         modifier = Modifier

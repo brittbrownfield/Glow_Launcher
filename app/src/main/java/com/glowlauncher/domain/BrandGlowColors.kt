@@ -22,7 +22,13 @@ object BrandGlowColors {
         "com.google.android.apps.messaging" to 0xFF3B82F6.toInt(),
         "com.android.mms" to 0xFF3B82F6.toInt(),
         "com.google.android.dialer" to 0xFF22C55E.toInt(),
-        "com.android.dialer" to 0xFF22C55E.toInt()
+        "com.android.dialer" to 0xFF22C55E.toInt(),
+        "com.microsoft.office.outlook" to 0xFF0078D4.toInt(),
+        "com.google.android.apps.youtube.music" to 0xFFFF1F2D.toInt(),
+        "com.facebook.katana" to 0xFF1877F2.toInt(),
+        "com.microsoft.xboxone.smartglass" to 0xFF107C10.toInt(),
+        "com.amazon.mShop.android.shopping" to 0xFFFF9900.toInt(),
+        "com.ringapp" to 0xFF1C96E8.toInt()
     )
 
     fun selectGlowColor(

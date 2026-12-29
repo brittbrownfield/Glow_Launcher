@@ -431,7 +431,7 @@ class LauncherViewModel(
 
     fun moveAppToPage(appKey: String, targetPage: Int) {
         viewModelScope.launch {
-            val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 2 else 4
+            val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 3 else 4
             var full = false
             prefsStore.updateLayout { current ->
                 val next = LayoutStateReducer.moveToPage(current, appKey, targetPage, cols = 4, rows = rows)
@@ -465,7 +465,7 @@ class LauncherViewModel(
                     var next = layout
                     if (needDockResize) next = LayoutStateReducer.resizeDock(next, updated.dockSlotCount)
                     if (needPageTrim) next = LayoutStateReducer.trimRightPages(next, updated.rightPageCount)
-                    if (needPage1Reflow) next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = 2, cols = 4)
+                    if (needPage1Reflow) next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = 3, cols = 4)
                     next
                 }
             }
