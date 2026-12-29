@@ -10,4 +10,5 @@ captures/
 .cxx/
 *.jks
 *.keystore
+!signing/glow-debug.keystore
 .superpowers/

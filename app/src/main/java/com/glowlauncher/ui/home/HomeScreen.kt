@@ -2,14 +2,12 @@ package com.glowlauncher.ui.home
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,40 +29,49 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.data.weather.OpenMeteoClient
 import com.glowlauncher.domain.BrandGlowColors
+import com.glowlauncher.domain.DragSource
+import com.glowlauncher.domain.DropTarget
 import com.glowlauncher.model.AppEntry
+import com.glowlauncher.model.DockSlot
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.ui.components.GlowAppTile
@@ -72,9 +80,20 @@ import com.glowlauncher.ui.components.GlowFrostedTray
 import com.glowlauncher.ui.components.GlowWeatherCard
 import com.glowlauncher.ui.theme.GlowTokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+private data class ActiveDragSession(
+    val source: DragSource,
+    val app: AppEntry,
+    val glowColor: Color,
+    val fingerPosInRoot: Offset,
+    val totalTravelPx: Float = 0f
+)
 
 @Composable
 fun HomeScreen(
@@ -84,9 +103,10 @@ fun HomeScreen(
     onLaunchApp: (String) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
     onLongPressDockApp: (AppEntry) -> Unit,
-    onSelectSwapTarget: (Int, Int, Int) -> Unit,
-    onCancelSwap: () -> Unit,
-    onSwipeUpAllApps: () -> Unit,
+    onDragDrop: (DragSource, DropTarget) -> Unit,
+    onDrawerDragDelta: (Float) -> Unit,
+    onDrawerDragEnd: (Float) -> Unit,
+    onTapAllAppsHandle: () -> Unit,
     onSwipeDownShade: () -> Unit,
     onLongPressWallpaper: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -109,12 +129,62 @@ fun HomeScreen(
     )
     val flareColor = Color(uiState.flareEdgeColorArgb ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
 
-    val swipeThresholdPx = with(LocalDensity.current) { 70.dp.toPx() }
-    var verticalDragTotal by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val shadeSwipeThresholdPx = with(density) { 70.dp.toPx() }
+    val dragMoveThresholdPx = with(density) { 14.dp.toPx() }
+
+    // Screen-space hit-test registries for live direct drag-and-drop
+    val gridCellBounds = remember { mutableStateMapOf<Triple<Int, Int, Int>, Rect>() }
+    val dockSlotBounds = remember { mutableStateMapOf<Int, Rect>() }
+    var activeDrag by remember { mutableStateOf<ActiveDragSession?>(null) }
+    var rootWidthPx by remember { mutableFloatStateOf(1080f) }
+
+    fun findDropTarget(pos: Offset): DropTarget? {
+        dockSlotBounds.entries.firstOrNull { (_, rect) -> rect.inflate(14f).contains(pos) }?.let {
+            return DropTarget.Dock(it.key)
+        }
+        val currentPage = pagerState.currentPage
+        gridCellBounds.entries
+            .filter { (key, _) -> key.first == currentPage }
+            .firstOrNull { (_, rect) -> rect.inflate(10f).contains(pos) }
+            ?.let { (key, _) ->
+                return DropTarget.Grid(key.first, key.second, key.third)
+            }
+        return null
+    }
+
+    val hoveredTarget: DropTarget? = activeDrag?.let { session ->
+        if (session.totalTravelPx >= dragMoveThresholdPx) findDropTarget(session.fingerPosInRoot) else null
+    }
+
+    // Edge-hover auto page flip while dragging an icon near left/right edge
+    LaunchedEffect(activeDrag?.fingerPosInRoot, pagerState.currentPage, uiState.settings.rightPageCount) {
+        val drag = activeDrag ?: return@LaunchedEffect
+        if (drag.totalTravelPx < dragMoveThresholdPx) return@LaunchedEffect
+        val totalPages = 1 + uiState.settings.rightPageCount
+        if (totalPages <= 1) return@LaunchedEffect
+
+        val x = drag.fingerPosInRoot.x
+        when {
+            x > rootWidthPx * 0.90f && pagerState.currentPage < totalPages - 1 -> {
+                delay(420L)
+                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+            }
+            x < rootWidthPx * 0.10f && pagerState.currentPage > 0 -> {
+                delay(420L)
+                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootWidthPx = coords.size.width.toFloat().coerceAtLeast(1f)
+            }
             .drawWithCache {
                 val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
@@ -135,17 +205,41 @@ fun HomeScreen(
                     onLongPress = { onLongPressWallpaper() }
                 )
             }
-            .pointerInput(swipeThresholdPx) {
+            .pointerInput(shadeSwipeThresholdPx) {
+                var trackingDrawerUp = false
+                var downwardSum = 0f
+                var lastVelocityY = 0f
+
                 detectVerticalDragGestures(
-                    onDragStart = { verticalDragTotal = 0f },
-                    onDragCancel = { verticalDragTotal = 0f },
-                    onVerticalDrag = { _, dragAmount -> verticalDragTotal += dragAmount },
-                    onDragEnd = {
-                        when {
-                            verticalDragTotal < -swipeThresholdPx -> onSwipeUpAllApps()
-                            verticalDragTotal > swipeThresholdPx -> onSwipeDownShade()
+                    onDragStart = {
+                        trackingDrawerUp = false
+                        downwardSum = 0f
+                        lastVelocityY = 0f
+                    },
+                    onDragCancel = {
+                        if (trackingDrawerUp) onDrawerDragEnd(0f)
+                        trackingDrawerUp = false
+                        downwardSum = 0f
+                    },
+                    onVerticalDrag = { _, dy ->
+                        lastVelocityY = dy * 60f
+                        if (!trackingDrawerUp && dy < -4f && downwardSum <= 0f) {
+                            trackingDrawerUp = true
                         }
-                        verticalDragTotal = 0f
+                        if (trackingDrawerUp) {
+                            onDrawerDragDelta(dy)
+                        } else if (dy > 0f) {
+                            downwardSum += dy
+                        }
+                    },
+                    onDragEnd = {
+                        if (trackingDrawerUp) {
+                            onDrawerDragEnd(lastVelocityY)
+                        } else if (downwardSum >= shadeSwipeThresholdPx) {
+                            onSwipeDownShade()
+                        }
+                        trackingDrawerUp = false
+                        downwardSum = 0f
                     }
                 )
             }
@@ -156,34 +250,9 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            AnimatedVisibility(
-                visible = uiState.swapSourceSlot != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                val sourceApp = uiState.swapSourceSlot?.let { uiState.appsByKey[it.appKey] }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    GlowFrostedPill(
-                        accentColor = Color(0xFF38BDF8),
-                        onClick = onCancelSwap
-                    ) {
-                        Text(
-                            text = "Tap any slot to move ${sourceApp?.label ?: "app"} · Tap here to cancel",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = activeDrag == null,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -193,9 +262,39 @@ fun HomeScreen(
                         uiState = uiState,
                         clockTick = clockTick,
                         iconProvider = iconProvider,
+                        activeDrag = activeDrag,
+                        hoveredTarget = hoveredTarget,
+                        onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
                         onLaunchApp = onLaunchApp,
-                        onLongPressHomeApp = onLongPressHomeApp,
-                        onSelectSwapTarget = onSelectSwapTarget,
+                        onStartDrag = { source, app, glow, startPos ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
+                        },
+                        onDragMove = { delta ->
+                            activeDrag = activeDrag?.let { cur ->
+                                cur.copy(
+                                    fingerPosInRoot = cur.fingerPosInRoot + delta,
+                                    totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
+                                )
+                            }
+                        },
+                        onDragEnd = {
+                            val finished = activeDrag
+                            activeDrag = null
+                            if (finished != null) {
+                                if (finished.totalTravelPx < dragMoveThresholdPx) {
+                                    when (val src = finished.source) {
+                                        is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
+                                        is DragSource.Dock -> onLongPressDockApp(finished.app)
+                                    }
+                                } else {
+                                    findDropTarget(finished.fingerPosInRoot)?.let { target ->
+                                        onDragDrop(finished.source, target)
+                                    }
+                                }
+                            }
+                        },
+                        onDragCancel = { activeDrag = null },
                         onTogglePlayPause = onTogglePlayPause,
                         onWeatherClick = onWeatherClick
                     )
@@ -204,9 +303,39 @@ fun HomeScreen(
                         pageIndex = pageIndex,
                         uiState = uiState,
                         iconProvider = iconProvider,
+                        activeDrag = activeDrag,
+                        hoveredTarget = hoveredTarget,
+                        onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
                         onLaunchApp = onLaunchApp,
-                        onLongPressHomeApp = onLongPressHomeApp,
-                        onSelectSwapTarget = onSelectSwapTarget,
+                        onStartDrag = { source, app, glow, startPos ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
+                        },
+                        onDragMove = { delta ->
+                            activeDrag = activeDrag?.let { cur ->
+                                cur.copy(
+                                    fingerPosInRoot = cur.fingerPosInRoot + delta,
+                                    totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
+                                )
+                            }
+                        },
+                        onDragEnd = {
+                            val finished = activeDrag
+                            activeDrag = null
+                            if (finished != null) {
+                                if (finished.totalTravelPx < dragMoveThresholdPx) {
+                                    when (val src = finished.source) {
+                                        is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
+                                        is DragSource.Dock -> onLongPressDockApp(finished.app)
+                                    }
+                                } else {
+                                    findDropTarget(finished.fingerPosInRoot)?.let { target ->
+                                        onDragDrop(finished.source, target)
+                                    }
+                                }
+                            }
+                        },
+                        onDragCancel = { activeDrag = null },
                         onRefreshWeather = onRefreshWeather
                     )
                 }
@@ -232,6 +361,7 @@ fun HomeScreen(
                                 .background(
                                     if (active) Color.White else Color.White.copy(alpha = 0.40f)
                                 )
+                                .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
                         )
                     }
                 }
@@ -240,10 +370,69 @@ fun HomeScreen(
             PersistentBottomDock(
                 uiState = uiState,
                 iconProvider = iconProvider,
+                activeDrag = activeDrag,
+                hoveredTarget = hoveredTarget,
+                onRegisterDockBounds = { index, rect -> dockSlotBounds[index] = rect },
                 onLaunchApp = onLaunchApp,
-                onLongPressDockApp = onLongPressDockApp,
-                onSwipeUpAllApps = onSwipeUpAllApps
+                onStartDrag = { source, app, glow, startPos ->
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
+                },
+                onDragMove = { delta ->
+                    activeDrag = activeDrag?.let { cur ->
+                        cur.copy(
+                            fingerPosInRoot = cur.fingerPosInRoot + delta,
+                            totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
+                        )
+                    }
+                },
+                onDragEnd = {
+                    val finished = activeDrag
+                    activeDrag = null
+                    if (finished != null) {
+                        if (finished.totalTravelPx < dragMoveThresholdPx) {
+                            when (val src = finished.source) {
+                                is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
+                                is DragSource.Dock -> onLongPressDockApp(finished.app)
+                            }
+                        } else {
+                            findDropTarget(finished.fingerPosInRoot)?.let { target ->
+                                onDragDrop(finished.source, target)
+                            }
+                        }
+                    }
+                },
+                onDragCancel = { activeDrag = null },
+                onTapAllAppsHandle = onTapAllAppsHandle
             )
+        }
+
+        // Lifted floating icon following finger smoothly during drag-and-drop
+        activeDrag?.let { drag ->
+            if (drag.totalTravelPx >= dragMoveThresholdPx) {
+                val halfIconPx = with(density) { 32.dp.toPx() }
+                Box(
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            (drag.fingerPosInRoot.x - halfIconPx).roundToInt(),
+                            (drag.fingerPosInRoot.y - halfIconPx - 24f).roundToInt()
+                        )
+                    }
+                ) {
+                    GlowAppTile(
+                        app = drag.app,
+                        iconBitmap = iconProvider(drag.app.key),
+                        glowColor = drag.glowColor,
+                        intensity = uiState.settings.haloIntensity,
+                        unreadCount = 0,
+                        unreadBoostEnabled = false,
+                        isFlaring = true,
+                        showLabel = false,
+                        showPinDot = false,
+                        iconSize = 62.dp
+                    )
+                }
+            }
         }
     }
 }
@@ -253,9 +442,14 @@ private fun HomePrimaryPage(
     uiState: LauncherUiState,
     clockTick: Long,
     iconProvider: (String) -> ImageBitmap?,
+    activeDrag: ActiveDragSession?,
+    hoveredTarget: DropTarget?,
+    onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
-    onSelectSwapTarget: (Int, Int, Int) -> Unit,
+    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onWeatherClick: () -> Unit
 ) {
@@ -286,9 +480,14 @@ private fun HomePrimaryPage(
                 cols = 4,
                 uiState = uiState,
                 iconProvider = iconProvider,
+                activeDrag = activeDrag,
+                hoveredTarget = hoveredTarget,
+                onRegisterCellBounds = onRegisterCellBounds,
                 onLaunchApp = onLaunchApp,
-                onLongPressHomeApp = onLongPressHomeApp,
-                onSelectSwapTarget = onSelectSwapTarget
+                onStartDrag = onStartDrag,
+                onDragMove = onDragMove,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel
             )
         }
 
@@ -361,18 +560,8 @@ private fun AdaptiveTopHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "|",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        text = timeText,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
+                    Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp)
+                    Text(timeText, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 Text(
@@ -408,12 +597,7 @@ private fun AdaptiveTopHeader(
                         .background(mediaGlow.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Text("♪", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -442,11 +626,11 @@ private fun AdaptiveTopHeader(
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                    Text(
+                        text = if (nowPlaying.isPlaying) "❚❚" else "▶",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -463,18 +647,8 @@ private fun AdaptiveTopHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "|",
-                    color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 13.sp
-                )
-                Text(
-                    text = dateText,
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
+                Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+                Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
 
             Text(
@@ -501,9 +675,14 @@ private fun HomeRightPage(
     pageIndex: Int,
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
+    activeDrag: ActiveDragSession?,
+    hoveredTarget: DropTarget?,
+    onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
-    onSelectSwapTarget: (Int, Int, Int) -> Unit,
+    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onRefreshWeather: () -> Unit
 ) {
     val showWeather = pageIndex == 1 && uiState.settings.showPage2WeatherCard
@@ -540,9 +719,14 @@ private fun HomeRightPage(
                 cols = 4,
                 uiState = uiState,
                 iconProvider = iconProvider,
+                activeDrag = activeDrag,
+                hoveredTarget = hoveredTarget,
+                onRegisterCellBounds = onRegisterCellBounds,
                 onLaunchApp = onLaunchApp,
-                onLongPressHomeApp = onLongPressHomeApp,
-                onSelectSwapTarget = onSelectSwapTarget
+                onStartDrag = onStartDrag,
+                onDragMove = onDragMove,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel
             )
         }
     }
@@ -555,16 +739,21 @@ private fun GridMatrix(
     cols: Int,
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
+    activeDrag: ActiveDragSession?,
+    hoveredTarget: DropTarget?,
+    onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
-    onSelectSwapTarget: (Int, Int, Int) -> Unit
+    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit
 ) {
     val pageSlots = remember(uiState.layout.gridSlots, page) {
         uiState.layout.gridSlots
             .filter { it.page == page }
             .associateBy { it.col to it.row }
     }
-    val inSwapMode = uiState.swapSourceSlot != null
+    val isDragging = activeDrag != null
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -578,53 +767,79 @@ private fun GridMatrix(
                 for (col in 0 until cols) {
                     val slot = pageSlots[col to row]
                     val app = slot?.let { uiState.appsByKey[it.appKey] }
+                    val isHovered = hoveredTarget == DropTarget.Grid(page, col, row)
+                    val isSourceBeingDragged =
+                        (activeDrag?.source as? DragSource.Grid)?.slot == slot && slot != null
+                    var cellOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(78.dp),
+                            .height(80.dp)
+                            .onGloballyPositioned { coords ->
+                                cellOriginInRoot = coords.positionInRoot()
+                                onRegisterCellBounds(Triple(page, col, row), coords.boundsInRoot())
+                            }
+                            .then(
+                                if (isHovered) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .border(1.5.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+                                } else if (isDragging && app == null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                                } else {
+                                    Modifier
+                                }
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (app != null && slot != null) {
                             val glowColor = Color(
                                 uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                             )
-                            val isSwapSource = uiState.swapSourceSlot == slot
-                            GlowAppTile(
-                                app = app,
-                                iconBitmap = iconProvider(app.key),
-                                glowColor = glowColor,
-                                intensity = uiState.settings.haloIntensity,
-                                unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
-                                unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                                isFlaring = uiState.flareAppKey == app.key || isSwapSource,
-                                showLabel = true,
-                                showPinDot = false,
-                                onClick = {
-                                    if (inSwapMode) {
-                                        onSelectSwapTarget(page, col, row)
-                                    } else {
-                                        onLaunchApp(app.key)
-                                    }
-                                },
-                                onLongClick = { onLongPressHomeApp(app, slot) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else if (inSwapMode) {
                             Box(
                                 modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .border(
-                                        1.2.dp,
-                                        Color.White.copy(alpha = 0.45f),
-                                        CircleShape
-                                    )
-                                    .clickable { onSelectSwapTarget(page, col, row) },
+                                    .fillMaxSize()
+                                    .alpha(if (isSourceBeingDragged) 0.22f else 1f)
+                                    .pointerInput(app.key) {
+                                        detectTapGestures(onTap = { onLaunchApp(app.key) })
+                                    }
+                                    .pointerInput(slot, app.key) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { localOffset ->
+                                                onStartDrag(
+                                                    DragSource.Grid(slot),
+                                                    app,
+                                                    glowColor,
+                                                    cellOriginInRoot + localOffset
+                                                )
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                onDragMove(dragAmount)
+                                            },
+                                            onDragEnd = onDragEnd,
+                                            onDragCancel = onDragCancel
+                                        )
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("+", color = Color.White.copy(alpha = 0.75f), fontSize = 18.sp)
+                                GlowAppTile(
+                                    app = app,
+                                    iconBitmap = iconProvider(app.key),
+                                    glowColor = glowColor,
+                                    intensity = uiState.settings.haloIntensity,
+                                    unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
+                                    unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
+                                    isFlaring = uiState.flareAppKey == app.key,
+                                    showLabel = true,
+                                    showPinDot = false,
+                                    iconSize = 56.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
@@ -638,15 +853,21 @@ private fun GridMatrix(
 private fun PersistentBottomDock(
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
+    activeDrag: ActiveDragSession?,
+    hoveredTarget: DropTarget?,
+    onRegisterDockBounds: (Int, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressDockApp: (AppEntry) -> Unit,
-    onSwipeUpAllApps: () -> Unit
+    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onTapAllAppsHandle: () -> Unit
 ) {
     val slotCount = uiState.settings.dockSlotCount.coerceIn(4, 5)
     val dockByIndex = remember(uiState.layout.dockSlots) {
         uiState.layout.dockSlots.associateBy { it.index }
     }
-    val dockIconSize = if (slotCount == 5) 48.dp else 52.dp
+    val dockIconSize = if (slotCount == 5) 48.dp else 54.dp
 
     val dockRow: @Composable () -> Unit = {
         Row(
@@ -655,29 +876,77 @@ private fun PersistentBottomDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             for (index in 0 until slotCount) {
-                val app = dockByIndex[index]?.let { uiState.appsByKey[it.appKey] }
+                val dockSlot: DockSlot? = dockByIndex[index]
+                val app = dockSlot?.let { uiState.appsByKey[it.appKey] }
+                val isHovered = hoveredTarget == DropTarget.Dock(index)
+                val isSourceBeingDragged =
+                    (activeDrag?.source as? DragSource.Dock)?.slot == dockSlot && dockSlot != null
+                var slotOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
                 Box(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(if (uiState.settings.showDockLabels) 76.dp else 62.dp)
+                        .onGloballyPositioned { coords ->
+                            slotOriginInRoot = coords.positionInRoot()
+                            onRegisterDockBounds(index, coords.boundsInRoot())
+                        }
+                        .then(
+                            if (isHovered) {
+                                Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.78f), RoundedCornerShape(18.dp))
+                            } else {
+                                Modifier
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (app != null) {
+                    if (app != null && dockSlot != null) {
                         val glowColor = Color(
                             uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                         )
-                        GlowAppTile(
-                            app = app,
-                            iconBitmap = iconProvider(app.key),
-                            glowColor = glowColor,
-                            intensity = uiState.settings.haloIntensity,
-                            unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
-                            unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                            isFlaring = uiState.flareAppKey == app.key,
-                            showLabel = uiState.settings.showDockLabels,
-                            showPinDot = false,
-                            iconSize = dockIconSize,
-                            onClick = { onLaunchApp(app.key) },
-                            onLongClick = { onLongPressDockApp(app) }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (isSourceBeingDragged) 0.22f else 1f)
+                                .pointerInput(app.key) {
+                                    detectTapGestures(onTap = { onLaunchApp(app.key) })
+                                }
+                                .pointerInput(dockSlot, app.key) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { localOffset ->
+                                            onStartDrag(
+                                                DragSource.Dock(dockSlot),
+                                                app,
+                                                glowColor,
+                                                slotOriginInRoot + localOffset
+                                            )
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            onDragMove(dragAmount)
+                                        },
+                                        onDragEnd = onDragEnd,
+                                        onDragCancel = onDragCancel
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GlowAppTile(
+                                app = app,
+                                iconBitmap = iconProvider(app.key),
+                                glowColor = glowColor,
+                                intensity = uiState.settings.haloIntensity,
+                                unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
+                                unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
+                                isFlaring = uiState.flareAppKey == app.key,
+                                showLabel = uiState.settings.showDockLabels,
+                                showPinDot = false,
+                                iconSize = dockIconSize
+                            )
+                        }
                     } else {
                         Spacer(Modifier.size(dockIconSize))
                     }
@@ -697,7 +966,7 @@ private fun PersistentBottomDock(
         if (uiState.settings.frostedDockPill) {
             GlowFrostedTray(
                 cornerRadius = 26.dp,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 dockRow()
@@ -706,7 +975,7 @@ private fun PersistentBottomDock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp)
+                    .padding(vertical = 4.dp)
             ) {
                 dockRow()
             }
@@ -718,7 +987,7 @@ private fun PersistentBottomDock(
                 .height(4.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.50f))
-                .clickable(onClick = onSwipeUpAllApps)
+                .clickable(onClick = onTapAllAppsHandle)
         )
     }
 }

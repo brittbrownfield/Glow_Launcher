@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
@@ -39,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,13 +50,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,31 +80,29 @@ fun AllAppsOverlay(
     onFocusApp: (String) -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
-    onDismiss: () -> Unit,
+    onDrawerDragDelta: (Float) -> Unit,
+    onDrawerDragEnd: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     var activeLetter by remember { mutableStateOf<Char?>(null) }
     var scrubJob by remember { mutableStateOf<Job?>(null) }
+    var isPullingDrawerDown by remember { mutableStateOf(false) }
 
     val borderGlow = Color(uiState.allAppsBorderColorArgb)
     val isSearching = uiState.searchQuery.isNotBlank()
-    val dismissPullThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
-    var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
 
     fun isAtTop(): Boolean =
         gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
 
-    // Native-feeling swipe-down-to-close from anywhere when at the top of the app list
-    val nestedScrollConnection = remember(dismissPullThresholdPx) {
+    // True 1-to-1 finger-tracking downward drag at top of list to close drawer smoothly
+    val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // If user already started pulling down to dismiss and reverses upward, reclaim offset first
-                if (pullDownOffsetPx > 0f && available.y < 0f) {
-                    val consumedY = maxOf(available.y, -pullDownOffsetPx)
-                    pullDownOffsetPx += consumedY
-                    return Offset(0f, consumedY)
+                if (isPullingDrawerDown && source == NestedScrollSource.UserInput) {
+                    onDrawerDragDelta(available.y)
+                    return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
@@ -119,32 +113,26 @@ fun AllAppsOverlay(
                 source: NestedScrollSource
             ): Offset {
                 if (isAtTop() && available.y > 0f && source == NestedScrollSource.UserInput) {
-                    pullDownOffsetPx = (pullDownOffsetPx + available.y * 0.65f).coerceAtMost(260f)
-                    if (pullDownOffsetPx >= dismissPullThresholdPx) {
-                        pullDownOffsetPx = 0f
-                        onDismiss()
-                    }
+                    isPullingDrawerDown = true
+                    onDrawerDragDelta(available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (isAtTop() && (available.y > 320f || pullDownOffsetPx >= dismissPullThresholdPx * 0.65f)) {
-                    pullDownOffsetPx = 0f
-                    onDismiss()
+                if (isPullingDrawerDown || (isAtTop() && available.y > 350f)) {
+                    isPullingDrawerDown = false
+                    onDrawerDragEnd(available.y)
                     return available
                 }
-                pullDownOffsetPx = 0f
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (isAtTop() && available.y > 320f) {
-                    pullDownOffsetPx = 0f
-                    onDismiss()
-                } else {
-                    pullDownOffsetPx = 0f
+                if (isPullingDrawerDown) {
+                    isPullingDrawerDown = false
+                    onDrawerDragEnd(available.y)
                 }
                 return Velocity.Zero
             }
@@ -165,7 +153,6 @@ fun AllAppsOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = scrimAlpha))
-            // Consume taps/long-presses so HomeScreen underneath cannot receive them
             .pointerInput(Unit) { detectTapGestures(onTap = {}) }
             .systemBarsPadding()
             .imePadding()
@@ -173,48 +160,30 @@ fun AllAppsOverlay(
     ) {
         GlowOverlayPanel(
             glowColor = borderGlow,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = pullDownOffsetPx
-                }
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Top Header + Drag Handle (swiping down anywhere on header/search closes immediately)
+            // Ultra-clean Top Drag Handle + Frosted Search Bar (swiping down anywhere here tracks 1-to-1)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(dismissPullThresholdPx) {
-                        var dragSum = 0f
+                    .pointerInput(Unit) {
+                        var lastVelocityApprox = 0f
                         detectVerticalDragGestures(
-                            onDragStart = { dragSum = 0f },
-                            onDragCancel = {
-                                dragSum = 0f
-                                pullDownOffsetPx = 0f
-                            },
+                            onDragStart = { lastVelocityApprox = 0f },
+                            onDragCancel = { onDrawerDragEnd(0f) },
                             onVerticalDrag = { _, dy ->
-                                if (dy > 0f || dragSum > 0f) {
-                                    dragSum = (dragSum + dy).coerceAtLeast(0f)
-                                    pullDownOffsetPx = (dragSum * 0.65f).coerceAtMost(240f)
-                                }
+                                lastVelocityApprox = dy * 60f
+                                onDrawerDragDelta(dy)
                             },
-                            onDragEnd = {
-                                if (dragSum >= dismissPullThresholdPx * 0.75f) {
-                                    pullDownOffsetPx = 0f
-                                    onDismiss()
-                                } else {
-                                    pullDownOffsetPx = 0f
-                                }
-                                dragSum = 0f
-                            }
+                            onDragEnd = { onDrawerDragEnd(lastVelocityApprox) }
                         )
                     }
             ) {
-                // Visual swipe-down pill handle
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(top = 2.dp, bottom = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -222,71 +191,18 @@ fun AllAppsOverlay(
                             .width(44.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.45f))
+                            .background(Color.White.copy(alpha = 0.48f))
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "All apps · ${uiState.allApps.size}",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "HOLD TO PIN · SWIPE DOWN TO CLOSE",
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.7.sp
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("Close", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Frosted Search Bar
+                // Sleek Frosted Search Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f))
-                        .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .border(1.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -299,7 +215,7 @@ fun AllAppsOverlay(
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
-                                text = "Search apps…",
+                                text = "Search ${uiState.allApps.size} apps…",
                                 color = Color.White.copy(alpha = 0.58f),
                                 fontSize = 14.sp
                             )
@@ -354,23 +270,13 @@ fun AllAppsOverlay(
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(span = { GridItemSpan(4) }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "SUGGESTED · RECENTLY USED",
-                                    color = Color.White.copy(alpha = 0.76f),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.8.sp
-                                )
-                                Text(
-                                    text = "${uiState.suggestedApps.size}",
-                                    color = Color.White.copy(alpha = 0.52f),
-                                    fontSize = 10.5.sp
-                                )
-                            }
+                            Text(
+                                text = "RECENTLY USED",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            )
                         }
 
                         items(
@@ -390,7 +296,8 @@ fun AllAppsOverlay(
                                 isFlaring = uiState.drawerFocusedAppKey == app.key,
                                 showLabel = true,
                                 showPinDot = app.key in uiState.pinnedKeys,
-                                iconSize = 58.dp,
+                                iconSize = 56.dp,
+                                enableIdleHalo = false,
                                 onClick = { onLaunchApp(app.key) },
                                 onLongClick = {
                                     onFocusApp(app.key)
@@ -401,7 +308,7 @@ fun AllAppsOverlay(
 
                         item(span = { GridItemSpan(4) }) {
                             HorizontalDivider(
-                                color = Color.White.copy(alpha = 0.18f),
+                                color = Color.White.copy(alpha = 0.16f),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             )
                         }
@@ -417,9 +324,9 @@ fun AllAppsOverlay(
                                 text = if (isSearching) {
                                     "MATCHES (${uiState.filteredAlphaApps.size})"
                                 } else {
-                                    "ALL APPS · A–Z"
+                                    "ALL APPS"
                                 },
-                                color = Color.White.copy(alpha = 0.76f),
+                                color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
@@ -475,8 +382,9 @@ fun AllAppsOverlay(
                                 isFlaring = isTopSearchMatch || uiState.drawerFocusedAppKey == app.key,
                                 showLabel = true,
                                 showPinDot = app.key in uiState.pinnedKeys,
-                                iconSize = 58.dp,
+                                iconSize = 56.dp,
                                 dimmed = !isSearching && activeLetter != null && letter != activeLetter,
+                                enableIdleHalo = false,
                                 onClick = { onLaunchApp(app.key) },
                                 onLongClick = {
                                     onFocusApp(app.key)
@@ -487,7 +395,7 @@ fun AllAppsOverlay(
                     }
                 }
 
-                // Responsive Right-Edge A–Z Fast-Scrubber Rail
+                // Sleek Right-Edge A–Z Fast-Scrubber Rail
                 if (!isSearching && uiState.indexLetters.isNotEmpty()) {
                     var railHeightPx by remember { mutableIntStateOf(1) }
 
@@ -547,7 +455,7 @@ fun AllAppsOverlay(
                             ) {
                                 Text(
                                     text = letter.toString(),
-                                    color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.65f),
+                                    color = if (isSelected) Color(0xFF0A121A) else Color.White.copy(alpha = 0.62f),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )

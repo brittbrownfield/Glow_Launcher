@@ -59,16 +59,19 @@ fun GlowAppTile(
     isFlaring: Boolean,
     showLabel: Boolean,
     showPinDot: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     iconSize: Dp = 56.dp,
-    dimmed: Boolean = false
+    dimmed: Boolean = false,
+    enableIdleHalo: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val effectiveFlare = isFlaring || isPressed
     val hasUnreadBoost = unreadBoostEnabled && unreadCount > 0
+    val shouldDrawHalo = enableIdleHalo || effectiveFlare || hasUnreadBoost
+
     val halo = GlowTokens.haloSpec(
         intensity = intensity,
         hasUnreadBoost = hasUnreadBoost,
@@ -77,31 +80,43 @@ fun GlowAppTile(
 
     val scale by animateFloatAsState(
         targetValue = if (effectiveFlare) 1.09f else 1f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 160),
         label = "tileScale"
     )
     val outerAlpha by animateFloatAsState(
-        targetValue = if (dimmed) halo.outerAlpha * 0.30f else halo.outerAlpha,
-        animationSpec = tween(durationMillis = 240),
+        targetValue = when {
+            !shouldDrawHalo -> 0f
+            dimmed -> halo.outerAlpha * 0.25f
+            else -> halo.outerAlpha
+        },
+        animationSpec = tween(durationMillis = 200),
         label = "outerAlpha"
     )
     val innerAlpha by animateFloatAsState(
-        targetValue = if (dimmed) halo.innerAlpha * 0.30f else halo.innerAlpha,
-        animationSpec = tween(durationMillis = 240),
+        targetValue = when {
+            !shouldDrawHalo -> 0f
+            dimmed -> halo.innerAlpha * 0.25f
+            else -> halo.innerAlpha
+        },
+        animationSpec = tween(durationMillis = 200),
         label = "innerAlpha"
     )
 
     val iconShape = CircleShape
 
+    val clickModifier = if (onClick != null || onLongClick != null) {
+        modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = { onClick?.invoke() },
+            onLongClick = { onLongClick?.invoke() }
+        )
+    } else {
+        modifier
+    }
+
     Column(
-        modifier = modifier
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .padding(vertical = 2.dp),
+        modifier = clickModifier.padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -109,43 +124,49 @@ fun GlowAppTile(
             modifier = Modifier
                 .size(iconSize)
                 .scale(scale)
-                .drawWithCache {
-                    val outerBlurPx = halo.outerBlurRadius.toPx().coerceAtLeast(1f)
-                    val innerBlurPx = halo.innerBlurRadius.toPx().coerceAtLeast(1f)
-                    val spreadPx = halo.outerSpread.toPx()
+                .then(
+                    if (shouldDrawHalo) {
+                        Modifier.drawWithCache {
+                            val outerBlurPx = halo.outerBlurRadius.toPx().coerceAtLeast(1f)
+                            val innerBlurPx = halo.innerBlurRadius.toPx().coerceAtLeast(1f)
+                            val spreadPx = halo.outerSpread.toPx()
 
-                    // Layer 1: Wide diffused OLED ambient aura extending beyond icon edge
-                    val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
-                    }
-                    // Layer 2: Tight bright colored halo hugging icon silhouette
-                    val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 3.5.dp.toPx()
-                        maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)
-                    }
+                            val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
+                            }
+                            val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                style = Paint.Style.STROKE
+                                strokeWidth = 3.5.dp.toPx()
+                                maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)
+                            }
 
-                    onDrawBehind {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val baseRadius = size.minDimension / 2f
+                            onDrawBehind {
+                                if (outerAlpha > 0.01f || innerAlpha > 0.01f) {
+                                    val cx = size.width / 2f
+                                    val cy = size.height / 2f
+                                    val baseRadius = size.minDimension / 2f
 
-                        outerPaint.color = glowColor.copy(alpha = outerAlpha).toArgb()
-                        innerPaint.color = glowColor.copy(alpha = innerAlpha).toArgb()
+                                    outerPaint.color = glowColor.copy(alpha = outerAlpha).toArgb()
+                                    innerPaint.color = glowColor.copy(alpha = innerAlpha).toArgb()
 
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + spreadPx, outerPaint)
-                            canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + 1.5f, innerPaint)
+                                    drawIntoCanvas { canvas ->
+                                        canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + spreadPx, outerPaint)
+                                        canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + 1.5f, innerPaint)
+                                    }
+                                }
+                            }
                         }
+                    } else {
+                        Modifier
                     }
-                },
+                ),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
                     .size(iconSize)
                     .then(
-                        if (halo.rimWidth > 0.dp) {
+                        if (halo.rimWidth > 0.dp && shouldDrawHalo) {
                             Modifier.border(
                                 width = halo.rimWidth,
                                 color = Color.White.copy(alpha = halo.rimAlpha),
@@ -189,22 +210,6 @@ fun GlowAppTile(
                         .align(Alignment.TopEnd)
                         .offset(x = 3.dp, y = (-3).dp)
                         .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                        .drawWithCache {
-                            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                maskFilter = BlurMaskFilter(8.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                            }
-                            onDrawBehind {
-                                badgePaint.color = glowColor.copy(alpha = 0.85f).toArgb()
-                                drawIntoCanvas { canvas ->
-                                    canvas.nativeCanvas.drawCircle(
-                                        size.width / 2f,
-                                        size.height / 2f,
-                                        size.minDimension / 2f,
-                                        badgePaint
-                                    )
-                                }
-                            }
-                        }
                         .clip(CircleShape)
                         .background(glowColor)
                         .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)

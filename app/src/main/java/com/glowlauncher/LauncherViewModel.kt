@@ -433,6 +433,17 @@ class LauncherViewModel(
         }
     }
 
+    fun applyDragDrop(
+        source: com.glowlauncher.domain.DragSource,
+        target: com.glowlauncher.domain.DropTarget
+    ) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.applyDragDrop(current, source, target)
+            }
+        }
+    }
+
     fun moveAppToPage(appKey: String, targetPage: Int) {
         viewModelScope.launch {
             val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 3 else 4

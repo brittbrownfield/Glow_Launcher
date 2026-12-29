@@ -13,13 +13,25 @@ android {
         applicationId = "com.glowlauncher"
         minSdk = 34
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1-wave1"
+        versionCode = 3
+        versionName = "0.1.2-wave1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("signing/glow-debug.keystore")
+            storePassword = "glowlauncher"
+            keyAlias = "glowdebug"
+            keyPassword = "glowlauncher"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

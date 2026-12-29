@@ -4,6 +4,16 @@ import com.glowlauncher.model.DockSlot
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.LauncherLayoutState
 
+sealed interface DragSource {
+    data class Grid(val slot: GridSlot) : DragSource
+    data class Dock(val slot: DockSlot) : DragSource
+}
+
+sealed interface DropTarget {
+    data class Grid(val page: Int, val col: Int, val row: Int) : DropTarget
+    data class Dock(val index: Int) : DropTarget
+}
+
 object LayoutStateReducer {
 
     fun pinToHome(
@@ -48,7 +58,6 @@ object LayoutStateReducer {
         return if (nextFree != null) {
             state.copy(dockSlots = (state.dockSlots + DockSlot(nextFree, appKey)).sortedBy { it.index })
         } else {
-            // Replace last slot when dock is full
             val replaced = state.dockSlots
                 .filterNot { it.index == maxDockSlots - 1 } + DockSlot(maxDockSlots - 1, appKey)
             state.copy(dockSlots = replaced.sortedBy { it.index })
@@ -82,6 +91,77 @@ object LayoutStateReducer {
         return state.copy(gridSlots = updated)
     }
 
+    fun applyDragDrop(
+        state: LauncherLayoutState,
+        source: DragSource,
+        target: DropTarget
+    ): LauncherLayoutState {
+        return when (source) {
+            is DragSource.Grid -> when (target) {
+                is DropTarget.Grid -> swapGridSlots(state, source.slot, target.page, target.col, target.row)
+                is DropTarget.Dock -> {
+                    val displacedDock = state.dockSlots.firstOrNull { it.index == target.index }
+                    val newGrid = buildList {
+                        state.gridSlots.forEach { slot ->
+                            if (slot == source.slot) {
+                                if (displacedDock != null) {
+                                    add(slot.copy(appKey = displacedDock.appKey))
+                                }
+                            } else {
+                                add(slot)
+                            }
+                        }
+                    }
+                    val newDock = (state.dockSlots.filterNot {
+                        it.index == target.index || it.appKey == source.slot.appKey
+                    } + DockSlot(target.index, source.slot.appKey)).sortedBy { it.index }
+                    state.copy(gridSlots = newGrid, dockSlots = newDock)
+                }
+            }
+
+            is DragSource.Dock -> when (target) {
+                is DropTarget.Dock -> {
+                    if (source.slot.index == target.index) return state
+                    val displaced = state.dockSlots.firstOrNull { it.index == target.index }
+                    val updated = state.dockSlots.map { slot ->
+                        when {
+                            slot == source.slot -> slot.copy(index = target.index)
+                            displaced != null && slot == displaced -> slot.copy(index = source.slot.index)
+                            else -> slot
+                        }
+                    }.sortedBy { it.index }
+                    state.copy(dockSlots = updated)
+                }
+
+                is DropTarget.Grid -> {
+                    val displacedGrid = state.gridSlots.firstOrNull {
+                        it.page == target.page && it.col == target.col && it.row == target.row
+                    }
+                    val newGrid = buildList {
+                        state.gridSlots.forEach { slot ->
+                            if (slot != displacedGrid && slot.appKey != source.slot.appKey) {
+                                add(slot)
+                            }
+                        }
+                        add(GridSlot(page = target.page, col = target.col, row = target.row, appKey = source.slot.appKey))
+                    }
+                    val newDock = buildList {
+                        state.dockSlots.forEach { slot ->
+                            if (slot == source.slot) {
+                                if (displacedGrid != null) {
+                                    add(DockSlot(slot.index, displacedGrid.appKey))
+                                }
+                            } else {
+                                add(slot)
+                            }
+                        }
+                    }.sortedBy { it.index }
+                    state.copy(gridSlots = newGrid, dockSlots = newDock)
+                }
+            }
+        }
+    }
+
     fun moveToPage(
         state: LauncherLayoutState,
         appKey: String,
@@ -92,7 +172,6 @@ object LayoutStateReducer {
         val withoutApp = unpinFromHome(state, appKey)
         val pinned = pinToHome(withoutApp, appKey, page = targetPage, cols = cols, rows = rows)
         return if (pinned.gridSlots.size == withoutApp.gridSlots.size) {
-            // Target page was full; preserve original state instead of dropping the icon
             state
         } else {
             pinned

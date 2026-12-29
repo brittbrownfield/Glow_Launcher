@@ -37,7 +37,6 @@ fun AppActionSheet(
     rightPageCount: Int,
     onPinHome: () -> Unit,
     onPinDock: () -> Unit,
-    onStartSwap: (() -> Unit)?,
     onMoveToPage: (Int) -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
@@ -46,7 +45,7 @@ fun AppActionSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
+            .background(Color.Black.copy(alpha = 0.62f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -59,7 +58,7 @@ fun AppActionSheet(
             cornerRadius = 24.dp,
             contentPadding = PaddingValues(18.dp),
             modifier = Modifier
-                .fillMaxWidth(0.84f)
+                .fillMaxWidth(0.82f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -72,12 +71,14 @@ fun AppActionSheet(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = app.packageName,
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 11.sp
-            )
-            Spacer(Modifier.height(12.dp))
+            if (isPinnedHome || isPinnedDock) {
+                Text(
+                    text = "Tip: Hold and drag any icon to move it directly",
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
             Spacer(Modifier.height(8.dp))
 
@@ -92,13 +93,6 @@ fun AppActionSheet(
                     accent = glowColor,
                     onClick = { onPinDock(); onDismiss() }
                 )
-                if (onStartSwap != null) {
-                    ActionMenuRow(
-                        label = "Swap position on grid",
-                        accent = glowColor,
-                        onClick = { onStartSwap(); onDismiss() }
-                    )
-                }
                 val totalPages = 1 + rightPageCount
                 if (totalPages > 1) {
                     for (page in 0 until totalPages) {
@@ -142,7 +136,7 @@ private fun ActionMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(Color.White.copy(alpha = 0.10f))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

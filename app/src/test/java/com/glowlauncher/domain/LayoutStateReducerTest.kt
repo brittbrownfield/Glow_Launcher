@@ -104,4 +104,32 @@ class LayoutStateReducerTest {
             reflowed.gridSlots.map { it.appKey }.toSet()
         )
     }
+
+    @Test
+    fun dragDropSwapsBetweenGridAndDockAndWithinDock() {
+        val gridSlot = GridSlot(page = 0, col = 1, row = 2, appKey = "gmail/Main")
+        val dock0 = DockSlot(index = 0, appKey = "phone/Main")
+        val dock1 = DockSlot(index = 1, appKey = "sms/Main")
+        val initial = LauncherLayoutState(gridSlots = listOf(gridSlot), dockSlots = listOf(dock0, dock1))
+
+        // Drag Grid -> occupied Dock swaps cleanly
+        val afterGridToDock = LayoutStateReducer.applyDragDrop(
+            initial,
+            DragSource.Grid(gridSlot),
+            DropTarget.Dock(0)
+        )
+        assertEquals("phone/Main", afterGridToDock.gridSlots.single().appKey)
+        assertEquals(1, afterGridToDock.gridSlots.single().col)
+        assertEquals(2, afterGridToDock.gridSlots.single().row)
+        assertEquals("gmail/Main", afterGridToDock.dockSlots.first { it.index == 0 }.appKey)
+
+        // Drag Dock -> Dock swaps indices cleanly
+        val afterDockSwap = LayoutStateReducer.applyDragDrop(
+            initial,
+            DragSource.Dock(dock0),
+            DropTarget.Dock(1)
+        )
+        assertEquals("sms/Main", afterDockSwap.dockSlots.first { it.index == 0 }.appKey)
+        assertEquals("phone/Main", afterDockSwap.dockSlots.first { it.index == 1 }.appKey)
+    }
 }

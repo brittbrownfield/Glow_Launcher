@@ -20,6 +20,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -35,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.glowlauncher.data.apps.InstalledAppsRepository
@@ -67,9 +72,8 @@ class MainActivity : ComponentActivity() {
 
     private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var currentPagerPage: Int = 0
+    private var lastAppliedBlurRadius: Int = 0
 
-    // InstalledAppsRepository is created inside the ViewModel factory so it survives config changes
-    // and unregisters cleanly in LauncherViewModel.onCleared().
     private val viewModel: LauncherViewModel by viewModels {
         LauncherViewModel.Factory {
             val appCtx = applicationContext
@@ -139,17 +143,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyOverlayBlur(enabled: Boolean) {
+        val targetRadius = if (enabled && isCrossWindowBlurAvailable()) 110 else 0
+        if (targetRadius == lastAppliedBlurRadius) return
+        lastAppliedBlurRadius = targetRadius
         runCatching {
-            val radius = if (enabled && isCrossWindowBlurAvailable()) 110 else 0
             val attrs = window.attributes
-            attrs.blurBehindRadius = radius
-            if (radius > 0) {
+            attrs.blurBehindRadius = targetRadius
+            if (targetRadius > 0) {
                 attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             } else {
                 attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
             }
             window.attributes = attrs
-            window.setBackgroundBlurRadius(radius)
+            window.setBackgroundBlurRadius(targetRadius)
         }
     }
 
@@ -206,6 +212,55 @@ class MainActivity : ComponentActivity() {
         val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
 
+        // Silky 120Hz finger-tracking progress for All Apps drawer (0f = Home, 1f = All Apps open)
+        val drawerProgress = remember { Animatable(0f) }
+        var containerHeightPx by remember { mutableFloatStateOf(2200f) }
+        val drawerSpring = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        }
+
+        fun animateDrawerTo(open: Boolean) {
+            scope.launch {
+                if (open) {
+                    viewModel.openAllApps()
+                    drawerProgress.animateTo(1f, drawerSpring)
+                } else {
+                    drawerProgress.animateTo(0f, drawerSpring)
+                    viewModel.closeAllApps()
+                }
+            }
+        }
+
+        fun handleDrawerDragDelta(dyPx: Float) {
+            val dragDistance = (containerHeightPx * 0.55f).coerceAtLeast(300f)
+            val next = (drawerProgress.value - dyPx / dragDistance).coerceIn(0f, 1f)
+            if (next > 0.01f && !uiState.showAllApps) {
+                viewModel.openAllApps()
+            }
+            scope.launch {
+                drawerProgress.snapTo(next)
+            }
+        }
+
+        fun handleDrawerDragEnd(velocityY: Float) {
+            val shouldOpen = when {
+                velocityY < -450f -> true
+                velocityY > 450f -> false
+                else -> drawerProgress.value >= 0.30f
+            }
+            animateDrawerTo(shouldOpen)
+        }
+
+        // Keep drawerProgress synced when ViewModel closes overlays (e.g. launching an app)
+        LaunchedEffect(uiState.showAllApps) {
+            if (!uiState.showAllApps && drawerProgress.value > 0f) {
+                drawerProgress.snapTo(0f)
+            }
+        }
+
         LaunchedEffect(pagerState.currentPage) {
             currentPagerPage = pagerState.currentPage
         }
@@ -220,44 +275,47 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             homePressEvents.collect {
                 actionTarget = null
+                if (drawerProgress.value > 0f) {
+                    animateDrawerTo(false)
+                }
                 if (pagerState.currentPage != 0) {
                     pagerState.animateScrollToPage(0)
                 }
             }
         }
 
-        val fullPanelOpen = uiState.showAllApps || uiState.showSettings
-        val overlayOpen = fullPanelOpen || uiState.showWeatherSheet || actionTarget != null
-        val blurEnabled = remember(overlayOpen) { isCrossWindowBlurAvailable() }
-        LaunchedEffect(overlayOpen) {
-            applyOverlayBlur(overlayOpen)
+        val drawerActive = drawerProgress.value > 0.02f
+        val blurNeeded = drawerActive || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
+        LaunchedEffect(blurNeeded) {
+            applyOverlayBlur(blurNeeded)
         }
-
-        // Match Glow TV: fade Home icons/pills out cleanly while All Apps or Settings is open
-        val homeAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (fullPanelOpen) 0f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(220),
-            label = "homeFade"
-        )
-        val homeScale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (fullPanelOpen) 0.95f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(220),
-            label = "homeScale"
-        )
 
         BackHandler(enabled = true) {
             when {
                 actionTarget != null -> actionTarget = null
                 uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
                 uiState.showSettings -> viewModel.closeSettings()
-                uiState.showAllApps -> viewModel.closeAllApps()
-                uiState.swapSourceSlot != null -> viewModel.cancelSwapMode()
+                drawerProgress.value > 0.02f || uiState.showAllApps -> animateDrawerTo(false)
                 pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
                 else -> Unit
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        val progress = drawerProgress.value
+        val homeVisualAlpha = when {
+            uiState.showSettings -> 0f
+            else -> (1f - progress * 1.25f).coerceIn(0f, 1f)
+        }
+        val homeVisualScale = 1f - 0.045f * progress
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    containerHeightPx = size.height.toFloat().coerceAtLeast(1f)
+                }
+        ) {
             HomeScreen(
                 uiState = uiState,
                 iconProvider = viewModel::getIconBitmap,
@@ -265,9 +323,10 @@ class MainActivity : ComponentActivity() {
                 onLaunchApp = viewModel::launchApp,
                 onLongPressHomeApp = { app, slot -> actionTarget = ActionSheetTarget(app, slot) },
                 onLongPressDockApp = { app -> actionTarget = ActionSheetTarget(app, null) },
-                onSelectSwapTarget = viewModel::selectSwapTarget,
-                onCancelSwap = viewModel::cancelSwapMode,
-                onSwipeUpAllApps = viewModel::openAllApps,
+                onDragDrop = viewModel::applyDragDrop,
+                onDrawerDragDelta = ::handleDrawerDragDelta,
+                onDrawerDragEnd = ::handleDrawerDragEnd,
+                onTapAllAppsHandle = { animateDrawerTo(true) },
                 onSwipeDownShade = {
                     val expanded = GlowAccessibilityService.expandNotificationShade()
                     if (!expanded) {
@@ -297,17 +356,14 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 modifier = Modifier.graphicsLayer {
-                    alpha = homeAlpha
-                    scaleX = homeScale
-                    scaleY = homeScale
+                    alpha = homeVisualAlpha
+                    scaleX = homeVisualScale
+                    scaleY = homeVisualScale
                 }
             )
 
-            AnimatedVisibility(
-                visible = uiState.showAllApps,
-                enter = fadeIn() + scaleIn(initialScale = 0.94f),
-                exit = fadeOut() + scaleOut(targetScale = 0.96f)
-            ) {
+            // Finger-tracking 120Hz All Apps Drawer
+            if (progress > 0.002f) {
                 AllAppsOverlay(
                     uiState = uiState,
                     iconProvider = viewModel::getIconBitmap,
@@ -316,7 +372,15 @@ class MainActivity : ComponentActivity() {
                     onFocusApp = viewModel::focusDrawerApp,
                     onLaunchApp = viewModel::launchApp,
                     onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
-                    onDismiss = viewModel::closeAllApps
+                    onDrawerDragDelta = ::handleDrawerDragDelta,
+                    onDrawerDragEnd = ::handleDrawerDragEnd,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = (1f - progress) * containerHeightPx * 0.42f
+                        alpha = (progress * 1.35f).coerceIn(0f, 1f)
+                        val s = 0.96f + 0.04f * progress
+                        scaleX = s
+                        scaleY = s
+                    }
                 )
             }
 
@@ -385,7 +449,6 @@ class MainActivity : ComponentActivity() {
                     rightPageCount = uiState.settings.rightPageCount,
                     onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
                     onPinDock = { viewModel.togglePinDock(app.key) },
-                    onStartSwap = target.homeSlot?.let { slot -> { viewModel.startSwapMode(slot) } },
                     onMoveToPage = { page -> viewModel.moveAppToPage(app.key, page) },
                     onAppInfo = { viewModel.openAppInfo(app.packageName) },
                     onUninstall = { viewModel.requestUninstall(app.packageName) },
