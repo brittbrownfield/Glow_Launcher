@@ -154,4 +154,29 @@ class CatchUpClassifierTest {
         assertEquals("", CatchUpClassifier.cleanBody(" Online "))
         assertEquals("BRB", CatchUpClassifier.cleanBody("BRB"))
     }
+
+    @Test
+    fun groupsStackByAppWithUnreadFirst() {
+        fun item(id: String, pkg: String, ts: Long, read: Boolean = false) = CatchUpItem(
+            id = id, notificationKey = id, packageName = pkg, appLabel = pkg, title = id, body = "",
+            timestampMs = ts, category = CatchUpCategory.WORK, isCaughtUp = read
+        )
+        val groups = CatchUpClassifier.groupByApp(
+            listOf(
+                item("t1", "teams", 100, read = true),
+                item("r1", "ring", 300),
+                item("t2", "teams", 200),
+                item("t3", "teams", 400, read = true),
+                item("g1", "github", 500, read = true)
+            )
+        )
+        assertEquals(listOf("ring", "teams", "github"), groups.map { it.first().packageName })
+        assertEquals(listOf("t2", "t3", "t1"), groups[1].map { it.id })
+    }
+
+    @Test
+    fun systemHousekeepingIsNoise() {
+        assertTrue(CatchUpClassifier.isNoise("android", "Connect to open Wi-Fi network", "EOC Solstice 3"))
+        assertTrue(CatchUpClassifier.isNoise("com.google.android.permissioncontroller", "Review app with full device access", ""))
+    }
 }

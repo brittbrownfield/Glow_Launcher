@@ -1,5 +1,9 @@
 package com.glowlauncher.ui.catchup
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,6 +92,10 @@ fun CatchUpScreen(
         }
         filtered.sortedWith(compareBy<CatchUpItem> { it.isCaughtUp }.thenByDescending { it.timestampMs })
     }
+
+    // Group by app, apps ordered by their newest unread item.
+    val notificationGroups = remember(visibleNotifications) { CatchUpClassifier.groupByApp(visibleNotifications) }
+    var expandedApps by remember { mutableStateOf(setOf<String>()) }
 
     val unreadInCurrentView = remember(visibleNotifications) {
         visibleNotifications.count { !it.isCaughtUp }
@@ -269,25 +277,69 @@ fun CatchUpScreen(
                         )
                     }
 
+                    // One stack per app (Teams, Ring...). Tap "+N more" to fan it out.
                     items(
-                        items = visibleNotifications,
-                        key = { "notif_${it.id}" },
-                        contentType = { "notif_card" }
-                    ) { item ->
-                        val appEntry = uiState.allApps.firstOrNull { it.packageName == item.packageName }
+                        items = notificationGroups,
+                        key = { "group_${it.first().packageName}" },
+                        contentType = { "notif_group" }
+                    ) { group ->
+                        val top = group.first()
+                        val appEntry = uiState.allApps.firstOrNull { it.packageName == top.packageName }
                         val iconBitmap = appEntry?.let { iconProvider(it.key) }
                         val glowColor = Color(
-                            uiState.glowColorsByPackage[item.packageName]
-                                ?: BrandGlowColors.selectGlowColor(item.packageName, emptyList())
+                            uiState.glowColorsByPackage[top.packageName]
+                                ?: BrandGlowColors.selectGlowColor(top.packageName, emptyList())
                         )
-                        CatchUpNotificationCard(
-                            item = item,
-                            iconBitmap = iconBitmap,
-                            glowColor = glowColor,
-                            relativeTime = CatchUpClassifier.formatRelativeTime(item.timestampMs, nowMs),
-                            onOpen = { onOpenItem(item) },
-                            onMarkCaughtUp = { onMarkCaughtUp(item.id) }
-                        )
+                        val expanded = top.packageName in expandedApps
+                        val unreadInGroup = group.count { !it.isCaughtUp }
+
+                        Column(
+                            modifier = Modifier.animateContentSize(),
+                            verticalArrangement = Arrangement.spacedBy(if (expanded) 8.dp else 0.dp)
+                        ) {
+                            if (group.size > 1 && expanded) {
+                                StackHeader(
+                                    label = "${top.appLabel} · ${group.size}",
+                                    actionLabel = "Show less",
+                                    onAction = { expandedApps = expandedApps - top.packageName }
+                                )
+                            }
+                            val shown = if (expanded || group.size == 1) group else listOf(top)
+                            shown.forEach { item ->
+                                CatchUpNotificationCard(
+                                    item = item,
+                                    iconBitmap = iconBitmap,
+                                    glowColor = glowColor,
+                                    relativeTime = CatchUpClassifier.formatRelativeTime(item.timestampMs, nowMs),
+                                    onOpen = { onOpenItem(item) },
+                                    onMarkCaughtUp = {
+                                        // On a closed stack the check clears the whole app.
+                                        if (!expanded && group.size > 1) {
+                                            group.filter { !it.isCaughtUp }.forEach { onMarkCaughtUp(it.id) }
+                                        } else {
+                                            onMarkCaughtUp(item.id)
+                                        }
+                                    }
+                                )
+                            }
+                            if (group.size > 1 && !expanded) {
+                                StackedEdges(glowColor = glowColor, dimmed = unreadInGroup == 0)
+                                Text(
+                                    text = buildString {
+                                        append("+${group.size - 1} more from ${top.appLabel}")
+                                        if (unreadInGroup > 1) append(" · $unreadInGroup new")
+                                    },
+                                    color = Color.White.copy(alpha = 0.62f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { expandedApps = expandedApps + top.packageName }
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -586,4 +638,52 @@ private fun buildSummaryLine(work: Int, social: Int, other: Int): String {
         if (other > 0) add("$other Other")
     }
     return if (parts.isEmpty()) "All caught up · Live news ready" else parts.joinToString(" · ")
+}
+
+/** Two slim card edges peeking out under the top card, so a group reads as a stack. */
+@Composable
+private fun StackedEdges(glowColor: Color, dimmed: Boolean) {
+    val alpha = if (dimmed) 0.5f else 1f
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(7.dp)
+                .clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                .background(Color.White.copy(alpha = 0.07f * alpha))
+                .border(1.dp, glowColor.copy(alpha = 0.22f * alpha), RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                .background(Color.White.copy(alpha = 0.04f * alpha))
+                .border(1.dp, glowColor.copy(alpha = 0.12f * alpha), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+        )
+    }
+}
+
+@Composable
+private fun StackHeader(label: String, actionLabel: String, onAction: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            actionLabel,
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable(onClick = onAction)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
 }

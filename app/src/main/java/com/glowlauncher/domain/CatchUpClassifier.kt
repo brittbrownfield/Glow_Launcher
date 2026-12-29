@@ -74,7 +74,18 @@ object CatchUpClassifier {
 
     /** Apps whose notifications are almost always ads, tips or point boosts. */
     private val promoPackages: Set<String> = setOf(
-        "com.android.vending"
+        "com.android.vending",
+        // System housekeeping: Wi-Fi prompts, permission reviews, setup tips
+        "android",
+        "com.android.systemui",
+        "com.android.settings",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+        "com.google.android.apps.wellbeing",
+        "com.google.android.apps.turbo",
+        "com.google.android.apps.tips",
+        "com.android.providers.downloads",
+        "com.google.android.setupwizard"
     )
 
     /** Shopping apps: hide deals, keep order and delivery updates. */
@@ -144,6 +155,18 @@ object CatchUpClassifier {
         val normalized = trimmed.lowercase().trimEnd('.', '!', ' ')
         return if (normalized in fillerBodies) "" else trimmed
     }
+
+    /**
+     * Groups items by app for stacked cards. Inside a group: unread first, newest first.
+     * Groups are ordered by whether they have anything unread, then by their newest item.
+     */
+    fun groupByApp(items: List<CatchUpItem>): List<List<CatchUpItem>> =
+        items.groupBy { it.packageName }.values
+            .map { group -> group.sortedWith(compareBy<CatchUpItem> { it.isCaughtUp }.thenByDescending { it.timestampMs }) }
+            .sortedWith(
+                compareBy<List<CatchUpItem>> { g -> g.all { it.isCaughtUp } }
+                    .thenByDescending { g -> g.maxOf { it.timestampMs } }
+            )
 
     fun visibleItems(items: List<CatchUpItem>, hideNoise: Boolean): List<CatchUpItem> =
         if (hideNoise) items.filterNot { isNoise(it) } else items
