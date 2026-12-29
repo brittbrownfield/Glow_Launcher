@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.home
 
+import com.glowlauncher.ui.widgets.CardEditOverlay
+import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.service.GlowNotificationService
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -156,6 +158,7 @@ fun HomeScreen(
     onTapAllAppsHandle: () -> Unit,
     onSwipeDownShade: () -> Unit,
     onDoubleTapSleep: () -> Unit = {},
+    onUpdateSettings: ((GlowSettings) -> GlowSettings) -> Unit = {},
     onLongPressWallpaper: () -> Unit,
     games: List<TeamGame> = emptyList(),
     onOpenGame: (TeamGame) -> Unit = {},
@@ -489,7 +492,9 @@ fun HomeScreen(
                             editMode = widgetEditMode,
                             onExitEditMode = { widgetEditMode = false },
                             onResizeWidget = onResizeWidget,
-                            onRemoveWidget = onRemoveWidget
+                            onRemoveWidget = onRemoveWidget,
+                            onEnterEditMode = { widgetEditMode = true },
+                            onUpdateSettings = onUpdateSettings
                         )
                     }
                 }
@@ -1086,7 +1091,9 @@ private fun HomeRightPage(
     editMode: Boolean,
     onExitEditMode: () -> Unit,
     onResizeWidget: (Int, Int, Int) -> Unit,
-    onRemoveWidget: (Int) -> Unit
+    onRemoveWidget: (Int) -> Unit,
+    onEnterEditMode: () -> Unit = {},
+    onUpdateSettings: ((GlowSettings) -> GlowSettings) -> Unit = {}
 ) {
     val showWeather = pageIndex == 1 && uiState.settings.showPage2WeatherCard
     val pageWidgets = remember(uiState.layout.widgets, pageIndex) {
@@ -1103,6 +1110,32 @@ private fun HomeRightPage(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Edit mode bar: fixed at the top of the page so it never runs into the app grid.
+        AnimatedVisibility(visible = editMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlowFrostedPill(
+                    accentColor = GlowTokens.AmbientDefaultAccent,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    onClick = onRequestAddWidget
+                ) {
+                    Text("+ Add widget", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                GlowFrostedPill(
+                    accentColor = Color(0xFF4ADE80),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                    onClick = onExitEditMode
+                ) {
+                    Text("Done", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         // The scroll area spans the full width and insets its content, so card glows have room
         // to spread instead of being clipped into a box at the scroll edges.
         Column(
@@ -1114,12 +1147,28 @@ private fun HomeRightPage(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showWeather) {
-                GlowWeatherCard(
-                    weather = uiState.weather.snapshot,
-                    unit = uiState.settings.tempUnit,
-                    isLoading = uiState.weather.isLoading,
-                    onRefresh = onRefreshWeather
-                )
+                Box {
+                    GlowWeatherCard(
+                        weather = uiState.weather.snapshot,
+                        unit = uiState.settings.tempUnit,
+                        isLoading = uiState.weather.isLoading,
+                        onRefresh = onRefreshWeather,
+                        compact = uiState.settings.weatherCardCompact,
+                        onLongPress = onEnterEditMode
+                    )
+                    // Long-press: resize (compact / full) or remove, right on the card.
+                    if (editMode) {
+                        val compact = uiState.settings.weatherCardCompact
+                        CardEditOverlay(
+                            sizeLabel = if (compact) "Compact" else "Full",
+                            canShrink = !compact,
+                            canGrow = compact,
+                            onShrink = { onUpdateSettings { it.copy(weatherCardCompact = true) } },
+                            onGrow = { onUpdateSettings { it.copy(weatherCardCompact = false) } },
+                            onRemove = { onUpdateSettings { it.copy(showPage2WeatherCard = false) } }
+                        )
+                    }
+                }
             }
 
             if (widgetHostManager != null) {
@@ -1141,46 +1190,15 @@ private fun HomeRightPage(
                 }
             }
 
-            // Shown only in edit mode (long-press the page), or when the page has no widgets yet.
-            if (editMode || pageWidgets.isEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (editMode) {
-                        Text(
-                            text = "Long-press to finish",
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = 11.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+            // Empty page: a quiet way in. Otherwise long-press for edit mode.
+            if (!editMode && pageWidgets.isEmpty()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     GlowFrostedPill(
                         accentColor = GlowTokens.AmbientDefaultAccent,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                         onClick = onRequestAddWidget
                     ) {
-                        Text(
-                            text = "+ Add Widget",
-                            color = Color.White.copy(alpha = 0.90f),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    if (editMode) {
-                        GlowFrostedPill(
-                            accentColor = GlowTokens.AmbientDefaultAccent,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            onClick = onExitEditMode
-                        ) {
-                            Text(
-                                text = "Done",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text("+ Add widget", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1294,7 +1312,8 @@ private fun GridMatrix(
                     ) {
                         if (folder != null) {
                             val folderGlowColor = Color(
-                                folder.appKeys.firstOrNull()?.let { uiState.glowColorsByKey[it] }
+                                folder.glowColor
+                                    ?: folder.appKeys.firstOrNull()?.let { uiState.glowColorsByKey[it] }
                                     ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                             )
                             val folderUnread = folder.appKeys.sumOf { key ->

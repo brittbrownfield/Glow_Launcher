@@ -97,8 +97,11 @@ object EspnScores {
             competitors.mapNotNull { mine ->
                 val fav = byId[mine.teamId()] ?: return@mapNotNull null
                 val other = competitors.firstOrNull { it !== mine } ?: return@mapNotNull null
+                // Teams saved before colors were stored (or added any other way) still get
+                // their real color: the scoreboard carries it for every team.
+                val liveColor = mine["team"].obj()?.str("color").orEmpty()
                 TeamGame(
-                    team = fav,
+                    team = if (fav.colorHex.isBlank() && liveColor.isNotBlank()) fav.copy(colorHex = liveColor) else fav,
                     eventId = event.str("id"),
                     teamScore = mine.score(),
                     opponentAbbreviation = other["team"].obj()?.str("abbreviation").orEmpty(),

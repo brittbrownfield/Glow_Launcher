@@ -25,7 +25,9 @@ data class AppFolder(
     val page: Int,
     val col: Int,
     val row: Int,
-    val appKeys: List<String>
+    val appKeys: List<String>,
+    /** Custom glow color (ARGB); null means follow the first app's color. */
+    val glowColor: Int? = null
 )
 
 @Serializable

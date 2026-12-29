@@ -49,5 +49,7 @@ data class GlowSettings(
     /** Open the keyboard as soon as the app drawer opens. */
     val drawerAutoKeyboard: Boolean = true,
     /** Home pill: "swap" (date half shows what's timely) or "grow" (second line slides out). */
-    val smartPillStyle: String = "grow"
+    val smartPillStyle: String = "grow",
+    /** Page 2 weather card: full (with hourly) or compact. */
+    val weatherCardCompact: Boolean = false
 )

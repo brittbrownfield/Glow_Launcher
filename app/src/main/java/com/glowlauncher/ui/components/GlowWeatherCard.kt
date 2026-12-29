@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,13 +48,16 @@ fun weatherGlowColor(weather: WeatherSnapshot?): Color {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlowWeatherCard(
     weather: WeatherSnapshot?,
     unit: TempUnit,
     isLoading: Boolean,
     onRefresh: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onLongPress: (() -> Unit)? = null
 ) {
     val accent = weatherGlowColor(weather)
 
@@ -64,7 +69,7 @@ fun GlowWeatherCard(
         glowBlur = 18.dp,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onRefresh)
+            .combinedClickable(onClick = onRefresh, onLongClick = onLongPress)
     ) {
         if (weather == null) {
             Row(
@@ -141,7 +146,7 @@ fun GlowWeatherCard(
             }
         }
 
-        if (weather.hourly.isNotEmpty()) {
+        if (weather.hourly.isNotEmpty() && !compact) {
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
             Spacer(Modifier.height(10.dp))

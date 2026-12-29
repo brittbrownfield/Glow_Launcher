@@ -605,6 +605,7 @@ class MainActivity : ComponentActivity() {
                         ).show()
                     }
                 },
+                onUpdateSettings = viewModel::updateSettings,
                 onDoubleTapSleep = {
                     if (!GlowAccessibilityService.lockScreen()) {
                         Toast.makeText(
@@ -776,6 +777,7 @@ class MainActivity : ComponentActivity() {
                     iconProvider = viewModel::getIconBitmap,
                     onLaunchApp = viewModel::launchApp,
                     onRenameFolder = { newName -> viewModel.renameFolder(folder.id, newName) },
+                    onSetGlow = { argb -> viewModel.setFolderGlow(folder.id, argb) },
                     onRemoveAppFromFolder = { appKey, moveToGrid ->
                         viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
                     },

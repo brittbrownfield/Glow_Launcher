@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.components
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ fun GlowFolderModal(
     iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onRenameFolder: (String) -> Unit,
+    onSetGlow: (Int?) -> Unit = {},
     onRemoveAppFromFolder: (String, Boolean) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onDismiss: () -> Unit
@@ -60,9 +62,9 @@ fun GlowFolderModal(
     val folderApps = remember(folder.appKeys, uiState.appsByKey) {
         folder.appKeys.mapNotNull { uiState.appsByKey[it] }
     }
-    val glowColor = remember(folder.appKeys, uiState.glowColorsByKey) {
+    val glowColor = remember(folder.appKeys, uiState.glowColorsByKey, folder.glowColor) {
         val firstKey = folder.appKeys.firstOrNull()
-        Color(firstKey?.let { uiState.glowColorsByKey[it] } ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
+        Color(folder.glowColor ?: firstKey?.let { uiState.glowColorsByKey[it] } ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
     }
 
     var titleDraft by remember(folder.id, folder.name) { mutableStateOf(folder.name) }
@@ -125,7 +127,38 @@ fun GlowFolderModal(
                 )
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(10.dp))
+
+            // Folder glow: Auto follows the first app; or pick a neon.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val auto = folder.glowColor == null
+                Text(
+                    "Auto",
+                    color = if (auto) Color.Black else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (auto) Color.White else Color.White.copy(alpha = 0.12f))
+                        .clickable { onSetGlow(null) }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+                FolderGlowChoices.forEach { argb ->
+                    val selected = folder.glowColor == argb
+                    Box(
+                        modifier = Modifier
+                            .size(if (selected) 24.dp else 20.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(if (selected) 2.dp else 0.dp, Color.White, CircleShape)
+                            .clickable { onSetGlow(argb) }
+                    )
+                }
+            }
 
             // The grid clips its children, so give the icon halos room inside it
             // instead of letting the top row's glow get sliced off.
@@ -233,3 +266,15 @@ fun GlowFolderModal(
         }
     }
 }
+
+private val FolderGlowChoices: List<Int> = listOf(
+    0xFF38BDF8.toInt(), // sky
+    0xFF818CF8.toInt(), // indigo
+    0xFFC084FC.toInt(), // violet
+    0xFFF472B6.toInt(), // pink
+    0xFFF43F5E.toInt(), // red
+    0xFFFB923C.toInt(), // orange
+    0xFFFACC15.toInt(), // gold
+    0xFF4ADE80.toInt(), // green
+    0xFF2DD4BF.toInt()  // teal
+)

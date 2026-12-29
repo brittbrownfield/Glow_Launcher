@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.widgets
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.BoxScope
 import android.appwidget.AppWidgetHostView
 import android.os.Bundle
 import android.util.SizeF
@@ -151,64 +153,75 @@ fun GlowWidgetCard(
                 }
             }
 
-        }
-
-        if (showEditControls) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(Color(0xFF0E1724).copy(alpha = 0.88f))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Height (${widget.spanY})",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 11.5.sp
-                    )
-                    Text(
-                        text = "−",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable { onResize(widget.spanX, (widget.spanY - 1).coerceAtLeast(1)) }
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "+",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable { onResize(widget.spanX, (widget.spanY + 1).coerceAtMost(4)) }
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
-                }
-
-                Text(
-                    text = "Remove",
-                    color = Color(0xFFFCA5A5),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xFFEF4444).copy(alpha = 0.24f))
-                        .clickable(onClick = onRemove)
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
+            if (showEditControls) {
+                CardEditOverlay(
+                    sizeLabel = "${widget.spanY}",
+                    canShrink = widget.spanY > 1,
+                    canGrow = widget.spanY < 4,
+                    onShrink = { onResize(widget.spanX, widget.spanY - 1) },
+                    onGrow = { onResize(widget.spanX, widget.spanY + 1) },
+                    onRemove = onRemove
                 )
             }
         }
+
+    }
+}
+
+/**
+ * Edit controls that sit on top of a card instead of under it: a ✕ in the corner and a small
+ * − size + pill along the bottom edge. Nothing is added below the card, so the page layout
+ * doesn't shift into the app grid.
+ */
+@Composable
+fun BoxScope.CardEditOverlay(
+    sizeLabel: String,
+    canShrink: Boolean,
+    canGrow: Boolean,
+    onShrink: () -> Unit,
+    onGrow: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(8.dp)
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0B1220).copy(alpha = 0.82f))
+            .border(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.6f), CircleShape)
+            .clickable(onClick = onRemove),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("✕", color = Color(0xFFFCA5A5), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+    Row(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 8.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0B1220).copy(alpha = 0.82f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        EditStep("−", canShrink, onShrink)
+        Text(sizeLabel, color = Color.White.copy(alpha = 0.8f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+        EditStep("+", canGrow, onGrow)
+    }
+}
+
+@Composable
+private fun EditStep(glyph: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (enabled) 0.16f else 0.05f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(glyph, color = Color.White.copy(alpha = if (enabled) 1f else 0.35f), fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }

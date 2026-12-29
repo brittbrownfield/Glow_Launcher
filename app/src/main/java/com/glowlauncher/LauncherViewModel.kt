@@ -490,6 +490,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setFolderGlow(folderId: String, argb: Int?) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current -> LayoutStateReducer.setFolderGlow(current, folderId, argb) }
+        }
+    }
+
     fun renameFolder(folderId: String, newName: String) {
         viewModelScope.launch {
             prefsStore.updateLayout { current ->
