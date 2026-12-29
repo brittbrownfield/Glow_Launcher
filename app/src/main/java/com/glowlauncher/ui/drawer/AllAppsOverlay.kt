@@ -173,26 +173,40 @@ fun AllAppsOverlay(
     // Held as State objects (NOT delegated here) so changes NEVER recompose AllAppsOverlay or the grid!
     val scrubbingLetterState = remember { mutableStateOf<Char?>(null) }
     val tappedLetterState = remember { mutableStateOf<Char?>(null) }
-    val minVisibleBottomPx = with(density) { 36.dp.roundToPx() }
+    val fallbackFocusYPx = with(density) { 150.dp.roundToPx() }
 
     val highlightedLetterState = remember(
         isSearching,
         gridState,
         uiState.filteredAlphaApps,
+        firstAppKeys,
         alphaStartOffset,
-        minVisibleBottomPx
+        fallbackFocusYPx
     ) {
         derivedStateOf {
             if (isSearching) return@derivedStateOf null
             scrubbingLetterState.value ?: tappedLetterState.value ?: run {
-                val visibleIndices = gridState.layoutInfo.visibleItemsInfo
-                    .filter { it.offset.y + it.size.height > minVisibleBottomPx }
-                    .map { it.index }
-                AppDrawerFilter.resolveVisibleLetter(
+                val layoutInfo = gridState.layoutInfo
+                val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                val focusYPx = if (viewportHeight > 0) {
+                    (viewportHeight * 0.24f).roundToInt()
+                } else {
+                    fallbackFocusYPx
+                }
+                val visibleItems = layoutInfo.visibleItemsInfo.map { item ->
+                    AppDrawerFilter.VisibleGridItem(
+                        gridIndex = item.index,
+                        topPx = item.offset.y,
+                        heightPx = item.size.height
+                    )
+                }
+                AppDrawerFilter.resolveFocalLetter(
                     sortedApps = uiState.filteredAlphaApps,
+                    firstAppKeys = firstAppKeys,
                     alphaStartOffset = alphaStartOffset,
                     firstVisibleGridIndex = gridState.firstVisibleItemIndex,
-                    visibleGridIndices = visibleIndices
+                    visibleItems = visibleItems,
+                    focusYPx = focusYPx
                 )
             }
         }
@@ -337,9 +351,9 @@ fun AllAppsOverlay(
                         .fillMaxSize()
                         .padding(end = if (showScrubber) 26.dp else 0.dp)
                         .nestedScroll(nestedScrollConnection),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(
@@ -521,13 +535,27 @@ private fun AlphabetScrubberRail(
     val highlightedLetter = highlightedLetterState.value
     val activeScrub = scrubbingLetterState.value
 
+    val fallbackJumpOffsetPx = with(density) { 116.dp.roundToPx() }
+
     fun jumpToLetter(letter: Char) {
         val firstIdx = letterIndexMap[letter] ?: return
         scrubJob?.cancel()
         scrubJob = scope.launch {
             isProgrammaticJump = true
             try {
-                gridState.scrollToItem(alphaStartOffset + firstIdx)
+                val layoutInfo = gridState.layoutInfo
+                val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                val jumpOffsetPx = if (firstIdx == 0) {
+                    0
+                } else if (viewportHeight > 0) {
+                    (viewportHeight * 0.19f).roundToInt()
+                } else {
+                    fallbackJumpOffsetPx
+                }
+                gridState.scrollToItem(
+                    index = alphaStartOffset + firstIdx,
+                    scrollOffset = -jumpOffsetPx
+                )
             } finally {
                 isProgrammaticJump = false
             }

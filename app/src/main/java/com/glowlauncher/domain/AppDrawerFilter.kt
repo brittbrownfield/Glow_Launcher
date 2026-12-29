@@ -52,6 +52,12 @@ object AppDrawerFilter {
         return result
     }
 
+    data class VisibleGridItem(
+        val gridIndex: Int,
+        val topPx: Int,
+        val heightPx: Int
+    )
+
     fun resolveVisibleLetter(
         sortedApps: List<AppEntry>,
         alphaStartOffset: Int,
@@ -63,6 +69,48 @@ object AppDrawerFilter {
             ?: firstVisibleGridIndex.coerceAtLeast(alphaStartOffset)
         val alphaIdx = (firstAlphaGridIndex - alphaStartOffset).coerceIn(0, sortedApps.lastIndex)
         return indexLetterFor(sortedApps[alphaIdx].label)
+    }
+
+    /**
+     * Resolves the active alphabet letter at the user's comfortable reading focal line (Row 2,
+     * ~22% down the grid viewport) so first-of-letter apps like Best Buy, Disney+, or ParkWhiz
+     * light up while 100% visible — never clipped off the top edge — even when they start in
+     * column 2, 3, or 4 of a 4-column row.
+     */
+    fun resolveFocalLetter(
+        sortedApps: List<AppEntry>,
+        firstAppKeys: Set<String>,
+        alphaStartOffset: Int,
+        firstVisibleGridIndex: Int,
+        visibleItems: List<VisibleGridItem>,
+        focusYPx: Int
+    ): Char? {
+        if (sortedApps.isEmpty()) return null
+        val visibleAlpha = visibleItems.filter { item ->
+            val alphaIdx = item.gridIndex - alphaStartOffset
+            alphaIdx in sortedApps.indices && (item.topPx + item.heightPx) > 0
+        }
+        if (visibleAlpha.isEmpty()) {
+            val fallbackIdx = (firstVisibleGridIndex - alphaStartOffset).coerceIn(0, sortedApps.lastIndex)
+            return indexLetterFor(sortedApps[fallbackIdx].label)
+        }
+
+        // Find the visible alpha row whose vertical center is closest to focusYPx
+        val closestItem = visibleAlpha.minBy { item ->
+            val centerY = item.topPx + item.heightPx / 2
+            kotlin.math.abs(centerY - focusYPx)
+        }
+        val focalRowItems = visibleAlpha
+            .filter { kotlin.math.abs(it.topPx - closestItem.topPx) <= 6 }
+            .sortedBy { it.gridIndex }
+
+        // If any app on this focal row starts a new alphabet section (even in col 2/3/4, like
+        // Best Buy or Disney+), activate that letter immediately while it sits cleanly in view!
+        val anchorItem = focalRowItems.firstOrNull { item ->
+            sortedApps[item.gridIndex - alphaStartOffset].key in firstAppKeys
+        }
+        val chosenIndex = (anchorItem ?: focalRowItems.first()).gridIndex - alphaStartOffset
+        return indexLetterFor(sortedApps[chosenIndex].label)
     }
 
     fun resolveBorderColor(

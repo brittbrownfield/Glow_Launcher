@@ -108,5 +108,63 @@ class AppDrawerFilterTest {
         assertEquals("com.example.gmail/Main", anchors['G'])
         assertEquals(emptyMap<Char, String>(), AppDrawerFilter.buildFirstAppKeyByLetter(emptyList()))
     }
+
+    @Test
+    fun resolvesFocalRowAnchorEvenWhenNewLetterStartsInColumnFour() {
+        val rowApps = listOf(
+            AppEntry("c1", "Main", "Company Portal"),
+            AppEntry("c2", "Main", "Contacts"),
+            AppEntry("c3", "Main", "Copilot"),
+            AppEntry("d1", "Main", "Disney+"),
+            AppEntry("d2", "Main", "Docs"),
+            AppEntry("d3", "Main", "Domino's"),
+            AppEntry("d4", "Main", "DREO"),
+            AppEntry("p1", "Main", "ParkWhiz")
+        )
+        val anchorKeys = AppDrawerFilter.buildFirstAppKeyByLetter(rowApps).values.toSet()
+
+        // Row 1 at top (y=20), Row 2 at focal zone (y=280, height=220 -> center=390), focusY=360
+        // Row 1 has C,C,C,D (Disney+ in col 4). When Row 1 is in the focal zone (y=260), D triggers immediately!
+        val itemsWhenDisneyInRow2 = listOf(
+            AppDrawerFilter.VisibleGridItem(gridIndex = 1, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 2, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 3, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 4, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 5, topPx = 500, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 6, topPx = 500, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 7, topPx = 500, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 8, topPx = 500, heightPx = 220)
+        )
+        assertEquals(
+            'D',
+            AppDrawerFilter.resolveFocalLetter(
+                sortedApps = rowApps,
+                firstAppKeys = anchorKeys,
+                alphaStartOffset = 1,
+                firstVisibleGridIndex = 1,
+                visibleItems = itemsWhenDisneyInRow2,
+                focusYPx = 360
+            )
+        )
+
+        // When scrolling further so ParkWhiz's row enters the focal zone (y=260), P triggers immediately!
+        val itemsWhenParkWhizInRow2 = listOf(
+            AppDrawerFilter.VisibleGridItem(gridIndex = 5, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 6, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 7, topPx = 260, heightPx = 220),
+            AppDrawerFilter.VisibleGridItem(gridIndex = 8, topPx = 260, heightPx = 220)
+        )
+        assertEquals(
+            'P',
+            AppDrawerFilter.resolveFocalLetter(
+                sortedApps = rowApps,
+                firstAppKeys = anchorKeys,
+                alphaStartOffset = 1,
+                firstVisibleGridIndex = 5,
+                visibleItems = itemsWhenParkWhizInRow2,
+                focusYPx = 360
+            )
+        )
+    }
 }
 
