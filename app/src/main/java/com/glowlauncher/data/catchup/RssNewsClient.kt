@@ -39,8 +39,8 @@ object RssNewsClient {
     private const val READ_TIMEOUT_MS = 6_000
     private const val MAX_REDIRECTS = 5
     private const val MAX_RESPONSE_BYTES = 1_048_576 // 1 MB cap to prevent OOM
-    private const val MAX_ARTICLES_PER_FEED = 10
-    private const val MAX_TOTAL_ARTICLES = 36
+    private const val MAX_ARTICLES_PER_FEED = 12
+    private const val MAX_TOTAL_ARTICLES = 150
 
     private val scriptStyleRegex = Regex("<(script|style)[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
     private val htmlTagRegex = Regex("</?[a-zA-Z!][^>]*>")
@@ -183,10 +183,22 @@ object RssNewsClient {
         for (i in 0 until nodes.length) {
             if (result.size >= MAX_ARTICLES_PER_FEED) break
             val elem = nodes.item(i) as? Element ?: continue
-            val title = cleanText(childText(elem, "title"))
+            var title = cleanText(childText(elem, "title"))
             val link = childText(elem, "link").trim()
             if (title.isEmpty() || !isValidArticleLink(link)) continue
-            val desc = cleanText(childText(elem, "description")).take(220)
+            var desc = cleanText(childText(elem, "description")).take(220)
+            var publisher = sourceName
+            if (NewsFeeds.isGoogleNews(link)) {
+                // Google News: "Headline - Publisher", <source> names the publisher, and the
+                // description only repeats the headline.
+                val src = cleanText(childText(elem, "source"))
+                val cut = title.lastIndexOf(" - ")
+                if (src.isNotEmpty()) publisher = src else if (cut > 0) publisher = title.substring(cut + 3)
+                if (cut > 0 && title.substring(cut + 3).equals(publisher, ignoreCase = true)) title = title.substring(0, cut)
+                // "Dallas Cowboys | Official Site of the Dallas Cowboys" -> "Dallas Cowboys"
+                publisher = publisher.substringBefore(" | ").trim()
+                desc = ""
+            }
             val pubRaw = childText(elem, "pubDate").ifBlank { childText(elem, "dc:date") }
             val publishedMs = parseTimestampMs(pubRaw, fallbackMs = nowMs - i * 60_000L)
             result += NewsArticle(
@@ -194,8 +206,9 @@ object RssNewsClient {
                 title = title,
                 summary = desc,
                 linkUrl = link,
-                sourceName = sourceName,
-                publishedAtMs = publishedMs
+                sourceName = publisher,
+                publishedAtMs = publishedMs,
+                feedName = sourceName
             )
         }
         return result
@@ -223,7 +236,8 @@ object RssNewsClient {
                 summary = summary,
                 linkUrl = link,
                 sourceName = sourceName,
-                publishedAtMs = publishedMs
+                publishedAtMs = publishedMs,
+                feedName = sourceName
             )
         }
         return result
@@ -308,11 +322,14 @@ object RssNewsClient {
             }
         }.awaitAll()
 
+        // The same story often shows up in several topics; keep its first copy.
         val seenLinks = HashSet<String>()
+        val seenTitles = HashSet<String>()
         val collected = mutableListOf<NewsArticle>()
         for (list in perFeedLists) {
             for (article in list) {
-                if (seenLinks.add(article.linkUrl)) {
+                val titleKey = article.title.lowercase().filter { it.isLetterOrDigit() }.take(80)
+                if (seenLinks.add(article.linkUrl) && seenTitles.add(titleKey)) {
                     collected += article
                 }
             }
@@ -363,8 +380,12 @@ class RssNewsRepository(
             val fetched = job.await()
             fetched.fold(
                 onSuccess = { articles ->
-                    val filteredPrev = current.articles.filter { it.sourceName in enabledNames }
-                    val finalArticles = if (articles.isNotEmpty()) articles else filteredPrev
+                    val filteredPrev = current.articles.filter { it.feedName.ifEmpty { it.sourceName } in enabledNames }
+                    // A feed that failed this time (timeout, rate limit) keeps its last headlines.
+                    val freshFeeds = articles.map { it.feedName.ifEmpty { it.sourceName } }.toSet()
+                    val carried = filteredPrev.filter { it.feedName.ifEmpty { it.sourceName } !in freshFeeds }
+                        .filter { prev -> articles.none { it.linkUrl == prev.linkUrl } }
+                    val finalArticles = if (articles.isNotEmpty()) (articles + carried).sortedByDescending { it.publishedAtMs } else filteredPrev
                     _newsFlow.value = NewsUiState(
                         articles = finalArticles,
                         isLoading = false,

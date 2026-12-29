@@ -91,4 +91,20 @@ class RssNewsClientTest {
         assertFalse(RssNewsClient.isValidFeedUrl("https://"))
         assertFalse(RssNewsClient.isValidFeedUrl("https://example.com/my feed.xml"))
     }
+
+    @Test
+    fun googleNewsSplitsPublisherAndDropsRepeatedDescription() {
+        val xml = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Tech</title>
+            <item><title>Pixel 11 leak shows new camera bar - The Verge</title>
+            <link>https://news.google.com/rss/articles/CBMiabc?oc=5</link>
+            <pubDate>Tue, 29 Dec 2026 18:00:00 GMT</pubDate>
+            <description>&lt;a href="https://news.google.com/rss/articles/CBMiabc"&gt;Pixel 11 leak shows new camera bar&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;The Verge&lt;/font&gt;</description>
+            <source url="https://www.theverge.com">The Verge</source></item>
+            </channel></rss>"""
+        val a = RssNewsClient.parseFeedXml(xml, sourceName = "Tech", nowMs = 2_000_000_000_000L).single()
+        assertEquals("Pixel 11 leak shows new camera bar", a.title)
+        assertEquals("The Verge", a.sourceName)
+        assertEquals("Tech", a.feedName)
+        assertEquals("", a.summary)
+    }
 }

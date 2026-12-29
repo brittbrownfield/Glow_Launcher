@@ -262,6 +262,9 @@ fun GlowSettingsOverlay(
                         checked = settings.hideCatchUpNoise,
                         onCheckedChange = { on -> onUpdateSettings { it.copy(hideCatchUpNoise = on) } }
                     )
+                    Text("NEWS TOPICS", color = Color(0xFFBAE6FD), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                    NewsTopicsSection(settings = settings, onUpdateSettings = onUpdateSettings)
+                    Text("YOUR RSS FEEDS", color = Color(0xFFBAE6FD), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                     settings.rssFeeds.forEach { feed ->
                         Row(
                             modifier = Modifier

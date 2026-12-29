@@ -102,10 +102,17 @@ fun CatchUpScreen(
     }
 
     val showNews = selectedCategory == CatchUpCategory.ALL || selectedCategory == CatchUpCategory.NEWS
-    val visibleArticles = if (showNews) {
-        if (selectedCategory == CatchUpCategory.ALL) uiState.news.articles.take(8) else uiState.news.articles
-    } else {
-        emptyList()
+    // News tab: filter chips per feed/topic. The All tab shows a short mix with a "More news" link.
+    var newsFilter by remember { mutableStateOf<String?>(null) }
+    val newsFeeds = remember(uiState.news.articles) {
+        uiState.news.articles.map { it.feedName.ifEmpty { it.sourceName } }.distinct()
+    }
+    val visibleArticles = when {
+        !showNews -> emptyList()
+        selectedCategory == CatchUpCategory.ALL -> mixFeeds(uiState.news.articles).take(10)
+        newsFilter != null -> uiState.news.articles.filter { it.feedName.ifEmpty { it.sourceName } == newsFilter }
+        else -> mixFeeds(uiState.news.articles)
+    }
     }
 
     Box(
@@ -362,6 +369,31 @@ fun CatchUpScreen(
                         }
                     }
 
+                    if (selectedCategory == CatchUpCategory.NEWS && newsFeeds.size > 1) {
+                        item(key = "news_filters") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                (listOf<String?>(null) + newsFeeds).forEach { feed ->
+                                    val selected = newsFilter == feed
+                                    Text(
+                                        text = feed ?: "All news",
+                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) Color(0xFF22C55E).copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f))
+                                            .border(1.dp, if (selected) Color(0xFF22C55E).copy(alpha = 0.8f) else Color.White.copy(alpha = 0.16f), CircleShape)
+                                            .clickable { newsFilter = feed }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (visibleArticles.isEmpty()) {
                         item(key = "news_empty") {
                             Box(
@@ -394,6 +426,24 @@ fun CatchUpScreen(
                                 relativeTime = CatchUpClassifier.formatRelativeTime(article.publishedAtMs, nowMs),
                                 onOpen = { onOpenArticle(article) }
                             )
+                        }
+                        if (selectedCategory == CatchUpCategory.ALL && uiState.news.articles.size > visibleArticles.size) {
+                            item(key = "news_more") {
+                                Text(
+                                    text = "More news (${uiState.news.articles.size}) →",
+                                    color = Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF22C55E).copy(alpha = 0.16f))
+                                        .border(1.dp, Color(0xFF22C55E).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                        .clickable { onSelectCategory(CatchUpCategory.NEWS) }
+                                        .padding(vertical = 11.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
@@ -597,7 +647,15 @@ private fun NewsArticleCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = article.sourceName.uppercase(),
+                text = buildString {
+                    append(article.sourceName.uppercase())
+                    if (article.feedName.isNotEmpty() && !article.feedName.equals(article.sourceName, ignoreCase = true)) {
+                        append(" · ${article.feedName}")
+                    }
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
                 color = Color(0xFF4ADE80),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -686,4 +744,19 @@ private fun StackHeader(label: String, actionLabel: String, onAction: () -> Unit
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
+}
+
+/**
+ * Newest first, but no feed gets more than two stories in a row, so one busy topic
+ * doesn't bury the rest.
+ */
+private fun mixFeeds(articles: List<NewsArticle>): List<NewsArticle> {
+    val pending = articles.sortedByDescending { it.publishedAtMs }.toMutableList()
+    val out = ArrayList<NewsArticle>(pending.size)
+    while (pending.isNotEmpty()) {
+        val lastTwo = out.takeLast(2).map { it.feedName }
+        val idx = pending.indexOfFirst { !(lastTwo.size == 2 && lastTwo.all { f -> f == it.feedName }) }
+        out += pending.removeAt(if (idx >= 0) idx else 0)
+    }
+    return out
 }

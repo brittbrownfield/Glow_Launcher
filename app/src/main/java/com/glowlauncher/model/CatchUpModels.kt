@@ -32,7 +32,9 @@ data class NewsArticle(
     val summary: String,
     val linkUrl: String,
     val sourceName: String,
-    val publishedAtMs: Long
+    val publishedAtMs: Long,
+    /** The feed or topic it came from ("Tech", "Dallas Cowboys"); sourceName is the publisher. */
+    val feedName: String = ""
 )
 
 @Serializable

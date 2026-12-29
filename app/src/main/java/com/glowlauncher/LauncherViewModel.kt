@@ -1,5 +1,6 @@
 package com.glowlauncher
 
+import com.glowlauncher.data.catchup.NewsFeeds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -345,7 +346,7 @@ class LauncherViewModel(
 
             weatherSource.refreshIfStale(currentState.settings, force = false)
             if (currentState.settings.catchUpEnabled) {
-                newsSource.refreshIfStale(currentState.settings.rssFeeds, force = false)
+                newsSource.refreshIfStale(NewsFeeds.effective(currentState.settings), force = false)
             }
         }
     }
@@ -584,6 +585,10 @@ class LauncherViewModel(
                 transform(current)
             }
 
+            if (NewsFeeds.effective(updated) != NewsFeeds.effective(previous)) {
+                launch { newsSource.refreshIfStale(NewsFeeds.effective(updated), force = true) }
+            }
+
             val needDockResize = updated.dockSlotCount < previous.dockSlotCount
             val needPageTrim = updated.rightPageCount < previous.rightPageCount
             val needPage1Reflow = updated.showPage2WeatherCard && !previous.showPage2WeatherCard
@@ -678,7 +683,7 @@ class LauncherViewModel(
 
     fun refreshNews(force: Boolean = true) {
         viewModelScope.launch {
-            newsSource.refreshIfStale(_uiState.value.settings.rssFeeds, force = force)
+            newsSource.refreshIfStale(NewsFeeds.effective(_uiState.value.settings), force = force)
         }
     }
 
@@ -690,7 +695,7 @@ class LauncherViewModel(
                 }
                 settings.copy(rssFeeds = nextFeeds)
             }
-            newsSource.refreshIfStale(updated.rssFeeds, force = true)
+            newsSource.refreshIfStale(NewsFeeds.effective(updated), force = true)
         }
     }
 
@@ -717,7 +722,7 @@ class LauncherViewModel(
                     settings.copy(rssFeeds = settings.rssFeeds + newFeed)
                 }
             }
-            newsSource.refreshIfStale(updated.rssFeeds, force = true)
+            newsSource.refreshIfStale(NewsFeeds.effective(updated), force = true)
         }
     }
 

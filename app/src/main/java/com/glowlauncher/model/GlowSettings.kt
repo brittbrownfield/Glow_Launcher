@@ -34,5 +34,10 @@ data class GlowSettings(
     val hideCatchUpNoise: Boolean = true,
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.defaults,
     val categoryOverrides: Map<String, CatchUpCategory> = emptyMap(),
-    val favoriteTeams: List<FavoriteTeam> = emptyList()
+    val favoriteTeams: List<FavoriteTeam> = emptyList(),
+    /** Google News sections shown in Catch Up (ids from NewsFeeds.topics). */
+    val newsTopics: Set<String> = setOf("top", "technology", "sports"),
+    val localNewsCity: String = "",
+    val customNewsTopics: List<String> = emptyList(),
+    val teamNews: Boolean = true
 )
