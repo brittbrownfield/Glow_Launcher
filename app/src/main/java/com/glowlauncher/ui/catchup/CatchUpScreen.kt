@@ -113,7 +113,6 @@ fun CatchUpScreen(
         newsFilter != null -> uiState.news.articles.filter { it.feedName.ifEmpty { it.sourceName } == newsFilter }
         else -> mixFeeds(uiState.news.articles)
     }
-    }
 
     Box(
         modifier = modifier
