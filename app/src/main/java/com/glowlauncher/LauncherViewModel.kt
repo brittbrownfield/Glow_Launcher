@@ -480,6 +480,46 @@ class LauncherViewModel(
         }
     }
 
+    fun renameFolder(folderId: String, newName: String) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.renameFolder(current, folderId, newName)
+            }
+        }
+    }
+
+    fun removeAppFromFolder(folderId: String, appKey: String, moveToGrid: Boolean = false) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.removeAppFromFolder(current, folderId, appKey, moveToGrid)
+            }
+        }
+    }
+
+    fun addWidget(widget: com.glowlauncher.model.WidgetSlot) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.addWidget(current, widget)
+            }
+        }
+    }
+
+    fun resizeWidget(appWidgetId: Int, spanX: Int, spanY: Int) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.resizeWidget(current, appWidgetId, spanX, spanY)
+            }
+        }
+    }
+
+    fun removeWidget(appWidgetId: Int) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.removeWidget(current, appWidgetId)
+            }
+        }
+    }
+
     fun moveAppToPage(appKey: String, targetPage: Int) {
         viewModelScope.launch {
             val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 3 else 4

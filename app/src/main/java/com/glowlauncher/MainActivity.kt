@@ -64,6 +64,7 @@ import com.glowlauncher.model.GridSlot
 import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.ui.components.AppActionSheet
+import com.glowlauncher.ui.components.GlowFolderModal
 import com.glowlauncher.ui.components.GlowWeatherCard
 import com.glowlauncher.ui.drawer.AllAppsOverlay
 import com.glowlauncher.ui.home.HomeScreen
@@ -227,6 +228,8 @@ class MainActivity : ComponentActivity() {
         val pageCount = homePagerIndex + 1 + uiState.settings.rightPageCount
         val pagerState = rememberPagerState(initialPage = homePagerIndex, pageCount = { pageCount })
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
+        var openFolderId by remember { mutableStateOf<String?>(null) }
+        val openFolder = uiState.layout.folders.firstOrNull { it.id == openFolderId }
 
         // Keep logical Home centered if the user toggles Catch Up on/off in Settings
         var lastCatchUpEnabled by remember { mutableStateOf(uiState.settings.catchUpEnabled) }
@@ -303,6 +306,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(homePagerIndex) {
             homePressEvents.collect {
                 actionTarget = null
+                openFolderId = null
                 if (drawerProgress.value > 0f) {
                     animateDrawerTo(false)
                 }
@@ -314,7 +318,7 @@ class MainActivity : ComponentActivity() {
 
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
         val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
-        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
         val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
         LaunchedEffect(blurNeeded) {
             applyOverlayBlur(blurNeeded)
@@ -323,6 +327,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = true) {
             when {
                 actionTarget != null -> actionTarget = null
+                openFolder != null -> openFolderId = null
                 uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
                 uiState.showSettings -> viewModel.closeSettings()
                 drawerProgress.value > 0.02f -> animateDrawerTo(false)
@@ -346,6 +351,7 @@ class MainActivity : ComponentActivity() {
                 iconProvider = viewModel::getIconBitmap,
                 pagerState = pagerState,
                 onLaunchApp = viewModel::launchApp,
+                onOpenFolder = { folder -> openFolderId = folder.id },
                 onLongPressHomeApp = { app, slot -> actionTarget = ActionSheetTarget(app, slot) },
                 onLongPressDockApp = { app -> actionTarget = ActionSheetTarget(app, null) },
                 onDragDrop = viewModel::applyDragDrop,
@@ -487,6 +493,21 @@ class MainActivity : ComponentActivity() {
                         onRefresh = { viewModel.refreshWeather(force = true) }
                     )
                 }
+            }
+
+            openFolder?.let { folder ->
+                GlowFolderModal(
+                    folder = folder,
+                    uiState = uiState,
+                    iconProvider = viewModel::getIconBitmap,
+                    onLaunchApp = viewModel::launchApp,
+                    onRenameFolder = { newName -> viewModel.renameFolder(folder.id, newName) },
+                    onRemoveAppFromFolder = { appKey, moveToGrid ->
+                        viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
+                    },
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onDismiss = { openFolderId = null }
+                )
             }
 
             actionTarget?.let { target ->

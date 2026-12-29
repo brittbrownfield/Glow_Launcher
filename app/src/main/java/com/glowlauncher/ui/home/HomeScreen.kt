@@ -71,6 +71,7 @@ import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.domain.DragSource
 import com.glowlauncher.domain.DropTarget
 import com.glowlauncher.model.AppEntry
+import com.glowlauncher.model.AppFolder
 import com.glowlauncher.model.CatchUpCategory
 import com.glowlauncher.model.CatchUpItem
 import com.glowlauncher.model.DockSlot
@@ -79,6 +80,7 @@ import com.glowlauncher.model.NewsArticle
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.ui.catchup.CatchUpScreen
 import com.glowlauncher.ui.components.GlowAppTile
+import com.glowlauncher.ui.components.GlowFolderTile
 import com.glowlauncher.ui.components.GlowFrostedPill
 import com.glowlauncher.ui.components.GlowFrostedTray
 import com.glowlauncher.ui.components.GlowWeatherCard
@@ -93,7 +95,8 @@ import kotlin.math.roundToInt
 
 private data class ActiveDragSession(
     val source: DragSource,
-    val app: AppEntry,
+    val app: AppEntry?,
+    val folder: AppFolder?,
     val glowColor: Color,
     val fingerPosInRoot: Offset,
     val totalTravelPx: Float = 0f
@@ -105,6 +108,7 @@ fun HomeScreen(
     iconProvider: (String) -> ImageBitmap?,
     pagerState: PagerState,
     onLaunchApp: (String) -> Unit,
+    onOpenFolder: (AppFolder) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
     onLongPressDockApp: (AppEntry) -> Unit,
     onDragDrop: (DragSource, DropTarget) -> Unit,
@@ -155,23 +159,52 @@ fun HomeScreen(
     var activeDrag by remember { mutableStateOf<ActiveDragSession?>(null) }
     var rootWidthPx by remember { mutableFloatStateOf(1080f) }
 
-    fun findDropTarget(pos: Offset): DropTarget? {
+    fun findDropTarget(pos: Offset, source: DragSource?): DropTarget? {
         val currentLogicalPage = pagerState.currentPage - homePagerIndex
         if (currentLogicalPage < 0) return null
-        dockSlotBounds.entries.firstOrNull { (_, rect) -> rect.inflate(14f).contains(pos) }?.let {
-            return DropTarget.Dock(it.key)
+        if (source !is DragSource.Folder) {
+            dockSlotBounds.entries.firstOrNull { (_, rect) -> rect.inflate(14f).contains(pos) }?.let {
+                return DropTarget.Dock(it.key)
+            }
         }
-        gridCellBounds.entries
+        val cellHit = gridCellBounds.entries
             .filter { (key, _) -> key.first == currentLogicalPage }
             .firstOrNull { (_, rect) -> rect.inflate(10f).contains(pos) }
-            ?.let { (key, _) ->
-                return DropTarget.Grid(key.first, key.second, key.third)
+            ?: return null
+
+        val (page, col, row) = cellHit.key
+        val rect = cellHit.value
+
+        if (source != null && source !is DragSource.Folder) {
+            val existingFolder = uiState.layout.folders.firstOrNull {
+                it.page == page && it.col == col && it.row == row
             }
-        return null
+            if (existingFolder != null) {
+                return DropTarget.Folder(existingFolder.id)
+            }
+
+            val existingSlot = uiState.layout.gridSlots.firstOrNull {
+                it.page == page && it.col == col && it.row == row
+            }
+            val isDifferentSlot = existingSlot != null &&
+                (source !is DragSource.Grid || source.slot != existingSlot)
+            if (isDifferentSlot && existingSlot != null) {
+                val distFromCenter = hypot(pos.x - rect.center.x, pos.y - rect.center.y)
+                val mergeRadius = rect.minDimension * 0.30f
+                if (distFromCenter <= mergeRadius) {
+                    return DropTarget.FolderMerge(existingSlot)
+                }
+            }
+        }
+        return DropTarget.Grid(page, col, row)
     }
 
     val hoveredTarget: DropTarget? = activeDrag?.let { session ->
-        if (session.totalTravelPx >= dragMoveThresholdPx) findDropTarget(session.fingerPosInRoot) else null
+        if (session.totalTravelPx >= dragMoveThresholdPx) {
+            findDropTarget(session.fingerPosInRoot, session.source)
+        } else {
+            null
+        }
     }
 
     // Edge-hover auto page flip while dragging an icon near left/right edge (stays within Home + Right Pages)
@@ -269,6 +302,36 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
+            val handleStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit = { source, app, folder, glow, startPos ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                activeDrag = ActiveDragSession(source, app, folder, glow, startPos, 0f)
+            }
+            val handleDragMove: (Offset) -> Unit = { delta ->
+                activeDrag = activeDrag?.let { cur ->
+                    cur.copy(
+                        fingerPosInRoot = cur.fingerPosInRoot + delta,
+                        totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
+                    )
+                }
+            }
+            val handleDragEnd: () -> Unit = {
+                val finished = activeDrag
+                activeDrag = null
+                if (finished != null) {
+                    if (finished.totalTravelPx < dragMoveThresholdPx) {
+                        when (val src = finished.source) {
+                            is DragSource.Grid -> finished.app?.let { onLongPressHomeApp(it, src.slot) }
+                            is DragSource.Dock -> finished.app?.let { onLongPressDockApp(it) }
+                            is DragSource.Folder -> finished.folder?.let { onOpenFolder(it) }
+                        }
+                    } else {
+                        findDropTarget(finished.fingerPosInRoot, finished.source)?.let { target ->
+                            onDragDrop(finished.source, target)
+                        }
+                    }
+                }
+            }
+
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = activeDrag == null,
@@ -301,34 +364,10 @@ fun HomeScreen(
                             hoveredTarget = hoveredTarget,
                             onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
                             onLaunchApp = onLaunchApp,
-                            onStartDrag = { source, app, glow, startPos ->
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
-                            },
-                            onDragMove = { delta ->
-                                activeDrag = activeDrag?.let { cur ->
-                                    cur.copy(
-                                        fingerPosInRoot = cur.fingerPosInRoot + delta,
-                                        totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
-                                    )
-                                }
-                            },
-                            onDragEnd = {
-                                val finished = activeDrag
-                                activeDrag = null
-                                if (finished != null) {
-                                    if (finished.totalTravelPx < dragMoveThresholdPx) {
-                                        when (val src = finished.source) {
-                                            is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
-                                            is DragSource.Dock -> onLongPressDockApp(finished.app)
-                                        }
-                                    } else {
-                                        findDropTarget(finished.fingerPosInRoot)?.let { target ->
-                                            onDragDrop(finished.source, target)
-                                        }
-                                    }
-                                }
-                            },
+                            onOpenFolder = onOpenFolder,
+                            onStartDrag = handleStartDrag,
+                            onDragMove = handleDragMove,
+                            onDragEnd = handleDragEnd,
                             onDragCancel = { activeDrag = null },
                             onTogglePlayPause = onTogglePlayPause,
                             onWeatherClick = onWeatherClick,
@@ -349,34 +388,10 @@ fun HomeScreen(
                             hoveredTarget = hoveredTarget,
                             onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
                             onLaunchApp = onLaunchApp,
-                            onStartDrag = { source, app, glow, startPos ->
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
-                            },
-                            onDragMove = { delta ->
-                                activeDrag = activeDrag?.let { cur ->
-                                    cur.copy(
-                                        fingerPosInRoot = cur.fingerPosInRoot + delta,
-                                        totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
-                                    )
-                                }
-                            },
-                            onDragEnd = {
-                                val finished = activeDrag
-                                activeDrag = null
-                                if (finished != null) {
-                                    if (finished.totalTravelPx < dragMoveThresholdPx) {
-                                        when (val src = finished.source) {
-                                            is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
-                                            is DragSource.Dock -> onLongPressDockApp(finished.app)
-                                        }
-                                    } else {
-                                        findDropTarget(finished.fingerPosInRoot)?.let { target ->
-                                            onDragDrop(finished.source, target)
-                                        }
-                                    }
-                                }
-                            },
+                            onOpenFolder = onOpenFolder,
+                            onStartDrag = handleStartDrag,
+                            onDragMove = handleDragMove,
+                            onDragEnd = handleDragEnd,
                             onDragCancel = { activeDrag = null },
                             onRefreshWeather = onRefreshWeather
                         )
@@ -424,40 +439,17 @@ fun HomeScreen(
                     onRegisterDockBounds = { index, rect -> dockSlotBounds[index] = rect },
                     onLaunchApp = onLaunchApp,
                     onStartDrag = { source, app, glow, startPos ->
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        activeDrag = ActiveDragSession(source, app, glow, startPos, 0f)
+                        handleStartDrag(source, app, null, glow, startPos)
                     },
-                    onDragMove = { delta ->
-                        activeDrag = activeDrag?.let { cur ->
-                            cur.copy(
-                                fingerPosInRoot = cur.fingerPosInRoot + delta,
-                                totalTravelPx = cur.totalTravelPx + hypot(delta.x, delta.y)
-                            )
-                        }
-                    },
-                    onDragEnd = {
-                        val finished = activeDrag
-                        activeDrag = null
-                        if (finished != null) {
-                            if (finished.totalTravelPx < dragMoveThresholdPx) {
-                                when (val src = finished.source) {
-                                    is DragSource.Grid -> onLongPressHomeApp(finished.app, src.slot)
-                                    is DragSource.Dock -> onLongPressDockApp(finished.app)
-                                }
-                            } else {
-                                findDropTarget(finished.fingerPosInRoot)?.let { target ->
-                                    onDragDrop(finished.source, target)
-                                }
-                            }
-                        }
-                    },
+                    onDragMove = handleDragMove,
+                    onDragEnd = handleDragEnd,
                     onDragCancel = { activeDrag = null },
                     onTapAllAppsHandle = onTapAllAppsHandle
                 )
             }
         }
 
-        // Lifted floating icon following finger smoothly during drag-and-drop
+        // Lifted floating icon or folder following finger smoothly during drag-and-drop
         activeDrag?.let { drag ->
             if (drag.totalTravelPx >= dragMoveThresholdPx) {
                 val halfIconPx = with(density) { 32.dp.toPx() }
@@ -469,18 +461,32 @@ fun HomeScreen(
                         )
                     }
                 ) {
-                    GlowAppTile(
-                        app = drag.app,
-                        iconBitmap = iconProvider(drag.app.key),
-                        glowColor = drag.glowColor,
-                        intensity = uiState.settings.haloIntensity,
-                        unreadCount = 0,
-                        unreadBoostEnabled = false,
-                        isFlaring = true,
-                        showLabel = false,
-                        showPinDot = false,
-                        iconSize = 62.dp
-                    )
+                    val draggedApp = drag.app
+                    val draggedFolder = drag.folder
+                    if (draggedApp != null) {
+                        GlowAppTile(
+                            app = draggedApp,
+                            iconBitmap = iconProvider(draggedApp.key),
+                            glowColor = drag.glowColor,
+                            intensity = uiState.settings.haloIntensity,
+                            unreadCount = 0,
+                            unreadBoostEnabled = false,
+                            isFlaring = true,
+                            showLabel = false,
+                            showPinDot = false,
+                            iconSize = 62.dp
+                        )
+                    } else if (draggedFolder != null) {
+                        GlowFolderTile(
+                            folder = draggedFolder,
+                            iconBitmaps = draggedFolder.appKeys.take(4).map { iconProvider(it) },
+                            glowColor = drag.glowColor,
+                            intensity = uiState.settings.haloIntensity,
+                            totalUnreadCount = 0,
+                            unreadBoostEnabled = false,
+                            iconSize = 62.dp
+                        )
+                    }
                 }
             }
         }
@@ -496,7 +502,8 @@ private fun HomePrimaryPage(
     hoveredTarget: DropTarget?,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onOpenFolder: (AppFolder) -> Unit,
+    onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
@@ -536,6 +543,7 @@ private fun HomePrimaryPage(
                 hoveredTarget = hoveredTarget,
                 onRegisterCellBounds = onRegisterCellBounds,
                 onLaunchApp = onLaunchApp,
+                onOpenFolder = onOpenFolder,
                 onStartDrag = onStartDrag,
                 onDragMove = onDragMove,
                 onDragEnd = onDragEnd,
@@ -772,7 +780,8 @@ private fun HomeRightPage(
     hoveredTarget: DropTarget?,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onOpenFolder: (AppFolder) -> Unit,
+    onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
@@ -816,6 +825,7 @@ private fun HomeRightPage(
                 hoveredTarget = hoveredTarget,
                 onRegisterCellBounds = onRegisterCellBounds,
                 onLaunchApp = onLaunchApp,
+                onOpenFolder = onOpenFolder,
                 onStartDrag = onStartDrag,
                 onDragMove = onDragMove,
                 onDragEnd = onDragEnd,
@@ -836,13 +846,19 @@ private fun GridMatrix(
     hoveredTarget: DropTarget?,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onStartDrag: (DragSource, AppEntry, Color, Offset) -> Unit,
+    onOpenFolder: (AppFolder) -> Unit,
+    onStartDrag: (DragSource, AppEntry?, AppFolder?, Color, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit
 ) {
     val pageSlots = remember(uiState.layout.gridSlots, page) {
         uiState.layout.gridSlots
+            .filter { it.page == page }
+            .associateBy { it.col to it.row }
+    }
+    val pageFolders = remember(uiState.layout.folders, page) {
+        uiState.layout.folders
             .filter { it.page == page }
             .associateBy { it.col to it.row }
     }
@@ -859,10 +875,14 @@ private fun GridMatrix(
             ) {
                 for (col in 0 until cols) {
                     val slot = pageSlots[col to row]
+                    val folder = pageFolders[col to row]
                     val app = slot?.let { uiState.appsByKey[it.appKey] }
-                    val isHovered = hoveredTarget == DropTarget.Grid(page, col, row)
+                    val isGridHover = hoveredTarget == DropTarget.Grid(page, col, row)
+                    val isFolderMergeHover = (hoveredTarget is DropTarget.FolderMerge && hoveredTarget.targetSlot == slot && slot != null) ||
+                        (hoveredTarget is DropTarget.Folder && hoveredTarget.folderId == folder?.id && folder != null)
                     val isSourceBeingDragged =
-                        (activeDrag?.source as? DragSource.Grid)?.slot == slot && slot != null
+                        ((activeDrag?.source as? DragSource.Grid)?.slot == slot && slot != null) ||
+                            ((activeDrag?.source as? DragSource.Folder)?.folder?.id == folder?.id && folder != null)
                     var cellOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
                     Box(
@@ -874,22 +894,72 @@ private fun GridMatrix(
                                 onRegisterCellBounds(Triple(page, col, row), coords.boundsInRoot())
                             }
                             .then(
-                                if (isHovered) {
-                                    Modifier
+                                when {
+                                    isFolderMergeHover -> Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF38BDF8).copy(alpha = 0.24f))
+                                        .border(2.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+                                    isGridHover -> Modifier
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(Color.White.copy(alpha = 0.16f))
                                         .border(1.5.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
-                                } else if (isDragging && app == null) {
-                                    Modifier
+                                    isDragging && app == null && folder == null -> Modifier
                                         .clip(RoundedCornerShape(18.dp))
                                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
-                                } else {
-                                    Modifier
+                                    else -> Modifier
                                 }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (app != null && slot != null) {
+                        if (folder != null) {
+                            val folderGlowColor = Color(
+                                folder.appKeys.firstOrNull()?.let { uiState.glowColorsByKey[it] }
+                                    ?: BrandGlowColors.DEFAULT_GLOW_ARGB
+                            )
+                            val folderUnread = folder.appKeys.sumOf { key ->
+                                val pkg = uiState.appsByKey[key]?.packageName ?: key.substringBefore('/')
+                                uiState.unreadCountsByPackage[pkg] ?: 0
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(if (isSourceBeingDragged) 0.22f else 1f)
+                                    .pointerInput(folder.id) {
+                                        detectTapGestures(onTap = { onOpenFolder(folder) })
+                                    }
+                                    .pointerInput(folder) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { localOffset ->
+                                                onStartDrag(
+                                                    DragSource.Folder(folder),
+                                                    null,
+                                                    folder,
+                                                    folderGlowColor,
+                                                    cellOriginInRoot + localOffset
+                                                )
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                onDragMove(dragAmount)
+                                            },
+                                            onDragEnd = onDragEnd,
+                                            onDragCancel = onDragCancel
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GlowFolderTile(
+                                    folder = folder,
+                                    iconBitmaps = folder.appKeys.take(4).map { iconProvider(it) },
+                                    glowColor = folderGlowColor,
+                                    intensity = uiState.settings.haloIntensity,
+                                    totalUnreadCount = folderUnread,
+                                    unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
+                                    iconSize = 56.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else if (app != null && slot != null) {
                             val glowColor = Color(
                                 uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                             )
@@ -906,6 +976,7 @@ private fun GridMatrix(
                                                 onStartDrag(
                                                     DragSource.Grid(slot),
                                                     app,
+                                                    null,
                                                     glowColor,
                                                     cellOriginInRoot + localOffset
                                                 )

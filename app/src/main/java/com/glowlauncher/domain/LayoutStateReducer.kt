@@ -1,20 +1,32 @@
 package com.glowlauncher.domain
 
+import com.glowlauncher.model.AppFolder
 import com.glowlauncher.model.DockSlot
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.LauncherLayoutState
+import com.glowlauncher.model.WidgetSlot
 
 sealed interface DragSource {
     data class Grid(val slot: GridSlot) : DragSource
     data class Dock(val slot: DockSlot) : DragSource
+    data class Folder(val folder: AppFolder) : DragSource
 }
 
 sealed interface DropTarget {
     data class Grid(val page: Int, val col: Int, val row: Int) : DropTarget
     data class Dock(val index: Int) : DropTarget
+    data class FolderMerge(val targetSlot: GridSlot) : DropTarget
+    data class Folder(val folderId: String) : DropTarget
 }
 
 object LayoutStateReducer {
+
+    private fun occupiedCells(state: LauncherLayoutState, page: Int): Set<Pair<Int, Int>> {
+        return buildSet {
+            state.gridSlots.filter { it.page == page }.forEach { add(it.col to it.row) }
+            state.folders.filter { it.page == page }.forEach { add(it.col to it.row) }
+        }
+    }
 
     fun pinToHome(
         state: LauncherLayoutState,
@@ -25,10 +37,7 @@ object LayoutStateReducer {
     ): LauncherLayoutState {
         if (state.gridSlots.any { it.page == page && it.appKey == appKey }) return state
 
-        val occupied = state.gridSlots
-            .filter { it.page == page }
-            .map { it.col to it.row }
-            .toSet()
+        val occupied = occupiedCells(state, page)
 
         for (r in 0 until rows) {
             for (c in 0 until cols) {
@@ -77,63 +86,230 @@ object LayoutStateReducer {
     ): LauncherLayoutState {
         if (first.page == secondPage && first.col == secondCol && first.row == secondRow) return state
 
-        val target = state.gridSlots.firstOrNull {
+        val targetSlot = state.gridSlots.firstOrNull {
+            it.page == secondPage && it.col == secondCol && it.row == secondRow
+        }
+        val targetFolder = state.folders.firstOrNull {
             it.page == secondPage && it.col == secondCol && it.row == secondRow
         }
 
-        val updated = state.gridSlots.map { slot ->
+        val updatedSlots = state.gridSlots.map { slot ->
             when {
                 slot == first -> slot.copy(page = secondPage, col = secondCol, row = secondRow)
-                target != null && slot == target -> slot.copy(page = first.page, col = first.col, row = first.row)
+                targetSlot != null && slot == targetSlot -> slot.copy(page = first.page, col = first.col, row = first.row)
                 else -> slot
             }
         }
-        return state.copy(gridSlots = updated)
+        val updatedFolders = if (targetFolder != null) {
+            state.folders.map { folder ->
+                if (folder.id == targetFolder.id) {
+                    folder.copy(page = first.page, col = first.col, row = first.row)
+                } else {
+                    folder
+                }
+            }
+        } else {
+            state.folders
+        }
+        return state.copy(gridSlots = updatedSlots, folders = updatedFolders)
+    }
+
+    fun moveFolder(
+        state: LauncherLayoutState,
+        folderId: String,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int
+    ): LauncherLayoutState {
+        val source = state.folders.firstOrNull { it.id == folderId } ?: return state
+        if (source.page == targetPage && source.col == targetCol && source.row == targetRow) return state
+
+        val displacedSlot = state.gridSlots.firstOrNull {
+            it.page == targetPage && it.col == targetCol && it.row == targetRow
+        }
+        val displacedFolder = state.folders.firstOrNull {
+            it.id != folderId && it.page == targetPage && it.col == targetCol && it.row == targetRow
+        }
+
+        val updatedFolders = state.folders.map { folder ->
+            when {
+                folder.id == folderId -> folder.copy(page = targetPage, col = targetCol, row = targetRow)
+                displacedFolder != null && folder.id == displacedFolder.id ->
+                    folder.copy(page = source.page, col = source.col, row = source.row)
+                else -> folder
+            }
+        }
+        val updatedSlots = if (displacedSlot != null) {
+            state.gridSlots.map { slot ->
+                if (slot == displacedSlot) {
+                    slot.copy(page = source.page, col = source.col, row = source.row)
+                } else {
+                    slot
+                }
+            }
+        } else {
+            state.gridSlots
+        }
+        return state.copy(gridSlots = updatedSlots, folders = updatedFolders)
+    }
+
+    fun createFolderFromDrop(
+        state: LauncherLayoutState,
+        source: DragSource,
+        targetSlot: GridSlot,
+        folderId: String,
+        defaultName: String = "Folder"
+    ): LauncherLayoutState {
+        val sourceAppKey = when (source) {
+            is DragSource.Grid -> {
+                if (source.slot == targetSlot) return state
+                source.slot.appKey
+            }
+            is DragSource.Dock -> source.slot.appKey
+            is DragSource.Folder -> return state
+        }
+        if (sourceAppKey == targetSlot.appKey) return state
+        if (state.gridSlots.none { it == targetSlot }) return state
+
+        val remainingGrid = state.gridSlots.filterNot { slot ->
+            slot == targetSlot || (source is DragSource.Grid && slot == source.slot)
+        }
+        val remainingDock = if (source is DragSource.Dock) {
+            state.dockSlots.filterNot { it == source.slot }
+        } else {
+            state.dockSlots
+        }
+        val newFolder = AppFolder(
+            id = folderId,
+            name = defaultName,
+            page = targetSlot.page,
+            col = targetSlot.col,
+            row = targetSlot.row,
+            appKeys = listOf(targetSlot.appKey, sourceAppKey).distinct()
+        )
+        return state.copy(
+            gridSlots = remainingGrid,
+            dockSlots = remainingDock,
+            folders = state.folders + newFolder
+        )
+    }
+
+    fun addAppToFolder(
+        state: LauncherLayoutState,
+        source: DragSource,
+        folderId: String
+    ): LauncherLayoutState {
+        val targetFolder = state.folders.firstOrNull { it.id == folderId } ?: return state
+        val sourceAppKey = when (source) {
+            is DragSource.Grid -> source.slot.appKey
+            is DragSource.Dock -> source.slot.appKey
+            is DragSource.Folder -> return state
+        }
+
+        val remainingGrid = if (source is DragSource.Grid) {
+            state.gridSlots.filterNot { it == source.slot }
+        } else {
+            state.gridSlots
+        }
+        val remainingDock = if (source is DragSource.Dock) {
+            state.dockSlots.filterNot { it == source.slot }
+        } else {
+            state.dockSlots
+        }
+        val nextKeys = if (sourceAppKey in targetFolder.appKeys) {
+            targetFolder.appKeys
+        } else {
+            targetFolder.appKeys + sourceAppKey
+        }
+        val updatedFolders = state.folders.map { folder ->
+            if (folder.id == folderId) folder.copy(appKeys = nextKeys) else folder
+        }
+        return state.copy(
+            gridSlots = remainingGrid,
+            dockSlots = remainingDock,
+            folders = updatedFolders
+        )
+    }
+
+    fun removeAppFromFolder(
+        state: LauncherLayoutState,
+        folderId: String,
+        appKey: String,
+        moveToGrid: Boolean = false
+    ): LauncherLayoutState {
+        val folder = state.folders.firstOrNull { it.id == folderId } ?: return state
+        if (appKey !in folder.appKeys) return state
+
+        val remainingKeys = folder.appKeys.filterNot { it == appKey }
+        val nextState = when (remainingKeys.size) {
+            0 -> state.copy(folders = state.folders.filterNot { it.id == folderId })
+            1 -> state.copy(
+                folders = state.folders.filterNot { it.id == folderId },
+                gridSlots = state.gridSlots + GridSlot(
+                    page = folder.page,
+                    col = folder.col,
+                    row = folder.row,
+                    appKey = remainingKeys.single()
+                )
+            )
+            else -> state.copy(
+                folders = state.folders.map { f ->
+                    if (f.id == folderId) f.copy(appKeys = remainingKeys) else f
+                }
+            )
+        }
+
+        return if (moveToGrid) {
+            val placedSamePage = pinToHome(nextState, appKey, page = folder.page)
+            if (placedSamePage.gridSlots.size > nextState.gridSlots.size) {
+                placedSamePage
+            } else {
+                pinToHome(nextState, appKey, page = 0)
+            }
+        } else {
+            nextState
+        }
+    }
+
+    fun renameFolder(
+        state: LauncherLayoutState,
+        folderId: String,
+        newName: String
+    ): LauncherLayoutState {
+        val trimmed = newName.trim().ifEmpty { "Folder" }.take(24)
+        return state.copy(
+            folders = state.folders.map { folder ->
+                if (folder.id == folderId) folder.copy(name = trimmed) else folder
+            }
+        )
     }
 
     fun applyDragDrop(
         state: LauncherLayoutState,
         source: DragSource,
-        target: DropTarget
+        target: DropTarget,
+        folderIdGenerator: () -> String = { "folder_${System.currentTimeMillis()}" }
     ): LauncherLayoutState {
-        return when (source) {
-            is DragSource.Grid -> when (target) {
-                is DropTarget.Grid -> swapGridSlots(state, source.slot, target.page, target.col, target.row)
-                is DropTarget.Dock -> {
-                    val displacedDock = state.dockSlots.firstOrNull { it.index == target.index }
-                    val newGrid = buildList {
-                        state.gridSlots.forEach { slot ->
-                            if (slot == source.slot) {
-                                if (displacedDock != null) {
-                                    add(slot.copy(appKey = displacedDock.appKey))
-                                }
-                            } else {
-                                add(slot)
-                            }
-                        }
+        return when (target) {
+            is DropTarget.FolderMerge -> createFolderFromDrop(
+                state = state,
+                source = source,
+                targetSlot = target.targetSlot,
+                folderId = folderIdGenerator()
+            )
+
+            is DropTarget.Folder -> addAppToFolder(state, source, target.folderId)
+
+            is DropTarget.Grid -> when (source) {
+                is DragSource.Grid -> swapGridSlots(state, source.slot, target.page, target.col, target.row)
+                is DragSource.Folder -> moveFolder(state, source.folder.id, target.page, target.col, target.row)
+                is DragSource.Dock -> {
+                    val displacedFolder = state.folders.firstOrNull {
+                        it.page == target.page && it.col == target.col && it.row == target.row
                     }
-                    val newDock = (state.dockSlots.filterNot {
-                        it.index == target.index || it.appKey == source.slot.appKey
-                    } + DockSlot(target.index, source.slot.appKey)).sortedBy { it.index }
-                    state.copy(gridSlots = newGrid, dockSlots = newDock)
-                }
-            }
-
-            is DragSource.Dock -> when (target) {
-                is DropTarget.Dock -> {
-                    if (source.slot.index == target.index) return state
-                    val displaced = state.dockSlots.firstOrNull { it.index == target.index }
-                    val updated = state.dockSlots.map { slot ->
-                        when {
-                            slot == source.slot -> slot.copy(index = target.index)
-                            displaced != null && slot == displaced -> slot.copy(index = source.slot.index)
-                            else -> slot
-                        }
-                    }.sortedBy { it.index }
-                    state.copy(dockSlots = updated)
-                }
-
-                is DropTarget.Grid -> {
+                    if (displacedFolder != null) {
+                        return addAppToFolder(state, source, displacedFolder.id)
+                    }
                     val displacedGrid = state.gridSlots.firstOrNull {
                         it.page == target.page && it.col == target.col && it.row == target.row
                     }
@@ -159,7 +335,66 @@ object LayoutStateReducer {
                     state.copy(gridSlots = newGrid, dockSlots = newDock)
                 }
             }
+
+            is DropTarget.Dock -> when (source) {
+                is DragSource.Folder -> state
+                is DragSource.Grid -> {
+                    val displacedDock = state.dockSlots.firstOrNull { it.index == target.index }
+                    val newGrid = buildList {
+                        state.gridSlots.forEach { slot ->
+                            if (slot == source.slot) {
+                                if (displacedDock != null) {
+                                    add(slot.copy(appKey = displacedDock.appKey))
+                                }
+                            } else {
+                                add(slot)
+                            }
+                        }
+                    }
+                    val newDock = (state.dockSlots.filterNot {
+                        it.index == target.index || it.appKey == source.slot.appKey
+                    } + DockSlot(target.index, source.slot.appKey)).sortedBy { it.index }
+                    state.copy(gridSlots = newGrid, dockSlots = newDock)
+                }
+
+                is DragSource.Dock -> {
+                    if (source.slot.index == target.index) return state
+                    val displaced = state.dockSlots.firstOrNull { it.index == target.index }
+                    val updated = state.dockSlots.map { slot ->
+                        when {
+                            slot == source.slot -> slot.copy(index = target.index)
+                            displaced != null && slot == displaced -> slot.copy(index = source.slot.index)
+                            else -> slot
+                        }
+                    }.sortedBy { it.index }
+                    state.copy(dockSlots = updated)
+                }
+            }
         }
+    }
+
+    fun addWidget(state: LauncherLayoutState, widget: WidgetSlot): LauncherLayoutState {
+        val withoutDup = state.widgets.filterNot { it.appWidgetId == widget.appWidgetId }
+        return state.copy(widgets = withoutDup + widget)
+    }
+
+    fun resizeWidget(
+        state: LauncherLayoutState,
+        appWidgetId: Int,
+        spanX: Int,
+        spanY: Int
+    ): LauncherLayoutState {
+        val clampedX = spanX.coerceIn(2, 4)
+        val clampedY = spanY.coerceIn(1, 4)
+        return state.copy(
+            widgets = state.widgets.map { w ->
+                if (w.appWidgetId == appWidgetId) w.copy(spanX = clampedX, spanY = clampedY) else w
+            }
+        )
+    }
+
+    fun removeWidget(state: LauncherLayoutState, appWidgetId: Int): LauncherLayoutState {
+        return state.copy(widgets = state.widgets.filterNot { it.appWidgetId == appWidgetId })
     }
 
     fun moveToPage(
@@ -182,9 +417,27 @@ object LayoutStateReducer {
         state: LauncherLayoutState,
         installedKeys: Set<String>
     ): LauncherLayoutState {
+        val nextGrid = state.gridSlots.filter { it.appKey in installedKeys }.toMutableList()
+        val nextFolders = mutableListOf<AppFolder>()
+
+        for (folder in state.folders) {
+            val kept = folder.appKeys.filter { it in installedKeys }
+            when (kept.size) {
+                0 -> Unit
+                1 -> nextGrid += GridSlot(
+                    page = folder.page,
+                    col = folder.col,
+                    row = folder.row,
+                    appKey = kept.single()
+                )
+                else -> nextFolders += folder.copy(appKeys = kept)
+            }
+        }
+
         return state.copy(
-            gridSlots = state.gridSlots.filter { it.appKey in installedKeys },
-            dockSlots = state.dockSlots.filter { it.appKey in installedKeys }
+            gridSlots = nextGrid,
+            dockSlots = state.dockSlots.filter { it.appKey in installedKeys },
+            folders = nextFolders
         )
     }
 
@@ -206,7 +459,9 @@ object LayoutStateReducer {
     ): LauncherLayoutState {
         val maxPage = rightPageCount.coerceAtLeast(0)
         return state.copy(
-            gridSlots = state.gridSlots.filter { it.page in 0..maxPage }
+            gridSlots = state.gridSlots.filter { it.page in 0..maxPage },
+            folders = state.folders.filter { it.page in 0..maxPage },
+            widgets = state.widgets.filter { it.page in 0..maxPage }
         )
     }
 
@@ -237,6 +492,7 @@ object LayoutStateReducer {
         return buildSet {
             state.gridSlots.forEach { add(it.appKey) }
             state.dockSlots.forEach { add(it.appKey) }
+            state.folders.forEach { folder -> folder.appKeys.forEach { add(it) } }
         }
     }
 }
