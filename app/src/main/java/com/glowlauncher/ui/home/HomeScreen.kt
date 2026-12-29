@@ -893,6 +893,9 @@ private fun TickerPillContent(
     onOpenCatchUp: () -> Unit,
     onOpenGame: (TeamGame) -> Unit
 ) {
+    if (items.isEmpty()) return
+    val tickerContext = LocalContext.current
+
     // Everything here is timely. A lone item just sits there; several rotate, with live
     // games and events starting soon held longer.
     var currentKey by remember { mutableStateOf(items.first().key) }
