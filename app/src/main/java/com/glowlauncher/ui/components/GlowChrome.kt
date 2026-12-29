@@ -2,7 +2,6 @@ package com.glowlauncher.ui.components
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.Path
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -243,16 +242,16 @@ fun GlowFrostedTray(
 fun GlowBottomSheetPanel(
     glowColorProvider: () -> Color,
     modifier: Modifier = Modifier,
-    topCornerRadius: Dp = 32.dp,
+    topCornerRadius: Dp = 30.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val sheetShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
+    val sheetShape = RoundedCornerShape(topCornerRadius)
 
     Box(modifier = modifier) {
         GlowBottomSheetBackdrop(
             glowColorProvider = glowColorProvider,
-            topCornerRadius = topCornerRadius,
+            cornerRadius = topCornerRadius,
             sheetShape = sheetShape,
             modifier = Modifier.matchParentSize()
         )
@@ -270,7 +269,7 @@ fun GlowBottomSheetPanel(
 @Composable
 private fun GlowBottomSheetBackdrop(
     glowColorProvider: () -> Color,
-    topCornerRadius: Dp,
+    cornerRadius: Dp,
     sheetShape: RoundedCornerShape,
     modifier: Modifier = Modifier
 ) {
@@ -280,42 +279,37 @@ private fun GlowBottomSheetBackdrop(
         label = "sheetGlow"
     )
 
-    // Isolated sibling RenderNode for the frosted sheet & glowing top corners so
-    // scrolling LazyVerticalGrid inside the foreground Column never re-runs BlurMaskFilter.
+    // Isolated sibling RenderNode for the frosted glass & full-perimeter glowing border so
+    // scrolling LazyVerticalGrid / LazyColumn inside the foreground Column never re-runs BlurMaskFilter.
     Box(
         modifier = modifier
             .graphicsLayer { clip = false }
             .drawWithCache {
-                val rPx = topCornerRadius.toPx().coerceAtMost(size.width / 2f)
-                val capHeightPx = 140.dp.toPx().coerceAtMost(size.height)
-                // Open top-cap path: left upper edge -> top-left arc -> top edge -> top-right arc -> right upper edge.
-                // Covers only the top 140dp instead of the entire screen height (~20x faster BlurMaskFilter).
-                val capPath = Path().apply {
-                    moveTo(0f, capHeightPx)
-                    lineTo(0f, rPx)
-                    arcTo(0f, 0f, rPx * 2f, rPx * 2f, 180f, 90f, false)
-                    lineTo(size.width - rPx, 0f)
-                    arcTo(size.width - rPx * 2f, 0f, size.width, rPx * 2f, 270f, 90f, false)
-                    lineTo(size.width, capHeightPx)
-                }
+                val rPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
                 val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
                     strokeWidth = 10.dp.toPx()
-                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(28.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 val tightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
                     strokeWidth = 4.dp.toPx()
-                    maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(11.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 onDrawBehind {
-                    outerPaint.color = animatedGlow.copy(alpha = 0.62f).toArgb()
+                    outerPaint.color = animatedGlow.copy(alpha = 0.60f).toArgb()
                     tightPaint.color = animatedGlow.copy(alpha = 0.92f).toArgb()
                     drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.drawPath(capPath, outerPaint)
-                        canvas.nativeCanvas.drawPath(capPath, tightPaint)
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            rPx, rPx,
+                            outerPaint
+                        )
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            rPx, rPx,
+                            tightPaint
+                        )
                     }
                 }
             }
@@ -335,11 +329,31 @@ private fun GlowBottomSheetBackdrop(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.14f),
-                        animatedGlow.copy(alpha = 0.12f),
+                        animatedGlow.copy(alpha = 0.11f),
                         Color.Transparent
                     )
                 )
             )
-            .border(1.5.dp, Color.White.copy(alpha = 0.52f), sheetShape)
+            // Full-perimeter inner glow wash radiating inward from all 4 frosted glass edges
+            .drawWithCache {
+                val rPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
+                val innerWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 14.dp.toPx()
+                    maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawWithContent {
+                    drawContent()
+                    innerWashPaint.color = animatedGlow.copy(alpha = 0.34f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            rPx, rPx,
+                            innerWashPaint
+                        )
+                    }
+                }
+            }
+            .border(1.5.dp, Color.White.copy(alpha = 0.56f), sheetShape)
     )
 }

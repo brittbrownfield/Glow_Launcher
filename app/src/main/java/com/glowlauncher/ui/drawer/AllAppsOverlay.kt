@@ -229,18 +229,19 @@ fun AllAppsOverlay(
         }
     }
 
-    // Full-width bottom sheet rising cleanly under the status bar (no harsh black box seam!)
+    // Floating frosted glass panel with full-perimeter OLED glow around all 4 rounded corners
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(top = 8.dp)
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
             .imePadding()
     ) {
         GlowBottomSheetPanel(
             glowColorProvider = activeSheetGlowProvider,
-            topCornerRadius = 32.dp,
-            contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 0.dp),
+            topCornerRadius = 30.dp,
+            contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) }
@@ -340,7 +341,6 @@ fun AllAppsOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .navigationBarsPadding()
             ) {
                 val showScrubber = !isSearching && uiState.indexLetters.isNotEmpty()
 
