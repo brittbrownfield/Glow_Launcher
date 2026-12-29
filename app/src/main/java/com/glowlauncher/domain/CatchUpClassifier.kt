@@ -158,14 +158,14 @@ object CatchUpClassifier {
 
     /**
      * Groups items by app for stacked cards. Inside a group: unread first, newest first.
-     * Groups are ordered by whether they have anything unread, then by their newest item.
+     * Groups are ordered by whether they have anything unread, then by their newest unread item.
      */
     fun groupByApp(items: List<CatchUpItem>): List<List<CatchUpItem>> =
         items.groupBy { it.packageName }.values
             .map { group -> group.sortedWith(compareBy<CatchUpItem> { it.isCaughtUp }.thenByDescending { it.timestampMs }) }
             .sortedWith(
                 compareBy<List<CatchUpItem>> { g -> g.all { it.isCaughtUp } }
-                    .thenByDescending { g -> g.maxOf { it.timestampMs } }
+                    .thenByDescending { g -> (g.filter { !it.isCaughtUp }.ifEmpty { g }).maxOf { it.timestampMs } }
             )
 
     fun visibleItems(items: List<CatchUpItem>, hideNoise: Boolean): List<CatchUpItem> =
