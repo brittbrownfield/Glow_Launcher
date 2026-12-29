@@ -21,8 +21,8 @@ object BrandGlowColors {
         "com.android.chrome" to 0xFF38BDF8.toInt(),
         "com.google.android.apps.messaging" to 0xFF3B82F6.toInt(),
         "com.android.mms" to 0xFF3B82F6.toInt(),
-        "com.google.android.dialer" to 0xFF22C55E.toInt(),
-        "com.android.dialer" to 0xFF22C55E.toInt(),
+        "com.google.android.dialer" to 0xFF60A5FA.toInt(), // Pixel Phone icon is blue now
+        "com.android.dialer" to 0xFF60A5FA.toInt(),
         "com.microsoft.office.outlook" to 0xFF0078D4.toInt(),
         "com.google.android.apps.youtube.music" to 0xFFFF1F2D.toInt(),
         "com.facebook.katana" to 0xFF1877F2.toInt(),

@@ -21,7 +21,7 @@ class BrandGlowColorsTest {
         assertEquals(0xFFF43F5E.toInt(), BrandGlowColors.selectGlowColor("com.instagram.android", emptyList()))
         assertEquals(0xFF38BDF8.toInt(), BrandGlowColors.selectGlowColor("com.android.chrome", emptyList()))
         assertEquals(0xFF3B82F6.toInt(), BrandGlowColors.selectGlowColor("com.google.android.apps.messaging", emptyList()))
-        assertEquals(0xFF22C55E.toInt(), BrandGlowColors.selectGlowColor("com.google.android.dialer", emptyList()))
+        assertEquals(0xFF60A5FA.toInt(), BrandGlowColors.selectGlowColor("com.google.android.dialer", emptyList()))
     }
 
     @Test

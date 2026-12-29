@@ -738,12 +738,13 @@ private fun AdaptiveTopHeader(
         GlowFrostedPill(
             accentColor = current?.glow ?: weatherAccent,
             cornerRadius = if (growStyle && current != null) 24.dp else 999.dp,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
-            modifier = Modifier.animateContentSize()
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
         ) {
+            // Size changes animate inside the pill; animating the pill itself clips its glow
+            // into a box.
             if (growStyle) {
                 // Grow: weather and date stay put; a second line slides out inside the same glass.
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.animateContentSize()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -796,7 +797,7 @@ private fun AdaptiveTopHeader(
                     },
                     contentKey = { it?.let { item -> item.key + item.hashCode() } ?: "date" },
                     label = "smartPill",
-                    modifier = Modifier.clickable(interactionSource = noRipple2, indication = null, onClick = openCurrent)
+                    modifier = Modifier.animateContentSize().clickable(interactionSource = noRipple2, indication = null, onClick = openCurrent)
                 ) { item ->
                     if (item == null) {
                         Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)

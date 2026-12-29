@@ -144,6 +144,8 @@ fun AllAppsOverlay(
         } else if (!isOpen) {
             keyboard?.hide()
             focusManager.clearFocus()
+            // Always reopen at the top, on Suggested for you.
+            runCatching { gridState.scrollToItem(0) }
         }
     }
     // Scrolling keeps the keyboard up (the list scrolls in the space above it). A pull-down at
