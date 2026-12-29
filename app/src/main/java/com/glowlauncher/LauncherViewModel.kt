@@ -57,6 +57,7 @@ class LauncherViewModel(
     private val onMarkCatchUpItem: (String) -> Unit = {},
     private val onMarkAllCatchUp: (CatchUpCategory) -> Unit = {},
     private val onSyncCategoryOverrides: (Map<String, CatchUpCategory>) -> Unit = {},
+    private val onWidgetsTrimmed: (List<Int>) -> Unit = {},
     private val usageStatsProvider: (List<AppEntry>) -> Map<String, LaunchRecord> = { emptyMap() },
     private val lastForegroundEventProvider: () -> ForegroundAppEvent? = { null },
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -552,13 +553,26 @@ class LauncherViewModel(
             val needPage1Reflow = updated.showPage2WeatherCard && !previous.showPage2WeatherCard
 
             if (needDockResize || needPageTrim || needPage1Reflow) {
+                var trimmedWidgetIds: List<Int> = emptyList()
                 prefsStore.updateLayout { layout ->
                     var next = layout
                     if (needDockResize) next = LayoutStateReducer.resizeDock(next, updated.dockSlotCount)
-                    if (needPageTrim) next = LayoutStateReducer.trimRightPages(next, updated.rightPageCount)
+                    if (needPageTrim) {
+                        val beforeIds = next.widgets.map { it.appWidgetId }.toSet()
+                        next = LayoutStateReducer.trimRightPages(next, updated.rightPageCount)
+                        val afterIds = next.widgets.map { it.appWidgetId }.toSet()
+                        trimmedWidgetIds = (beforeIds - afterIds).toList()
+                    }
                     if (needPage1Reflow) next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = 3, cols = 4)
                     next
                 }
+                if (trimmedWidgetIds.isNotEmpty()) {
+                    onWidgetsTrimmed(trimmedWidgetIds)
+                }
+            }
+
+            if (updated.categoryOverrides != previous.categoryOverrides) {
+                onSyncCategoryOverrides(updated.categoryOverrides)
             }
 
             if (updated.useAutoLocation != previous.useAutoLocation ||

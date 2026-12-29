@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.data.weather.OpenMeteoClient
+import com.glowlauncher.data.widgets.GlowWidgetHostManager
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.domain.DragSource
 import com.glowlauncher.domain.DropTarget
@@ -85,6 +86,7 @@ import com.glowlauncher.ui.components.GlowFrostedPill
 import com.glowlauncher.ui.components.GlowFrostedTray
 import com.glowlauncher.ui.components.GlowWeatherCard
 import com.glowlauncher.ui.theme.GlowTokens
+import com.glowlauncher.ui.widgets.GlowWidgetCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -107,6 +109,7 @@ fun HomeScreen(
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
     pagerState: PagerState,
+    widgetHostManager: GlowWidgetHostManager?,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
@@ -127,6 +130,9 @@ fun HomeScreen(
     onOpenNewsArticle: (NewsArticle) -> Unit,
     onRefreshNews: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onRequestAddWidget: (Int) -> Unit,
+    onResizeWidget: (Int, Int, Int) -> Unit,
+    onRemoveWidget: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -384,6 +390,7 @@ fun HomeScreen(
                             pageIndex = logicalPage,
                             uiState = uiState,
                             iconProvider = iconProvider,
+                            widgetHostManager = widgetHostManager,
                             activeDrag = activeDrag,
                             hoveredTarget = hoveredTarget,
                             onRegisterCellBounds = { key, rect -> gridCellBounds[key] = rect },
@@ -393,7 +400,10 @@ fun HomeScreen(
                             onDragMove = handleDragMove,
                             onDragEnd = handleDragEnd,
                             onDragCancel = { activeDrag = null },
-                            onRefreshWeather = onRefreshWeather
+                            onRefreshWeather = onRefreshWeather,
+                            onRequestAddWidget = { onRequestAddWidget(logicalPage) },
+                            onResizeWidget = onResizeWidget,
+                            onRemoveWidget = onRemoveWidget
                         )
                     }
                 }
@@ -776,6 +786,7 @@ private fun HomeRightPage(
     pageIndex: Int,
     uiState: LauncherUiState,
     iconProvider: (String) -> ImageBitmap?,
+    widgetHostManager: GlowWidgetHostManager?,
     activeDrag: ActiveDragSession?,
     hoveredTarget: DropTarget?,
     onRegisterCellBounds: (Triple<Int, Int, Int>, Rect) -> Unit,
@@ -785,10 +796,21 @@ private fun HomeRightPage(
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
-    onRefreshWeather: () -> Unit
+    onRefreshWeather: () -> Unit,
+    onRequestAddWidget: () -> Unit,
+    onResizeWidget: (Int, Int, Int) -> Unit,
+    onRemoveWidget: (Int) -> Unit
 ) {
     val showWeather = pageIndex == 1 && uiState.settings.showPage2WeatherCard
-    val rows = if (showWeather) 3 else 4
+    val pageWidgets = remember(uiState.layout.widgets, pageIndex) {
+        uiState.layout.widgets.filter { it.page == pageIndex }
+    }
+    val hasTopContent = showWeather || pageWidgets.isNotEmpty()
+    val rows = when {
+        showWeather && pageWidgets.isNotEmpty() -> 2
+        hasTopContent -> 3
+        else -> 4
+    }
 
     Column(
         modifier = Modifier
@@ -796,16 +818,54 @@ private fun HomeRightPage(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        if (showWeather) {
-            GlowWeatherCard(
-                weather = uiState.weather.snapshot,
-                unit = uiState.settings.tempUnit,
-                isLoading = uiState.weather.isLoading,
-                onRefresh = onRefreshWeather,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-        } else {
-            Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (showWeather) {
+                GlowWeatherCard(
+                    weather = uiState.weather.snapshot,
+                    unit = uiState.settings.tempUnit,
+                    isLoading = uiState.weather.isLoading,
+                    onRefresh = onRefreshWeather
+                )
+            }
+
+            if (widgetHostManager != null) {
+                pageWidgets.forEach { widget ->
+                    val widgetAccent = Color(
+                        uiState.glowColorsByPackage[widget.providerPackage]
+                            ?: BrandGlowColors.selectGlowColor(widget.providerPackage, emptyList())
+                    )
+                    GlowWidgetCard(
+                        widget = widget,
+                        hostManager = widgetHostManager,
+                        accentColor = widgetAccent,
+                        onResize = { sx, sy -> onResizeWidget(widget.appWidgetId, sx, sy) },
+                        onRemove = { onRemoveWidget(widget.appWidgetId) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                GlowFrostedPill(
+                    accentColor = GlowTokens.AmbientDefaultAccent,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    onClick = onRequestAddWidget
+                ) {
+                    Text(
+                        text = "+ Add Widget",
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.weight(1f))

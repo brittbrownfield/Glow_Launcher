@@ -1,6 +1,8 @@
 package com.glowlauncher
 
 import android.Manifest
+import android.app.Activity
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -58,9 +60,12 @@ import com.glowlauncher.data.apps.UsageStatsEnricher
 import com.glowlauncher.data.catchup.RssNewsRepository
 import com.glowlauncher.data.prefs.GlowPreferencesRepository
 import com.glowlauncher.data.weather.WeatherRepository
+import com.glowlauncher.data.widgets.GlowWidgetHostManager
+import com.glowlauncher.data.widgets.InstalledWidgetOption
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.GridSlot
+import com.glowlauncher.model.WidgetSlot
 import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.ui.components.AppActionSheet
@@ -70,6 +75,7 @@ import com.glowlauncher.ui.drawer.AllAppsOverlay
 import com.glowlauncher.ui.home.HomeScreen
 import com.glowlauncher.ui.home.PermissionStatus
 import com.glowlauncher.ui.settings.GlowSettingsOverlay
+import com.glowlauncher.ui.widgets.WidgetPickerOverlay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -78,6 +84,11 @@ class MainActivity : ComponentActivity() {
     private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var currentLogicalPage: Int = 0
     private var lastAppliedBlurRadius: Int = 0
+
+    private val widgetHostManager by lazy { GlowWidgetHostManager(applicationContext) }
+    private var pendingWidgetId: Int? = null
+    private var pendingWidgetOption: InstalledWidgetOption? = null
+    private var pendingWidgetPage: Int = 1
 
     private val viewModel: LauncherViewModel by viewModels {
         LauncherViewModel.Factory {
@@ -95,6 +106,7 @@ class MainActivity : ComponentActivity() {
                 onMarkCatchUpItem = GlowNotificationService::markCaughtUp,
                 onMarkAllCatchUp = GlowNotificationService::markAllCaughtUp,
                 onSyncCategoryOverrides = GlowNotificationService::updateCategoryOverrides,
+                onWidgetsTrimmed = { ids -> ids.forEach { widgetHostManager.deleteId(it) } },
                 usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
                 lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
             )
@@ -106,6 +118,93 @@ class MainActivity : ComponentActivity() {
     ) { granted ->
         viewModel.onResume(currentLogicalPage, readPermissionStatus())
         if (granted) viewModel.refreshWeather(force = true)
+    }
+
+    private val widgetBindLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val id = pendingWidgetId
+        val option = pendingWidgetOption
+        if (result.resultCode == Activity.RESULT_OK && id != null && option != null) {
+            proceedAfterWidgetBound(id, option, pendingWidgetPage)
+        } else {
+            cancelPendingWidget()
+        }
+    }
+
+    private val widgetConfigureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val id = pendingWidgetId
+        val option = pendingWidgetOption
+        if (result.resultCode == Activity.RESULT_OK && id != null && option != null) {
+            finalizeWidgetPlacement(id, option, pendingWidgetPage)
+        } else {
+            cancelPendingWidget()
+        }
+    }
+
+    private fun startWidgetBindFlow(option: InstalledWidgetOption, targetPage: Int) {
+        cancelPendingWidget()
+        val id = widgetHostManager.allocateId()
+        pendingWidgetId = id
+        pendingWidgetOption = option
+        pendingWidgetPage = targetPage
+
+        if (widgetHostManager.tryBindWidget(id, option.provider)) {
+            proceedAfterWidgetBound(id, option, targetPage)
+        } else {
+            val intent = widgetHostManager.createBindIntent(id, option.provider)
+            runCatching { widgetBindLauncher.launch(intent) }.onFailure { cancelPendingWidget() }
+        }
+    }
+
+    private fun proceedAfterWidgetBound(
+        appWidgetId: Int,
+        option: InstalledWidgetOption,
+        targetPage: Int
+    ) {
+        val configureComponent = option.providerInfo.configure
+        if (configureComponent != null) {
+            val configIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                component = configureComponent
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val launched = runCatching {
+                widgetConfigureLauncher.launch(configIntent)
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                finalizeWidgetPlacement(appWidgetId, option, targetPage)
+            }
+        } else {
+            finalizeWidgetPlacement(appWidgetId, option, targetPage)
+        }
+    }
+
+    private fun finalizeWidgetPlacement(
+        appWidgetId: Int,
+        option: InstalledWidgetOption,
+        targetPage: Int
+    ) {
+        pendingWidgetId = null
+        pendingWidgetOption = null
+        viewModel.addWidget(
+            WidgetSlot(
+                appWidgetId = appWidgetId,
+                providerPackage = option.provider.packageName,
+                providerClass = option.provider.className,
+                page = targetPage.coerceAtLeast(1),
+                spanX = option.defaultSpanX,
+                spanY = option.defaultSpanY
+            )
+        )
+    }
+
+    private fun cancelPendingWidget() {
+        pendingWidgetId?.let { widgetHostManager.deleteId(it) }
+        pendingWidgetId = null
+        pendingWidgetOption = null
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -133,6 +232,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             GlowLauncherRoot()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgetHostManager.startListening()
+    }
+
+    override fun onStop() {
+        widgetHostManager.stopListening()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -230,6 +339,16 @@ class MainActivity : ComponentActivity() {
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
         var openFolderId by remember { mutableStateOf<String?>(null) }
         val openFolder = uiState.layout.folders.firstOrNull { it.id == openFolderId }
+        var widgetPickerTargetPage by remember { mutableStateOf<Int?>(null) }
+        var installedWidgets by remember { mutableStateOf<List<InstalledWidgetOption>>(emptyList()) }
+
+        LaunchedEffect(widgetPickerTargetPage) {
+            if (widgetPickerTargetPage != null) {
+                installedWidgets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    widgetHostManager.loadInstalledWidgets()
+                }
+            }
+        }
 
         // Keep logical Home centered if the user toggles Catch Up on/off in Settings
         var lastCatchUpEnabled by remember { mutableStateOf(uiState.settings.catchUpEnabled) }
@@ -307,6 +426,7 @@ class MainActivity : ComponentActivity() {
             homePressEvents.collect {
                 actionTarget = null
                 openFolderId = null
+                widgetPickerTargetPage = null
                 if (drawerProgress.value > 0f) {
                     animateDrawerTo(false)
                 }
@@ -318,7 +438,7 @@ class MainActivity : ComponentActivity() {
 
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
         val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
-        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
         val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
         LaunchedEffect(blurNeeded) {
             applyOverlayBlur(blurNeeded)
@@ -327,6 +447,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = true) {
             when {
                 actionTarget != null -> actionTarget = null
+                widgetPickerTargetPage != null -> widgetPickerTargetPage = null
                 openFolder != null -> openFolderId = null
                 uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
                 uiState.showSettings -> viewModel.closeSettings()
@@ -350,6 +471,7 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState,
                 iconProvider = viewModel::getIconBitmap,
                 pagerState = pagerState,
+                widgetHostManager = widgetHostManager,
                 onLaunchApp = viewModel::launchApp,
                 onOpenFolder = { folder -> openFolderId = folder.id },
                 onLongPressHomeApp = { app, slot -> actionTarget = ActionSheetTarget(app, slot) },
@@ -408,6 +530,12 @@ class MainActivity : ComponentActivity() {
                 },
                 onRefreshNews = { viewModel.refreshNews(force = true) },
                 onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                onRequestAddWidget = { page -> widgetPickerTargetPage = page.coerceAtLeast(1) },
+                onResizeWidget = viewModel::resizeWidget,
+                onRemoveWidget = { id ->
+                    widgetHostManager.deleteId(id)
+                    viewModel.removeWidget(id)
+                },
                 modifier = Modifier
                     .blur(radius = homeBlurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .graphicsLayer {
@@ -507,6 +635,20 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenAppInfo = viewModel::openAppInfo,
                     onDismiss = { openFolderId = null }
+                )
+            }
+
+            widgetPickerTargetPage?.let { targetPage ->
+                WidgetPickerOverlay(
+                    widgets = installedWidgets,
+                    targetPage = targetPage,
+                    uiState = uiState,
+                    iconProvider = viewModel::getIconBitmap,
+                    onSelectWidget = { option ->
+                        widgetPickerTargetPage = null
+                        startWidgetBindFlow(option, targetPage)
+                    },
+                    onDismiss = { widgetPickerTargetPage = null }
                 )
             }
 
