@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glow Launcher — Refined Pixel 10 Pro Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    /* Pixel 10 Pro Shell */
+    .phone-shell {
+      width: 342px;
+      max-width: 100%;
+      aspect-ratio: 9 / 19.6;
+      border-radius: 44px;
+      padding: 10px;
+      background: linear-gradient(145deg, #2d2d33, #111114 60%, #24242a);
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.45),
+        inset 0 0 0 1.5px rgba(255, 255, 255, 0.14);
+      position: relative;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 35px;
+      overflow: hidden;
+      position: relative;
+      background: #060b0e;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    /* Wallpapers */
+    .wp-layer {
+      position: absolute;
+      inset: -14px;
+      transition: filter 0.45s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .wp-pine {
+      background:
+        radial-gradient(circle at 24% 25%, rgba(255, 188, 84, 0.40) 0%, transparent 11%),
+        radial-gradient(circle at 74% 19%, rgba(255, 200, 108, 0.34) 0%, transparent 10%),
+        radial-gradient(circle at 46% 41%, rgba(255, 165, 65, 0.30) 0%, transparent 13%),
+        radial-gradient(circle at 82% 50%, rgba(255, 184, 77, 0.25) 0%, transparent 10%),
+        radial-gradient(circle at 18% 54%, rgba(255, 170, 70, 0.22) 0%, transparent 12%),
+        radial-gradient(ellipse at 50% 34%, rgba(16, 104, 118, 0.72), rgba(7, 41, 52, 0.86) 48%, #040a0f 86%);
+    }
+    .wp-aurora {
+      background:
+        radial-gradient(ellipse at 20% 22%, rgba(45, 212, 191, 0.52), transparent 52%),
+        radial-gradient(ellipse at 82% 30%, rgba(99, 102, 241, 0.54), transparent 55%),
+        radial-gradient(ellipse at 50% 62%, rgba(168, 85, 247, 0.32), transparent 56%),
+        linear-gradient(180deg, #070d1f 0%, #091326 55%, #05070e 100%);
+    }
+    .wp-ember {
+      background:
+        radial-gradient(ellipse at 70% 24%, rgba(251, 146, 60, 0.45), transparent 48%),
+        radial-gradient(ellipse at 25% 42%, rgba(239, 68, 68, 0.36), transparent 52%),
+        radial-gradient(ellipse at 55% 75%, rgba(124, 45, 18, 0.48), transparent 60%),
+        linear-gradient(180deg, #160a08 0%, #1c0e0c 55%, #090506 100%);
+    }
+    .wp-blurred {
+      filter: blur(18px) saturate(1.45) brightness(0.76);
+      transform: scale(1.08);
+    }
+
+    /* Ambient screen-edge glow */
+    .ambient-edge {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: 35px;
+      transition: box-shadow 0.45s ease;
+    }
+
+    /* Frosted Glass Pill */
+    .glow-pill {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.21), rgba(255, 255, 255, 0.08));
+      border: 1.25px solid rgba(255, 255, 255, 0.52);
+      backdrop-filter: blur(16px) saturate(1.5);
+      -webkit-backdrop-filter: blur(16px) saturate(1.5);
+      box-shadow:
+        0 6px 24px rgba(0, 0, 0, 0.28),
+        0 0 18px var(--pill-glow, rgba(56, 189, 248, 0.35)),
+        inset 0 1px 2px rgba(255, 255, 255, 0.45);
+      transition: all 0.35s ease;
+    }
+
+    /* Optional Frosted Dock Tray */
+    .frosted-tray {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(8, 14, 20, 0.36));
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(16px) saturate(1.35);
+      -webkit-backdrop-filter: blur(16px) saturate(1.35);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 1.5px rgba(255, 255, 255, 0.28);
+      border-radius: 26px;
+      padding: 12px 10px 10px;
+    }
+
+    /* Signature Glow TV Floating Frosted Overlay Panel */
+    .glow-panel {
+      position: relative;
+      border-radius: 26px;
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.14), rgba(10, 18, 26, 0.46));
+      border: 1.5px solid rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(20px) saturate(1.5);
+      -webkit-backdrop-filter: blur(20px) saturate(1.5);
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.16),
+        0 0 22px 4px var(--panel-glow, #3F8BFF),
+        0 0 46px 8px color-mix(in srgb, var(--panel-glow, #3F8BFF) 55%, transparent),
+        inset 0 0 22px color-mix(in srgb, var(--panel-glow, #3F8BFF) 32%, transparent),
+        inset 0 1.5px 2px rgba(255, 255, 255, 0.48);
+      transition: box-shadow 0.45s ease, border-color 0.45s ease;
+    }
+
+    /* Refined Home App Tiles — 3 Intensity Levels + Alive Notification Boost */
+    .app-tile {
+      position: relative;
+      border-radius: 17px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, border-color 0.28s ease;
+    }
+
+    /* Subtle (Whisper-soft OLED halo) */
+    .glow-subtle .app-tile {
+      border: 1.1px solid color-mix(in srgb, var(--app-glow) 34%, rgba(255, 255, 255, 0.28));
+      box-shadow:
+        0 0 7px 0.5px color-mix(in srgb, var(--app-glow) 36%, transparent),
+        0 4px 10px rgba(0, 0, 0, 0.44);
+    }
+    .glow-subtle .app-tile.has-unread {
+      border: 1.35px solid color-mix(in srgb, var(--app-glow) 75%, rgba(255, 255, 255, 0.72));
+      box-shadow:
+        0 0 13px 2px color-mix(in srgb, var(--app-glow) 72%, transparent),
+        0 0 24px 3px color-mix(in srgb, var(--app-glow) 32%, transparent),
+        0 4px 10px rgba(0, 0, 0, 0.42);
+    }
+
+    /* Medium (Balanced halo) */
+    .glow-medium .app-tile {
+      border: 1.25px solid color-mix(in srgb, var(--app-glow) 52%, rgba(255, 255, 255, 0.4));
+      box-shadow:
+        0 0 12px 1.5px color-mix(in srgb, var(--app-glow) 56%, transparent),
+        0 0 22px 2px color-mix(in srgb, var(--app-glow) 22%, transparent),
+        0 4px 10px rgba(0, 0, 0, 0.42);
+    }
+    .glow-medium .app-tile.has-unread {
+      border: 1.5px solid color-mix(in srgb, var(--app-glow) 85%, #ffffff);
+      box-shadow:
+        0 0 16px 3.5px color-mix(in srgb, var(--app-glow) 86%, transparent),
+        0 0 30px 5px color-mix(in srgb, var(--app-glow) 44%, transparent),
+        0 4px 10px rgba(0, 0, 0, 0.42);
+    }
+
+    /* Vivid (Bold Glow TV style) */
+    .glow-vivid .app-tile {
+      border: 1.4px solid color-mix(in srgb, var(--app-glow) 72%, rgba(255, 255, 255, 0.65));
+      box-shadow:
+        0 0 16px 3px color-mix(in srgb, var(--app-glow) 76%, transparent),
+        0 0 28px 4px color-mix(in srgb, var(--app-glow) 38%, transparent),
+        0 4px 10px rgba(0, 0, 0, 0.4);
+    }
+    .glow-vivid .app-tile.has-unread {
+      border: 1.6px solid #ffffff;
+      box-shadow:
+        0 0 20px 5px var(--app-glow),
+        0 0 36px 8px color-mix(in srgb, var(--app-glow) 60%, transparent);
+    }
+
+    /* Return-Home Flare / Press Bloom (applies across all intensities) */
+    .app-tile:hover,
+    .app-tile.is-recent-return {
+      transform: scale(1.09);
+      border: 1.6px solid rgba(255, 255, 255, 0.96) !important;
+      box-shadow:
+        0 0 0 2px rgba(255, 255, 255, 0.85),
+        0 0 22px 6px var(--app-glow),
+        0 0 42px 10px color-mix(in srgb, var(--app-glow) 72%, transparent) !important;
+      z-index: 10;
+    }
+
+    /* Drawer Tiles */
+    .drawer-tile {
+      position: relative;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border: 1.15px solid color-mix(in srgb, var(--app-glow) 34%, rgba(255, 255, 255, 0.25));
+      box-shadow: 0 0 8px color-mix(in srgb, var(--app-glow) 28%, transparent);
+      transition: transform 0.18s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+    .drawer-tile:hover,
+    .drawer-tile.is-focused {
+      transform: scale(1.09);
+      border-color: rgba(255, 255, 255, 0.95);
+      box-shadow:
+        0 0 0 1.8px rgba(255, 255, 255, 0.85),
+        0 0 16px 4px var(--app-glow),
+        0 0 30px 7px color-mix(in srgb, var(--app-glow) 55%, transparent);
+      z-index: 5;
+    }
+
+    /* Sub-glass cards */
+    .sub-glass {
+      background: rgba(255, 255, 255, 0.11);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: all 0.25s ease;
+    }
+    .sub-glass:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 0 16px 1px color-mix(in srgb, var(--card-glow, #3F8BFF) 55%, transparent);
+    }
+
+    /* Frosted Search Input inside All Apps */
+    .drawer-search {
+      background: rgba(255, 255, 255, 0.13);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      color: #ffffff;
+      outline: none;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+    }
+    .drawer-search::placeholder { color: rgba(255, 255, 255, 0.58); }
+    .drawer-search:focus {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.8);
+      box-shadow: 0 0 14px color-mix(in srgb, var(--panel-glow, #3F8BFF) 55%, transparent);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .punch-hole {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #050507;
+      box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.22);
+    }
+
+    @keyframes softPulse {
+      0%, 100% { opacity: 0.95; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.92); }
+    }
+    .pulse-dot { animation: softPulse 2.4s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 sm:p-6">
+  <div class="max-w-5xl mx-auto space-y-5">
+
+    <!-- Control Bar -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-base font-semibold text-[var(--foreground)] leading-snug">Glow Launcher — Refined Pixel 10 Pro Preview</h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Refined whisper-soft OLED halos with live unread boost + new <strong>8 Suggested → A–Z</strong> All Apps drawer.</p>
+        </div>
+
+        <!-- Layout Switcher -->
+        <div class="inline-flex rounded-xl p-1 bg-[var(--background)] border border-[var(--border)] text-xs font-medium">
+          <button id="viewDual" class="px-3 py-1.5 rounded-lg transition cursor-pointer">Home + All Apps</button>
+          <button id="viewSingle" class="px-3 py-1.5 rounded-lg transition cursor-pointer">Single Phone</button>
+        </div>
+      </div>
+
+      <!-- Tuning Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)] text-xs">
+        <!-- Glow Intensity Slider / Segmented Control -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[var(--muted-foreground)]">Home halo:</span>
+          <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)]">
+            <button data-intensity="subtle" class="int-btn px-2.5 py-1 rounded-md cursor-pointer transition">Subtle</button>
+            <button data-intensity="medium" class="int-btn px-2.5 py-1 rounded-md cursor-pointer transition">Medium</button>
+            <button data-intensity="vivid" class="int-btn px-2.5 py-1 rounded-md cursor-pointer transition">Vivid</button>
+          </div>
+
+          <label class="inline-flex items-center gap-1.5 ml-2 cursor-pointer text-[var(--foreground)]">
+            <input id="chkUnreadBoost" type="checkbox" checked class="accent-[var(--primary)] cursor-pointer" />
+            <span>Unread boost</span>
+          </label>
+
+          <label class="inline-flex items-center gap-1.5 ml-1 cursor-pointer text-[var(--foreground)]">
+            <input id="chkDockTray" type="checkbox" class="accent-[var(--primary)] cursor-pointer" />
+            <span>Frosted dock tray</span>
+          </label>
+        </div>
+
+        <!-- Screen & Top Pill Controls -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div id="singleScreenNav" class="flex items-center gap-1">
+            <button data-screen="catchup" class="scr-btn px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition">← Catch Up</button>
+            <button data-screen="home" class="scr-btn px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition">Home</button>
+            <button data-screen="right" class="scr-btn px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition">Page 2 →</button>
+            <button data-screen="allapps" class="scr-btn px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition">↑ All Apps</button>
+          </div>
+
+          <select id="headerStateSelect" class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-2 py-1 text-xs cursor-pointer" title="Top pill state">
+            <option value="calm">Pill: Weather + Clock</option>
+            <option value="ping" selected>Pill: Teams Ping</option>
+            <option value="music">Pill: Now Playing</option>
+          </select>
+
+          <select id="wallpaperSelect" class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-2 py-1 text-xs cursor-pointer" title="Wallpaper">
+            <option value="pine" selected>Pine &amp; Lights</option>
+            <option value="aurora">Midnight Aurora</option>
+            <option value="ember">Warm Ember</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone Preview Stage -->
+    <div id="stage" class="flex flex-wrap justify-center items-start gap-8 py-1"></div>
+
+    <!-- Footer Hint -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
+      <div id="hintText">
+        <strong class="text-[var(--foreground)]">Try:</strong> Toggle <em>Subtle / Medium / Vivid</em> &amp; <em>Frosted dock tray</em>. Tap any Home icon to simulate the <em>return-home flare</em>. In All Apps, type in Search (e.g. <code>hulu</code>, <code>spo</code>, <code>te</code>), click an A–Z letter on the right rail, or double-click any app to pin/unpin its <code>•</code> home dot.
+      </div>
+      <div class="font-mono text-[var(--foreground)]" id="statusReadout">Home: Subtle halos</div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Full App Catalog ----------
+    const ALL_APPS = [
+      { id: 'calendar', name: 'Calendar', bg: 'linear-gradient(145deg,#2563eb,#1d4ed8)', glow: '#60A5FA', icon: 'cal',     home: true },
+      { id: 'camera',   name: 'Camera',   bg: 'linear-gradient(145deg,#334155,#0f172a)', glow: '#94A3B8', icon: 'camera',  home: true },
+      { id: 'chrome',   name: 'Chrome',   bg: 'linear-gradient(145deg,#f8fafc,#cbd5e1)', glow: '#38BDF8', icon: 'globe',   home: true, recentRank: 8 },
+      { id: 'clock',    name: 'Clock',    bg: 'linear-gradient(145deg,#312e81,#1e1b4b)', glow: '#A78BFA', icon: 'clock',   home: false },
+      { id: 'disney',   name: 'Disney+',  bg: 'linear-gradient(145deg,#1565d8,#0b2e6f)', glow: '#3F8BFF', icon: 'disney',  home: true },
+      { id: 'drive',    name: 'Drive',    bg: 'linear-gradient(145deg,#f8fafc,#e2e8f0)', glow: '#22C55E', icon: 'drive',   home: false },
+      { id: 'gmail',    name: 'Gmail',    bg: 'linear-gradient(145deg,#ffffff,#e2e8f0)', glow: '#EF4444', icon: 'mail',    home: true, badge: 3, recentRank: 4 },
+      { id: 'homeapp',  name: 'Home',     bg: 'linear-gradient(145deg,#0ea5e9,#0369a1)', glow: '#38BDF8', icon: 'home',    home: false },
+      { id: 'hulu',     name: 'Hulu',     bg: 'linear-gradient(145deg,#0c2b22,#071a15)', glow: '#1CE783', icon: 'hulu',    home: true, recentRank: 7 },
+      { id: 'insta',    name: 'Instagram',bg: 'linear-gradient(135deg,#f58529,#dd2a7b 55%,#8134af)', glow: '#F43F5E', icon: 'ig', home: true, badge: 5, recentRank: 5 },
+      { id: 'notes',    name: 'Keep',     bg: 'linear-gradient(145deg,#facc15,#ca8a04)', glow: '#FACC15', icon: 'note',    home: false },
+      { id: 'maps',     name: 'Maps',     bg: 'linear-gradient(145deg,#10b981,#047857)', glow: '#34D399', icon: 'pin',     home: true },
+      { id: 'messages', name: 'Messages', bg: 'linear-gradient(145deg,#1d7bf5,#0f4ec2)', glow: '#3B82F6', icon: 'chat',    home: true, recentRank: 2 },
+      { id: 'netflix',  name: 'Netflix',  bg: 'linear-gradient(145deg,#171717,#000000)', glow: '#FF1F2D', icon: 'netflix', home: true },
+      { id: 'phone',    name: 'Phone',    bg: 'linear-gradient(145deg,#22c55e,#15803d)', glow: '#22C55E', icon: 'phone',   home: true },
+      { id: 'photos',   name: 'Photos',   bg: 'linear-gradient(145deg,#f8fafc,#dbeafe)', glow: '#F59E0B', icon: 'photos',  home: true },
+      { id: 'plex',     name: 'Plex',     bg: 'linear-gradient(145deg,#27272a,#111113)', glow: '#E5A00D', icon: 'plex',    home: true },
+      { id: 'reddit',   name: 'Reddit',   bg: 'linear-gradient(145deg,#ff4500,#c23600)', glow: '#FB923C', icon: 'chat',    home: false },
+      { id: 'settings', name: 'Settings', bg: 'linear-gradient(145deg,#475569,#1e293b)', glow: '#CBD5E1', icon: 'gear',    home: false },
+      { id: 'slack',    name: 'Slack',    bg: 'linear-gradient(145deg,#4A154B,#2c0a2d)', glow: '#E879F9', icon: 'hash',    home: false },
+      { id: 'spotify',  name: 'Spotify',  bg: 'linear-gradient(145deg,#1DB954,#117a36)', glow: '#1ED760', icon: 'music',   home: true, recentRank: 3 },
+      { id: 'stremio',  name: 'Stremio',  bg: 'linear-gradient(145deg,#1e1b4b,#0f172a)', glow: '#6366F1', icon: 'play',    home: false },
+      { id: 'teams',    name: 'Teams',    bg: 'linear-gradient(145deg,#6264A7,#3e4082)', glow: '#818CF8', icon: 'teams',   home: true, badge: 2, recentRank: 1 },
+      { id: 'wallet',   name: 'Wallet',   bg: 'linear-gradient(145deg,#1e293b,#0f172a)', glow: '#34D399', icon: 'card',    home: false },
+      { id: 'youtube',  name: 'YouTube',  bg: 'linear-gradient(145deg,#ffffff,#e5e7eb)', glow: '#FF1F2D', icon: 'yt',      home: true, recentRank: 6 },
+    ];
+
+    const HOME_ORDER = [
+      'messages','phone','chrome','camera',
+      'gmail','teams','calendar','maps',
+      'spotify','youtube','netflix','disney',
+      'insta','photos','plex','hulu'
+    ];
+    const PAGE2_ORDER = ['stremio','slack','reddit','notes','homeapp','wallet','clock','settings'];
+
+    const appById = Object.fromEntries(ALL_APPS.map(a => [a.id, a]));
+    const SUGGESTED_APPS = ALL_APPS
+      .filter(a => a.recentRank)
+      .sort((a, b) => a.recentRank - b.recentRank); // Exact 8 apps
+
+    const CATCHUP_ITEMS = [
+      { id: 'c1', cat: 'work',   app: 'Teams',        color: '#818CF8', time: '4m ago',  badge: 'T',  title: 'Product Design · Sarah Chen', body: 'Dropped the updated Q1 deck — can you sanity check slide 6 before tomorrow?' },
+      { id: 'c2', cat: 'work',   app: 'Gmail',        color: '#EF4444', time: '18m ago', badge: 'M',  title: 'Flight Confirmation · Delta', body: 'Check-in opens in 2 hours for SEA → SFO. Gate B14 assigned.' },
+      { id: 'c3', cat: 'social', app: 'Instagram',    color: '#F43F5E', time: '32m ago', badge: 'IG', title: '3 new DMs · Alex + 2 others', body: 'Alex sent a reel: "This OLED living room setup is unreal..."' },
+      { id: 'c4', cat: 'news',   app: 'News · Tech',  color: '#38BDF8', time: '1h ago',  badge: 'N',  title: 'Android 17 preview brings richer blur & per-app accent APIs', body: 'The Verge · 3 min read' },
+      { id: 'c5', cat: 'news',   app: 'News · Local', color: '#34D399', time: '2h ago',  badge: 'W',  title: 'Clear skies tonight, crisp 41° low ahead of weekend warming', body: 'Local Brief · 2 min read' },
+    ];
+
+    // ---------- Crisp Inline Glyphs ----------
+    function renderGlyph(app, size = 21) {
+      const s = size;
+      switch (app.icon) {
+        case 'yt':
+          return `<div style="display:flex;align-items:center;justify-content:center;width:${s+9}px;height:${s-1}px;border-radius:6px;background:#FF0000;"><svg width="10" height="10" viewBox="0 0 12 12"><polygon points="4,2 10,6 4,10" fill="#fff"/></svg></div>`;
+        case 'netflix':
+          return `<span style="font-weight:900;font-size:${s+2}px;color:#E50914;letter-spacing:-1px;font-family:Georgia,serif;">N</span>`;
+        case 'disney':
+          return `<span style="font-weight:800;font-size:${Math.round(s*0.66)}px;color:#fff;font-style:italic;">D+</span>`;
+        case 'hulu':
+          return `<span style="font-weight:900;font-size:${Math.round(s*0.60)}px;color:#1CE783;letter-spacing:-0.4px;">hulu</span>`;
+        case 'plex':
+          return `<span style="font-weight:900;font-size:${Math.round(s*0.60)}px;color:#fff;letter-spacing:-0.4px;">pl<span style="color:#E5A00D">e</span>x</span>`;
+        case 'teams':
+          return `<span style="font-weight:800;font-size:${s}px;color:#fff;">T</span>`;
+        case 'mail':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M4 6h16v12H4z" stroke="#EA4335" stroke-width="2.2"/><path d="M4 7l8 6 8-6" stroke="#EA4335" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        case 'cal':
+          return `<span style="font-weight:800;font-size:${Math.round(s*0.84)}px;color:#fff;">28</span>`;
+        case 'music':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M5 9.5c4.5-1.4 9.5-1.1 14 1.1M6.5 13.5c3.6-1 7.6-.8 11 .9M8 17.2c2.7-.7 5.7-.5 8.2.7" stroke="#081c0f" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+        case 'ig':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="5" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.6" stroke="#fff" stroke-width="2"/><circle cx="17.2" cy="6.8" r="1.1" fill="#fff"/></svg>`;
+        case 'chat':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H10l-4.5 3.5V6.5z" fill="rgba(255,255,255,0.92)"/></svg>`;
+        case 'phone':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.6 4.5h3.1l1.4 3.8-1.9 1.6a12.5 12.5 0 0 0 4.9 4.9l1.6-1.9 3.8 1.4v3.1a2 2 0 0 1-2.2 2C10.5 18.8 5.2 13.5 4.6 6.7a2 2 0 0 1 2-2.2z" fill="#fff"/></svg>`;
+        case 'globe':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#0284c7" stroke-width="2.2"/><circle cx="12" cy="12" r="3.2" fill="#0284c7"/></svg>`;
+        case 'camera':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6.5" width="17" height="12" rx="3" stroke="#e2e8f0" stroke-width="2"/><circle cx="12" cy="12.5" r="3.2" stroke="#e2e8f0" stroke-width="2"/></svg>`;
+        case 'pin':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M12 21s6-5.6 6-11a6 6 0 1 0-12 0c0 5.4 6 11 6 11z" stroke="#fff" stroke-width="2.1"/><circle cx="12" cy="10" r="2.2" fill="#fff"/></svg>`;
+        case 'photos':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="7.5" r="3.5" fill="#EF4444"/><circle cx="16.5" cy="12" r="3.5" fill="#F59E0B"/><circle cx="12" cy="16.5" r="3.5" fill="#10B981"/><circle cx="7.5" cy="12" r="3.5" fill="#3B82F6"/></svg>`;
+        case 'drive':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M8.5 5h7l5 9h-7L8.5 5z" fill="#FACC15"/><path d="M3.5 14l5-9 3.5 6-5 9-3.5-6z" fill="#22C55E"/><path d="M7 20l3.5-6h10l-3.5 6H7z" fill="#3B82F6"/></svg>`;
+        case 'play':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><polygon points="8,5 19,12 8,19" fill="#818CF8"/></svg>`;
+        case 'hash':
+          return `<span style="font-weight:900;font-size:${s}px;color:#F0ABFC;">#</span>`;
+        case 'note':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M9 18h6M10 21h4M12 4a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V17h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 4z" stroke="#422006" stroke-width="2" stroke-linecap="round"/></svg>`;
+        case 'home':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M4 11l8-6.5L20 11v8.5h-5.5v-5h-5v5H4V11z" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+        case 'card':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="#34D399" stroke-width="2"/><path d="M3.5 10.5h17" stroke="#34D399" stroke-width="2"/></svg>`;
+        case 'clock':
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#C4B5FD" stroke-width="2"/><path d="M12 7.5V12l3 2" stroke="#C4B5FD" stroke-width="2" stroke-linecap="round"/></svg>`;
+        default:
+          return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.2" stroke="#e2e8f0" stroke-width="2"/><circle cx="12" cy="12" r="7.5" stroke="#e2e8f0" stroke-width="1.8" stroke-dasharray="3 3"/></svg>`;
+      }
+    }
+
+    // ---------- App State ----------
+    const state = {
+      layout: 'dual',          // 'dual' (Home + All Apps) | 'single'
+      singleScreen: 'home',    // 'catchup' | 'home' | 'right' | 'allapps'
+      intensity: 'subtle',     // 'subtle' | 'medium' | 'vivid'
+      unreadBoost: true,
+      dockTray: false,
+      headerState: 'ping',     // 'calm' | 'ping' | 'music'
+      wallpaper: 'pine',       // 'pine' | 'aurora' | 'ember'
+      recentReturnId: null,    // app currently showing "return-home flare"
+      musicPlaying: true,
+      catchupFilter: 'all',
+      catchupGlow: '#818CF8',
+      dismissedCatchup: new Set(),
+      searchQuery: '',
+      drawerFocusedId: 'teams',
+      drawerGlow: '#818CF8',
+      activeLetter: null,
+      pinnedSet: new Set(ALL_APPS.filter(a => a.home).map(a => a.id))
+    };
+
+    function statusBarHtml() {
+      return `
+        <div class="relative z-20 flex items-center justify-between px-6 pt-3 pb-1 text-[11px] font-semibold tracking-tight text-white/90">
+          <span>9:15</span>
+          <div class="punch-hole"></div>
+          <div class="flex items-center gap-1.5">
+            <svg width="12" height="10" viewBox="0 0 14 10" fill="currentColor"><rect x="0" y="6" width="2.4" height="4" rx="0.6"/><rect x="3.5" y="4" width="2.4" height="6" rx="0.6"/><rect x="7" y="2" width="2.4" height="8" rx="0.6"/><rect x="10.5" y="0" width="2.4" height="10" rx="0.6"/></svg>
+            <span>5G</span>
+            <div class="w-4 h-2.5 rounded-[3px] border border-white/80 p-[1px] flex items-center"><div class="w-2.5 h-full bg-white rounded-[1px]"></div></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function headerPillHtml() {
+      const wpGlow = state.wallpaper === 'pine' ? 'rgba(45, 212, 191, 0.45)'
+        : state.wallpaper === 'aurora' ? 'rgba(99, 102, 241, 0.5)'
+        : 'rgba(251, 146, 60, 0.45)';
+
+      if (state.headerState === 'music') {
+        return `
+          <div class="px-4 pt-3 space-y-2.5 relative z-20">
+            <div class="flex items-center justify-between gap-2">
+              <div class="glow-pill rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[12px] font-semibold" style="--pill-glow:${wpGlow}">
+                <span class="text-amber-300">☾</span>
+                <span>43°</span>
+                <span class="opacity-40">|</span>
+                <span class="text-white/90">Mon, Dec 28</span>
+              </div>
+              <button data-nav="catchup" class="glow-pill rounded-full px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer" style="--pill-glow:rgba(129,140,248,0.55)">
+                <span class="w-2 h-2 rounded-full bg-indigo-400 pulse-dot"></span>
+                <span>${CATCHUP_ITEMS.length - state.dismissedCatchup.size}</span>
+              </button>
+            </div>
+            <div class="glow-pill rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5" style="--pill-glow:rgba(30,215,96,0.58);border-color:rgba(134,239,172,0.68);">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:linear-gradient(145deg,#1DB954,#117a36);box-shadow:0 0 12px rgba(30,215,96,0.65);">
+                  ${renderGlyph({ icon: 'music' }, 16)}
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[12px] font-semibold text-white truncate leading-tight">Midnight City</div>
+                  <div class="text-[10.5px] text-emerald-200/85 truncate">M83 · Spotify</div>
+                </div>
+              </div>
+              <button data-action="toggle-music" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white text-[11px] cursor-pointer shrink-0">
+                ${state.musicPlaying ? '❚❚' : '▶'}
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.headerState === 'ping') {
+        return `
+          <div class="px-4 pt-3 space-y-2.5 relative z-20">
+            <div class="flex items-center justify-between gap-2">
+              <div class="glow-pill rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[12px] font-semibold" style="--pill-glow:${wpGlow}">
+                <span class="text-amber-300">☾</span>
+                <span>43°</span>
+                <span class="opacity-40">|</span>
+                <span>9:15</span>
+              </div>
+              <div class="text-[11px] text-white/75 font-medium pr-1">Mon, Dec 28</div>
+            </div>
+            <button data-nav="catchup" class="w-full text-left glow-pill rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 cursor-pointer" style="--pill-glow:rgba(129,140,248,0.62);border-color:rgba(199,210,254,0.68);">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 text-[11px] font-bold text-white" style="background:#6264A7;box-shadow:0 0 12px #818CF8;">T</div>
+                <div class="min-w-0">
+                  <div class="text-[11.5px] font-semibold text-white truncate">Teams · 2 new in Catch Up</div>
+                  <div class="text-[10px] text-indigo-100/80 truncate">Sarah: "Can you check slide 6?"</div>
+                </div>
+              </div>
+              <span class="text-[11px] text-indigo-200 font-semibold shrink-0">←</span>
+            </button>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="px-4 pt-4 relative z-20 flex flex-col items-start gap-1.5">
+          <div class="glow-pill rounded-full px-4 py-1.5 flex items-center gap-2.5 text-[13px] font-semibold" style="--pill-glow:${wpGlow}">
+            <span class="text-amber-300 text-sm">☾</span>
+            <span>43° Clear</span>
+            <span class="opacity-40">|</span>
+            <span>Mon, Dec 28</span>
+          </div>
+          <div class="pl-1.5 pt-1 text-[44px] font-light tracking-tight leading-none text-white" style="text-shadow:0 4px 20px rgba(0,0,0,0.45);">9:15</div>
+        </div>
+      `;
+    }
+
+    function renderHomeScreen() {
+      const returnApp = state.recentReturnId ? appById[state.recentReturnId] : null;
+      const ambientShadow = returnApp
+        ? `inset 0 0 42px ${returnApp.glow}55, inset 0 0 14px ${returnApp.glow}85`
+        : state.headerState === 'music'
+          ? 'inset 0 0 28px rgba(30,215,96,0.22)'
+          : state.headerState === 'ping'
+            ? 'inset 0 0 28px rgba(129,140,248,0.22)'
+            : 'inset 0 0 26px rgba(45,212,191,0.14)';
+
+      const gridContent = `
+        <div class="grid grid-cols-4 gap-3">
+          ${HOME_ORDER.map(id => {
+            const app = appById[id];
+            const isRecent = state.recentReturnId === app.id;
+            const hasUnread = state.unreadBoost && Boolean(app.badge);
+            return `
+              <div class="flex flex-col items-center gap-1">
+                <button
+                  data-home-app="${app.id}"
+                  class="app-tile w-[56px] h-[52px] ${hasUnread ? 'has-unread' : ''} ${isRecent ? 'is-recent-return' : ''}"
+                  style="background:${app.bg};--app-glow:${app.glow};">
+                  ${renderGlyph(app, 21)}
+                  ${app.badge ? `<span class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white" style="background:${app.glow};box-shadow:0 0 8px ${app.glow};">${app.badge}</span>` : ''}
+                </button>
+                <span class="text-[9.5px] font-medium text-white/85 truncate max-w-[60px]" style="text-shadow:0 1px 4px rgba(0,0,0,0.85);">${app.name}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      return `
+        <div class="wp-layer wp-${state.wallpaper}"></div>
+        <div class="ambient-edge" style="box-shadow:${ambientShadow}"></div>
+        <div class="relative z-10 h-full flex flex-col justify-between">
+          <div>
+            ${statusBarHtml()}
+            ${headerPillHtml()}
+          </div>
+
+          <div class="px-3.5 pb-3 space-y-2.5 glow-${state.intensity}">
+            <div class="${state.dockTray ? 'frosted-tray' : 'px-0.5'}">
+              ${returnApp ? `<div class="flex items-center justify-between pb-2 px-0.5 text-[10px] text-white/85"><span>Returned from <strong>${returnApp.name}</strong></span><button data-clear-return class="underline opacity-75 hover:opacity-100 cursor-pointer">Clear flare</button></div>` : ''}
+              ${gridContent}
+            </div>
+
+            <!-- Page Dots + Swipe-Up Pill -->
+            <div class="pt-0.5 flex flex-col items-center gap-2">
+              <div class="flex items-center gap-2">
+                <button data-nav="catchup" title="Catch Up" class="w-1.5 h-1.5 rounded-full bg-indigo-300/65 hover:bg-indigo-300 cursor-pointer"></button>
+                <span class="w-4 h-1.5 rounded-full bg-white shadow"></span>
+                <button data-nav="right" title="Page 2" class="w-1.5 h-1.5 rounded-full bg-white/40 hover:bg-white/80 cursor-pointer"></button>
+              </div>
+              <button data-nav="allapps" class="w-24 h-1 rounded-full bg-white/55 hover:bg-white transition cursor-pointer" title="Open All Apps"></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAllAppsScreen() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const filteredAlpha = ALL_APPS
+        .filter(a => !q || a.name.toLowerCase().includes(q))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      // Determine active border glow:
+      // If searching, top match drives the glow; otherwise focused/recent app drives it.
+      const effectiveGlow = q && filteredAlpha.length > 0
+        ? filteredAlpha[0].glow
+        : state.drawerGlow;
+
+      // Build unique available first letters for A–Z rail
+      const letters = [...new Set(ALL_APPS.map(a => a.name[0].toUpperCase()))].sort();
+
+      return `
+        <div class="wp-layer wp-${state.wallpaper} wp-blurred"></div>
+        <div class="relative z-10 h-full flex flex-col">
+          ${statusBarHtml()}
+          <div class="flex-1 p-3 pt-2 min-h-0 flex">
+            <div class="glow-panel flex-1 flex flex-col p-3.5 min-h-0" style="--panel-glow:${effectiveGlow};">
+
+              <!-- Compact Header + Frosted Search Bar -->
+              <div class="space-y-2.5 pb-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-lg border border-white/45 bg-white/15 flex items-center justify-center" style="box-shadow:0 0 12px ${effectiveGlow}99;">
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="white"><rect x="1" y="1" width="3.5" height="3.5" rx="0.8"/><rect x="6.25" y="1" width="3.5" height="3.5" rx="0.8"/><rect x="11.5" y="1" width="3.5" height="3.5" rx="0.8"/><rect x="1" y="6.25" width="3.5" height="3.5" rx="0.8"/><rect x="6.25" y="6.25" width="3.5" height="3.5" rx="0.8"/><rect x="11.5" y="6.25" width="3.5" height="3.5" rx="0.8"/><rect x="1" y="11.5" width="3.5" height="3.5" rx="0.8"/><rect x="6.25" y="11.5" width="3.5" height="3.5" rx="0.8"/><rect x="11.5" y="11.5" width="3.5" height="3.5" rx="0.8"/></svg>
+                    </div>
+                    <div>
+                      <div class="text-[13.5px] font-bold leading-tight text-white">All apps · ${ALL_APPS.length}</div>
+                      <div class="text-[8.5px] uppercase tracking-wider text-white/65">Hold to pin · A–Z rail</div>
+                    </div>
+                  </div>
+                  ${state.layout === 'single' ? `<button data-nav="home" class="text-[10.5px] px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer">Close</button>` : `<span class="text-[10px] text-white/65">9:15</span>`}
+                </div>
+
+                <!-- Live Frosted Search -->
+                <div class="relative">
+                  <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-white/60 pointer-events-none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/></svg>
+                  <input
+                    id="drawerSearchInput"
+                    type="text"
+                    value="${state.searchQuery.replace(/"/g, '&quot;')}"
+                    placeholder="Search apps (try 'hulu' or 'spo')..."
+                    class="drawer-search w-full rounded-full pl-8 pr-7 py-1.5 text-[11.5px]"
+                  />
+                  ${q ? `<button id="clearSearchBtn" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/75 hover:text-white text-xs cursor-pointer">✕</button>` : ''}
+                </div>
+              </div>
+
+              <!-- Body: Scrollable 8 Suggested + A-Z Grid + Right Letter Scrubber -->
+              <div class="flex-1 min-h-0 flex gap-1.5">
+                <div id="drawerScroll" class="flex-1 overflow-y-auto no-scrollbar space-y-3.5 pr-1">
+
+                  ${!q ? `
+                    <!-- 8 Suggested / Recently Used -->
+                    <div>
+                      <div class="flex items-center justify-between mb-2">
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-white/75">Suggested · Recently used</span>
+                        <span class="text-[9.5px] text-white/50">8</span>
+                      </div>
+                      <div class="grid grid-cols-4 gap-2">
+                        ${SUGGESTED_APPS.map(app => {
+                          const focused = state.drawerFocusedId === app.id;
+                          const pinned = state.pinnedSet.has(app.id);
+                          return `
+                            <div class="flex flex-col items-center gap-1">
+                              <button
+                                data-drawer-app="${app.id}"
+                                class="drawer-tile w-[48px] h-[44px] ${focused ? 'is-focused' : ''}"
+                                style="background:${app.bg};--app-glow:${app.glow};">
+                                ${renderGlyph(app, 18)}
+                              </button>
+                              <span class="text-[8.8px] text-white/85 truncate max-w-[52px]">${pinned ? '• ' : ''}${app.name}</span>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+
+                    <div class="border-t border-white/15"></div>
+                  ` : ''}
+
+                  <!-- A–Z Alphabetical -->
+                  <div>
+                    <div class="flex items-center justify-between mb-2">
+                      <span class="text-[10px] uppercase tracking-wider font-semibold text-white/75">${q ? `Matches (${filteredAlpha.length})` : 'All apps · A–Z'}</span>
+                      ${state.activeLetter && !q ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/20 text-white">${state.activeLetter}</span>` : ''}
+                    </div>
+                    ${filteredAlpha.length ? `
+                      <div class="grid grid-cols-4 gap-2">
+                        ${filteredAlpha.map((app, idx) => {
+                          const letter = app.name[0].toUpperCase();
+                          const focused = (q && idx === 0) || (!q && state.drawerFocusedId === app.id);
+                          const pinned = state.pinnedSet.has(app.id);
+                          const dimmed = state.activeLetter && !q && letter !== state.activeLetter;
+                          return `
+                            <div data-letter="${letter}" class="flex flex-col items-center gap-1 transition-opacity ${dimmed ? 'opacity-35' : 'opacity-100'}">
+                              <button
+                                data-drawer-app="${app.id}"
+                                class="drawer-tile w-[48px] h-[44px] ${focused ? 'is-focused' : ''}"
+                                style="background:${app.bg};--app-glow:${app.glow};">
+                                ${renderGlyph(app, 18)}
+                              </button>
+                              <span class="text-[8.8px] text-white/85 truncate max-w-[52px]">${pinned ? '• ' : ''}${app.name}</span>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    ` : `<div class="text-center py-8 text-[11px] text-white/60">No apps match "${state.searchQuery}"</div>`}
+                  </div>
+                </div>
+
+                <!-- Slim A–Z Fast-Scrubber Rail -->
+                ${!q ? `
+                  <div class="flex flex-col items-center justify-center gap-[1px] pl-0.5 py-1">
+                    ${letters.map(l => {
+                      const active = state.activeLetter === l;
+                      return `<button data-rail-letter="${l}" class="w-4 h-4 rounded text-[8.5px] font-bold flex items-center justify-center cursor-pointer transition ${active ? 'bg-white text-slate-900 scale-110' : 'text-white/55 hover:text-white'}">${l}</button>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCatchUpScreen() {
+      const items = CATCHUP_ITEMS
+        .filter(i => !state.dismissedCatchup.has(i.id))
+        .filter(i => state.catchupFilter === 'all' || i.cat === state.catchupFilter);
+
+      return `
+        <div class="wp-layer wp-${state.wallpaper} wp-blurred"></div>
+        <div class="relative z-10 h-full flex flex-col">
+          ${statusBarHtml()}
+          <div class="flex-1 p-3 pt-2 min-h-0 flex">
+            <div class="glow-panel flex-1 flex flex-col p-3.5 min-h-0" style="--panel-glow:${state.catchupGlow};">
+              <div class="flex items-center justify-between gap-2 pb-2.5">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl flex items-center justify-center text-white text-xs font-bold" style="background:${state.catchupGlow};box-shadow:0 0 14px ${state.catchupGlow};">✦</div>
+                  <div>
+                    <div class="text-[14px] font-bold leading-tight text-white">Catch up</div>
+                    <div class="text-[9px] uppercase tracking-wider text-white/65">Teams · Mail · Social · News</div>
+                  </div>
+                </div>
+                <button data-nav="home" class="text-[10.5px] px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer">Home →</button>
+              </div>
+
+              <div class="flex items-center gap-1.5 pb-2.5 overflow-x-auto no-scrollbar">
+                ${[
+                  { id: 'all', label: `All (${CATCHUP_ITEMS.length - state.dismissedCatchup.size})`, color: '#818CF8' },
+                  { id: 'work', label: 'Work', color: '#818CF8' },
+                  { id: 'social', label: 'Social', color: '#F43F5E' },
+                  { id: 'news', label: 'News', color: '#38BDF8' },
+                ].map(f => {
+                  const active = state.catchupFilter === f.id;
+                  return `<button data-cu-filter="${f.id}" data-cu-color="${f.color}" class="px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer transition shrink-0 ${active ? 'bg-white text-slate-900' : 'bg-white/12 text-white/80 hover:bg-white/20'}" style="${active ? `box-shadow:0 0 14px ${f.color};` : ''}">${f.label}</button>`;
+                }).join('')}
+              </div>
+
+              <div class="flex-1 overflow-y-auto no-scrollbar space-y-2 pr-0.5">
+                ${items.length ? items.map(item => `
+                  <div data-cu-card="${item.id}" data-cu-color="${item.color}" class="sub-glass w-full text-left rounded-2xl p-2.5 cursor-pointer" style="--card-glow:${item.color};">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-4 h-4 rounded-md text-[9px] font-bold flex items-center justify-center text-white" style="background:${item.color};box-shadow:0 0 8px ${item.color};">${item.badge}</span>
+                        <span class="text-[10px] font-semibold text-white/90">${item.app}</span>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <span class="text-[9.5px] text-white/55">${item.time}</span>
+                        <button data-cu-dismiss="${item.id}" title="Mark caught up" class="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/25 text-white/80 cursor-pointer">✓</button>
+                      </div>
+                    </div>
+                    <div class="text-[11.5px] font-semibold text-white leading-snug">${item.title}</div>
+                    <div class="text-[10.5px] text-white/75 leading-snug mt-0.5">${item.body}</div>
+                  </div>
+                `).join('') : `
+                  <div class="text-center py-12 space-y-2">
+                    <div class="text-sm font-semibold text-white">All caught up ✦</div>
+                    <button data-cu-reset class="text-[11px] px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer">Restore demo items</button>
+                  </div>
+                `}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRightPage() {
+      return `
+        <div class="wp-layer wp-${state.wallpaper}"></div>
+        <div class="ambient-edge" style="box-shadow:inset 0 0 32px rgba(56,189,248,0.22)"></div>
+        <div class="relative z-10 h-full flex flex-col justify-between">
+          <div>
+            ${statusBarHtml()}
+            <div class="px-4 pt-3">
+              <div class="glow-panel rounded-3xl p-3.5" style="--panel-glow:#38BDF8;">
+                <div class="flex items-start justify-between">
+                  <div>
+                    <div class="text-[10px] uppercase tracking-wider text-sky-200/80 font-semibold">Weather · Tonight</div>
+                    <div class="flex items-baseline gap-2 mt-0.5">
+                      <span class="text-3xl font-light text-white">43°</span>
+                      <span class="text-xs text-white/80">Clear · H 51° L 38°</span>
+                    </div>
+                  </div>
+                  <div class="w-9 h-9 rounded-full flex items-center justify-center text-lg bg-amber-300/20 border border-amber-200/40" style="box-shadow:0 0 16px rgba(251,191,36,0.45);">☾</div>
+                </div>
+                <div class="grid grid-cols-5 gap-1.5 mt-3 pt-2.5 border-t border-white/15 text-center text-[10px]">
+                  ${[['10p','☾','42°'],['11p','☾','40°'],['12a','☁','39°'],['Tue','☀','52°'],['Wed','⛅','49°']].map(([t,ic,d]) => `
+                    <div class="rounded-xl py-1 bg-white/8">
+                      <div class="text-white/60">${t}</div>
+                      <div class="my-0.5 text-xs">${ic}</div>
+                      <div class="font-semibold text-white">${d}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-3.5 pb-3 space-y-2.5 glow-${state.intensity}">
+            <div class="${state.dockTray ? 'frosted-tray' : 'px-0.5'}">
+              <div class="grid grid-cols-4 gap-3">
+                ${PAGE2_ORDER.map(id => {
+                  const app = appById[id];
+                  const isRecent = state.recentReturnId === app.id;
+                  return `
+                    <div class="flex flex-col items-center gap-1">
+                      <button data-home-app="${app.id}" class="app-tile w-[56px] h-[52px] ${isRecent ? 'is-recent-return' : ''}" style="background:${app.bg};--app-glow:${app.glow};">
+                        ${renderGlyph(app, 20)}
+                      </button>
+                      <span class="text-[9.5px] font-medium text-white/85 truncate max-w-[60px]">${app.name}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="pt-0.5 flex flex-col items-center gap-2">
+              <div class="flex items-center gap-2">
+                <button data-nav="catchup" class="w-1.5 h-1.5 rounded-full bg-indigo-300/60 cursor-pointer"></button>
+                <button data-nav="home" class="w-1.5 h-1.5 rounded-full bg-white/45 hover:bg-white cursor-pointer"></button>
+                <span class="w-4 h-1.5 rounded-full bg-white shadow"></span>
+              </div>
+              <button data-nav="allapps" class="w-24 h-1 rounded-full bg-white/55 hover:bg-white transition cursor-pointer"></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function phoneCard(title, subtitle, innerHtml) {
+      return `
+        <div class="flex flex-col items-center gap-2.5">
+          <div class="text-center">
+            <div class="text-sm font-semibold text-[var(--foreground)]">${title}</div>
+            <div class="text-xs text-[var(--muted-foreground)]">${subtitle}</div>
+          </div>
+          <div class="phone-shell">
+            <div class="phone-screen">${innerHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render(preserveSearchFocus = false) {
+      const stage = document.getElementById('stage');
+      const prevScroll = document.getElementById('drawerScroll')?.scrollTop || 0;
+      const selStart = document.getElementById('drawerSearchInput')?.selectionStart;
+
+      if (state.layout === 'dual') {
+        const cap = state.intensity[0].toUpperCase() + state.intensity.slice(1);
+        stage.innerHTML =
+          phoneCard(
+            'Home · Refined Glow Halos',
+            `${cap} OLED halos${state.unreadBoost ? ' + bright unread boost' : ''}`,
+            renderHomeScreen()
+          ) +
+          phoneCard(
+            'All Apps · 8 Suggested → A–Z',
+            'Search or scrub A–Z to shift border glow',
+            renderAllAppsScreen()
+          );
+      } else {
+        const meta = {
+          catchup: ['← Catch Up', 'Live Teams, Mail, Social & News digest', renderCatchUpScreen()],
+          home:    ['Home · Refined Glow Halos', 'Tap any icon to preview return-home flare', renderHomeScreen()],
+          right:   ['Page 2 →', 'Built-in Glow Weather card + extra apps', renderRightPage()],
+          allapps: ['↑ All Apps', '8 Suggested / Recent → Alphabetical A–Z', renderAllAppsScreen()],
+        }[state.singleScreen];
+        stage.innerHTML = phoneCard(meta[0], meta[1], meta[2]);
+      }
+
+      // Restore drawer scroll & search caret if typing
+      const newScroll = document.getElementById('drawerScroll');
+      if (newScroll) newScroll.scrollTop = prevScroll;
+      if (preserveSearchFocus) {
+        const input = document.getElementById('drawerSearchInput');
+        if (input) {
+          input.focus();
+          if (typeof selStart === 'number') input.setSelectionRange(selStart, selStart);
+        }
+      }
+
+      // Sync toolbar button states
+      const dualBtn = document.getElementById('viewDual');
+      const singleBtn = document.getElementById('viewSingle');
+      dualBtn.className = state.layout === 'dual'
+        ? 'px-3 py-1.5 rounded-lg transition cursor-pointer bg-[var(--primary)] text-[var(--primary-foreground)]'
+        : 'px-3 py-1.5 rounded-lg transition cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      singleBtn.className = state.layout === 'single'
+        ? 'px-3 py-1.5 rounded-lg transition cursor-pointer bg-[var(--primary)] text-[var(--primary-foreground)]'
+        : 'px-3 py-1.5 rounded-lg transition cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+
+      document.querySelectorAll('.int-btn').forEach(btn => {
+        const active = btn.dataset.intensity === state.intensity;
+        btn.className = active
+          ? 'int-btn px-2.5 py-1 rounded-md cursor-pointer transition bg-[var(--primary)] text-[var(--primary-foreground)] font-medium'
+          : 'int-btn px-2.5 py-1 rounded-md cursor-pointer transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      });
+
+      document.querySelectorAll('.scr-btn').forEach(btn => {
+        const active = state.layout === 'single' && btn.dataset.screen === state.singleScreen;
+        btn.className = active
+          ? 'scr-btn px-2.5 py-1 rounded-lg border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer transition font-medium'
+          : 'scr-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer transition';
+      });
+
+      const readout = document.getElementById('statusReadout');
+      const cap = state.intensity[0].toUpperCase() + state.intensity.slice(1);
+      readout.textContent = `Halos: ${cap} · Drawer glow: ${state.drawerGlow}`;
+
+      bindEvents();
+    }
+
+    function bindEvents() {
+      // Navigation buttons inside phones
+      document.querySelectorAll('[data-nav]').forEach(el => {
+        el.onclick = () => {
+          state.layout = 'single';
+          state.singleScreen = el.dataset.nav;
+          render();
+        };
+      });
+
+      // Home tile tap -> simulate return-home flare
+      document.querySelectorAll('[data-home-app]').forEach(el => {
+        el.onclick = () => {
+          const id = el.dataset.homeApp;
+          state.recentReturnId = state.recentReturnId === id ? null : id;
+          render();
+        };
+      });
+
+      document.querySelectorAll('[data-clear-return]').forEach(el => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          state.recentReturnId = null;
+          render();
+        };
+      });
+
+      document.querySelectorAll('[data-action="toggle-music"]').forEach(el => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          state.musicPlaying = !state.musicPlaying;
+          render();
+        };
+      });
+
+      // All Apps search
+      const searchInput = document.getElementById('drawerSearchInput');
+      if (searchInput) {
+        searchInput.oninput = (e) => {
+          state.searchQuery = e.target.value;
+          state.activeLetter = null;
+          render(true);
+        };
+      }
+      const clearBtn = document.getElementById('clearSearchBtn');
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          state.searchQuery = '';
+          render(true);
+        };
+      }
+
+      // All Apps tiles (click focuses & shifts border glow; double-click toggles home pin dot)
+      document.querySelectorAll('[data-drawer-app]').forEach(el => {
+        el.onclick = () => {
+          const id = el.dataset.drawerApp;
+          const app = appById[id];
+          state.drawerFocusedId = id;
+          state.drawerGlow = app.glow;
+          render();
+        };
+        el.ondblclick = () => {
+          const id = el.dataset.drawerApp;
+          if (state.pinnedSet.has(id)) state.pinnedSet.delete(id);
+          else state.pinnedSet.add(id);
+          render();
+        };
+      });
+
+      // A–Z Scrubber Rail
+      document.querySelectorAll('[data-rail-letter]').forEach(el => {
+        el.onclick = () => {
+          const letter = el.dataset.railLetter;
+          if (state.activeLetter === letter) {
+            state.activeLetter = null;
+            render();
+            return;
+          }
+          state.activeLetter = letter;
+          const firstMatch = ALL_APPS
+            .slice()
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .find(a => a.name[0].toUpperCase() === letter);
+          if (firstMatch) {
+            state.drawerFocusedId = firstMatch.id;
+            state.drawerGlow = firstMatch.glow;
+          }
+          render();
+          const target = document.querySelector(`#drawerScroll [data-letter="${letter}"]`);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+      });
+
+      // Catch Up interactions
+      document.querySelectorAll('[data-cu-filter]').forEach(el => {
+        el.onclick = () => {
+          state.catchupFilter = el.dataset.cuFilter;
+          state.catchupGlow = el.dataset.cuColor;
+          render();
+        };
+      });
+      document.querySelectorAll('[data-cu-card]').forEach(el => {
+        el.onclick = () => {
+          state.catchupGlow = el.dataset.cuColor;
+          render();
+        };
+      });
+      document.querySelectorAll('[data-cu-dismiss]').forEach(el => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          state.dismissedCatchup.add(el.dataset.cuDismiss);
+          render();
+        };
+      });
+      document.querySelectorAll('[data-cu-reset]').forEach(el => {
+        el.onclick = () => {
+          state.dismissedCatchup.clear();
+          render();
+        };
+      });
+    }
+
+    // Toolbar static listeners
+    document.getElementById('viewDual').onclick = () => { state.layout = 'dual'; render(); };
+    document.getElementById('viewSingle').onclick = () => { state.layout = 'single'; render(); };
+
+    document.querySelectorAll('.int-btn').forEach(btn => {
+      btn.onclick = () => { state.intensity = btn.dataset.intensity; render(); };
+    });
+
+    document.querySelectorAll('.scr-btn').forEach(btn => {
+      btn.onclick = () => {
+        state.layout = 'single';
+        state.singleScreen = btn.dataset.screen;
+        render();
+      };
+    });
+
+    document.getElementById('chkUnreadBoost').onchange = (e) => { state.unreadBoost = e.target.checked; render(); };
+    document.getElementById('chkDockTray').onchange = (e) => { state.dockTray = e.target.checked; render(); };
+    document.getElementById('headerStateSelect').onchange = (e) => { state.headerState = e.target.value; render(); };
+    document.getElementById('wallpaperSelect').onchange = (e) => { state.wallpaper = e.target.value; render(); };
+
+    render();
+  </script>
+</body>
+</html>
