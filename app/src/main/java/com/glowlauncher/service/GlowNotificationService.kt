@@ -1,5 +1,8 @@
 package com.glowlauncher.service
 
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
@@ -286,13 +289,65 @@ class GlowNotificationService : NotificationListenerService() {
             _nowPlayingFlow.value = null
             return
         }
+        val previous = _nowPlayingFlow.value
+        // Re-use the decoded art when only play/pause changed.
+        val sameTrack = previous != null && previous.packageName == controller.packageName &&
+            previous.title == title && previous.artist == artist
+        val art = if (sameTrack && previous?.art != null) previous.art else loadArt(metadata)
         _nowPlayingFlow.value = NowPlayingState(
             packageName = controller.packageName,
             title = title,
             artist = artist,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            art = art,
+            artColor = if (sameTrack && previous?.art === art) previous?.artColor else art?.let(::vividColor)
         )
     }
+
+    /** Art straight from the session, or from a local content:// URI the app points to. */
+    private fun loadArt(metadata: MediaMetadata?): Bitmap? {
+        if (metadata == null) return null
+        val direct = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val bitmap = direct ?: listOf(
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+            MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI
+        ).firstNotNullOfOrNull { key ->
+            val uri = metadata.getString(key)?.takeIf { it.startsWith("content://") || it.startsWith("android.resource://") }
+                ?: return@firstNotNullOfOrNull null
+            runCatching {
+                contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        } ?: return null
+        return runCatching {
+            val max = 192
+            if (bitmap.width <= max && bitmap.height <= max) bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            else {
+                val scale = max.toFloat() / maxOf(bitmap.width, bitmap.height)
+                Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+            }
+        }.getOrNull()
+    }
+
+    /** The most saturated, reasonably bright color in the art (weighted), lifted to glow. */
+    private fun vividColor(bitmap: Bitmap): Int? = runCatching {
+        val small = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+        val hsv = FloatArray(3)
+        var bestScore = 0f
+        var best: FloatArray? = null
+        for (x in 0 until small.width) for (y in 0 until small.height) {
+            android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
+            val score = hsv[1] * (0.3f + hsv[2])
+            if (hsv[2] > 0.25f && score > bestScore) { bestScore = score; best = hsv.copyOf() }
+        }
+        val pick = best ?: return@runCatching null
+        if (pick[1] < 0.2f) return@runCatching null
+        pick[1] = pick[1].coerceAtLeast(0.6f)
+        pick[2] = pick[2].coerceAtLeast(0.9f)
+        android.graphics.Color.HSVToColor(pick)
+    }.getOrNull()
 
     companion object {
         private val _unreadCountsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -456,6 +511,27 @@ class GlowNotificationService : NotificationListenerService() {
                 return launchPackageFallback(item.packageName)
             }
             return true
+        }
+
+        fun skipNext() { runCatching { currentControllerRef?.transportControls?.skipToNext() } }
+
+        fun skipPrevious() { runCatching { currentControllerRef?.transportControls?.skipToPrevious() } }
+
+        /** Opens the player: the session's own screen if it offers one, else the app. */
+        fun openPlayer(context: Context, packageName: String) {
+            val pi = currentControllerRef?.sessionActivity
+            val sent = pi != null && runCatching {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+                pi.send(context, 0, null, null, null, null, options)
+                true
+            }.getOrDefault(false)
+            if (!sent) {
+                context.packageManager.getLaunchIntentForPackage(packageName)?.let {
+                    runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
         }
 
         fun togglePlayPause() {

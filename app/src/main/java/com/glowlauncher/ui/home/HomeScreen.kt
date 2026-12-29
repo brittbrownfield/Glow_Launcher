@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.home
 
+import com.glowlauncher.service.GlowNotificationService
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
@@ -638,7 +640,8 @@ private fun HomePrimaryPage(
             onTogglePlayPause = onTogglePlayPause,
             onOpenCatchUp = onOpenCatchUp,
             games = games,
-            onOpenGame = onOpenGame
+            onOpenGame = onOpenGame,
+            iconProviderForHeader = iconProvider
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -692,7 +695,8 @@ private fun AdaptiveTopHeader(
     onTogglePlayPause: () -> Unit,
     onOpenCatchUp: () -> Unit,
     games: List<TeamGame> = emptyList(),
-    onOpenGame: (TeamGame) -> Unit = {}
+    onOpenGame: (TeamGame) -> Unit = {},
+    iconProviderForHeader: (String) -> ImageBitmap? = { null }
 ) {
     val snapshot = uiState.weather.snapshot
     val weatherAccent = if (snapshot == null) GlowTokens.AmbientDefaultAccent else weatherGlowColor(snapshot)
@@ -809,59 +813,65 @@ private fun AdaptiveTopHeader(
         }
 
         if (nowPlaying != null) {
-            val mediaGlow = Color(
+            val appGlow = Color(
                 uiState.glowColorsByPackage[nowPlaying.packageName]
                     ?: BrandGlowColors.selectGlowColor(nowPlaying.packageName, emptyList())
             )
+            // Glow follows the album art when there is some, else the player app's color.
+            val mediaGlow = nowPlaying.artColor?.let { Color(it) } ?: appGlow
+            val mediaContext = LocalContext.current
+            val artBitmap = remember(nowPlaying.art) { nowPlaying.art?.asImageBitmap() }
+            val appIcon = uiState.allApps.firstOrNull { it.packageName == nowPlaying.packageName }
             GlowFrostedPill(
                 accentColor = mediaGlow,
                 cornerRadius = 20.dp,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier.fillMaxWidth()
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { GlowNotificationService.openPlayer(mediaContext, nowPlaying.packageName) }
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(mediaGlow.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("♪", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (artBitmap != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = artBitmap,
+                            contentDescription = "Album art",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(46.dp)
+                        )
+                    } else {
+                        val icon = appIcon?.let { iconProviderForHeader(it.key) }
+                        if (icon != null) {
+                            androidx.compose.foundation.Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                        } else {
+                            Text("♪", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = nowPlaying.title,
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (nowPlaying.artist.isNotBlank()) {
-                        Text(
-                            text = nowPlaying.artist,
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.20f))
-                        .clickable(onClick = onTogglePlayPause),
-                    contentAlignment = Alignment.Center
-                ) {
                     Text(
-                        text = if (nowPlaying.isPlaying) "❚❚" else "▶",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        text = listOfNotNull(nowPlaying.artist.takeIf { it.isNotBlank() }, appIcon?.label).joinToString(" · "),
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                MediaButton("⏮", small = true) { GlowNotificationService.skipPrevious() }
+                MediaButton(if (nowPlaying.isPlaying) "❚❚" else "▶", small = false, onClick = onTogglePlayPause)
+                MediaButton("⏭", small = true) { GlowNotificationService.skipNext() }
             }
         }
     }
@@ -1539,5 +1549,19 @@ private fun PersistentBottomDock(
 
         // No handle bar under the dock: it read as a second home bar. Swipe up opens the drawer.
 
+    }
+}
+
+@Composable
+private fun MediaButton(glyph: String, small: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(if (small) 30.dp else 36.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (small) 0.10f else 0.22f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(glyph, color = Color.White, fontSize = if (small) 11.sp else 12.sp, fontWeight = FontWeight.Bold)
     }
 }
