@@ -1,5 +1,16 @@
 package com.glowlauncher.ui.home
 
+import com.glowlauncher.data.sports.EspnScores
+import com.glowlauncher.model.SportsLeagues
+import com.glowlauncher.model.GameState
+import com.glowlauncher.model.TeamGame
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedContent
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
@@ -129,6 +140,8 @@ fun HomeScreen(
     onTapAllAppsHandle: () -> Unit,
     onSwipeDownShade: () -> Unit,
     onLongPressWallpaper: () -> Unit,
+    games: List<TeamGame> = emptyList(),
+    onOpenGame: (TeamGame) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onWeatherClick: () -> Unit,
     onRefreshWeather: () -> Unit,
@@ -422,6 +435,8 @@ fun HomeScreen(
                             onDragCancel = { activeDrag = null },
                             onTogglePlayPause = onTogglePlayPause,
                             onWeatherClick = onWeatherClick,
+                            games = games,
+                            onOpenGame = onOpenGame,
                             onOpenCatchUp = {
                                 if (uiState.settings.catchUpEnabled) {
                                     scope.launch { pagerState.animateScrollToPage(0) }
@@ -581,7 +596,9 @@ private fun HomePrimaryPage(
     onDragCancel: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onWeatherClick: () -> Unit,
-    onOpenCatchUp: () -> Unit
+    onOpenCatchUp: () -> Unit,
+    games: List<TeamGame> = emptyList(),
+    onOpenGame: (TeamGame) -> Unit = {}
 ) {
     val now = remember(clockTick) { LocalDateTime.now() }
     val timeText = remember(now) { now.format(DateTimeFormatter.ofPattern("h:mm", Locale.getDefault())) }
@@ -599,7 +616,9 @@ private fun HomePrimaryPage(
             dateText = dateText,
             onWeatherClick = onWeatherClick,
             onTogglePlayPause = onTogglePlayPause,
-            onOpenCatchUp = onOpenCatchUp
+            onOpenCatchUp = onOpenCatchUp,
+            games = games,
+            onOpenGame = onOpenGame
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -651,7 +670,9 @@ private fun AdaptiveTopHeader(
     dateText: String,
     onWeatherClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onOpenCatchUp: () -> Unit
+    onOpenCatchUp: () -> Unit,
+    games: List<TeamGame> = emptyList(),
+    onOpenGame: (TeamGame) -> Unit = {}
 ) {
     val snapshot = uiState.weather.snapshot
     val weatherAccent = when {
@@ -676,44 +697,30 @@ private fun AdaptiveTopHeader(
             .padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        GlowFrostedPill(
+            accentColor = weatherAccent,
+            onClick = onWeatherClick
+        ) {
+            Text(
+                text = weatherLabel,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+            Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+
+        GlowTickerPill(
+            uiState = uiState,
+            games = games,
+            onOpenCatchUp = onOpenCatchUp,
+            onOpenGame = onOpenGame
+        )
+
         if (nowPlaying != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlowFrostedPill(
-                    accentColor = weatherAccent,
-                    onClick = onWeatherClick
-                ) {
-                    Text(
-                        text = weatherLabel,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp)
-                    Text(timeText, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-
-                Text(
-                    text = dateText,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    style = TextStyle(
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.7f),
-                            offset = Offset(0f, 1f),
-                            blurRadius = 6f
-                        )
-                    )
-                )
-            }
-
             val mediaGlow = Color(
                 uiState.glowColorsByPackage[nowPlaying.packageName]
                     ?: BrandGlowColors.selectGlowColor(nowPlaying.packageName, emptyList())
@@ -768,85 +775,148 @@ private fun AdaptiveTopHeader(
                     )
                 }
             }
-        } else {
-            GlowFrostedPill(
-                accentColor = weatherAccent,
-                onClick = onWeatherClick
-            ) {
-                Text(
-                    text = weatherLabel,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
-                Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
-
-            Text(
-                text = timeText,
-                color = Color.White,
-                fontSize = 92.sp,
-                fontFamily = GlowDisplayFont,
-                letterSpacing = 2.sp,
-                lineHeight = 88.sp,
-                modifier = Modifier.padding(start = 4.dp),
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = weatherAccent.copy(alpha = 0.75f),
-                        offset = Offset(0f, 0f),
-                        blurRadius = 36f
-                    )
-                )
-            )
-
-            val summary = uiState.catchUpSummary
-            if (uiState.settings.catchUpEnabled && summary.totalUnread > 0) {
-                val pingGlow = Color(
-                    summary.latestPackageName?.let { pkg ->
-                        uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList())
-                    } ?: 0xFF818CF8.toInt()
-                )
-                val pingParts = buildList {
-                    if (summary.workUnread > 0) add("${summary.workUnread} Work")
-                    if (summary.socialUnread > 0) add("${summary.socialUnread} Social")
-                    if (isEmpty() && summary.otherUnread > 0) add("${summary.otherUnread} New")
-                }
-                GlowFrostedPill(
-                    accentColor = pingGlow,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                    onClick = onOpenCatchUp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(pingGlow)
-                    )
-                    Text(
-                        text = "${pingParts.joinToString(" · ")} to catch up",
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "←",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
     }
 }
 
-/** Bebas Neue: the tall, condensed display face shared across Glow apps. */
-private val GlowDisplayFont = FontFamily(Font(R.font.bebas_neue))
+/** One line the ticker pill can show. */
+private sealed interface TickerItem {
+    val key: String
+    data class CatchUp(val text: String, val glow: Color) : TickerItem {
+        override val key = "catchup"
+    }
+    data class Game(val game: TeamGame, val text: String, val glow: Color) : TickerItem {
+        override val key = "game_${game.team.league}_${game.team.teamId}"
+    }
+}
+
+/**
+ * The small glowing pill under the weather: rotates every few seconds through what needs
+ * catching up on and favorite-team scores (live games first). Hidden when there is nothing.
+ */
+@Composable
+private fun GlowTickerPill(
+    uiState: LauncherUiState,
+    games: List<TeamGame>,
+    onOpenCatchUp: () -> Unit,
+    onOpenGame: (TeamGame) -> Unit
+) {
+    val summary = uiState.catchUpSummary
+    val items: List<TickerItem> = remember(summary, games, uiState.settings.catchUpEnabled, uiState.glowColorsByPackage) {
+        buildList {
+            if (uiState.settings.catchUpEnabled && summary.totalUnread > 0) {
+                val parts = buildList {
+                    if (summary.workUnread > 0) add("${summary.workUnread} Work")
+                    if (summary.socialUnread > 0) add("${summary.socialUnread} Social")
+                    if (summary.otherUnread > 0) add("${summary.otherUnread} Other")
+                }
+                val glow = Color(
+                    summary.latestPackageName?.let { pkg ->
+                        uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList())
+                    } ?: 0xFF818CF8.toInt()
+                )
+                add(TickerItem.CatchUp("${parts.joinToString(" · ")} to catch up", glow))
+            }
+            val now = System.currentTimeMillis()
+            games.forEach { game ->
+                val glow = when (game.state) {
+                    GameState.LIVE -> Color(0xFFFF3B5C)
+                    else -> teamColor(game.team.colorHex)
+                }
+                add(TickerItem.Game(game, EspnScores.formatPill(game, nowMs = now), glow))
+            }
+        }
+    }
+    if (items.isEmpty()) return
+
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(items.size) {
+        index = 0
+        if (items.size > 1) {
+            while (true) {
+                delay(5_000)
+                index = (index + 1) % items.size
+            }
+        }
+    }
+    val current = items[index.coerceIn(0, items.lastIndex)]
+
+    GlowFrostedPill(
+        accentColor = when (current) {
+            is TickerItem.CatchUp -> current.glow
+            is TickerItem.Game -> current.glow
+        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+        onClick = {
+            when (current) {
+                is TickerItem.CatchUp -> onOpenCatchUp()
+                is TickerItem.Game -> onOpenGame(current.game)
+            }
+        }
+    ) {
+        AnimatedContent(
+            targetState = current,
+            transitionSpec = {
+                (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+            },
+            contentKey = { it.key + it.hashCode() },
+            label = "ticker"
+        ) { item ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when (item) {
+                    is TickerItem.CatchUp -> {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(item.glow))
+                        Text(
+                            text = item.text,
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text("←", color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    is TickerItem.Game -> {
+                        val live = item.game.state == GameState.LIVE
+                        Text(
+                            text = if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
+                            color = if (live) Color.White else Color.White.copy(alpha = 0.75f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (live) Color(0xFFFF3B5C) else Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Text(
+                            text = item.text,
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        if (items.size > 1) {
+            Text(
+                text = "${index.coerceIn(0, items.lastIndex) + 1}/${items.size}",
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 10.sp
+            )
+        }
+    }
+}
+
+private fun teamColor(hex: String): Color = runCatching {
+    Color(android.graphics.Color.parseColor("#" + hex.removePrefix("#")))
+}.getOrDefault(Color(0xFF818CF8))
 
 @Composable
 private fun HomeRightPage(

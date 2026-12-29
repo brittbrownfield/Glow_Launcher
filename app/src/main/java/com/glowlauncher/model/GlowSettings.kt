@@ -33,5 +33,6 @@ data class GlowSettings(
     val catchUpEnabled: Boolean = true,
     val hideCatchUpNoise: Boolean = true,
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.defaults,
-    val categoryOverrides: Map<String, CatchUpCategory> = emptyMap()
+    val categoryOverrides: Map<String, CatchUpCategory> = emptyMap(),
+    val favoriteTeams: List<FavoriteTeam> = emptyList()
 )

@@ -1,5 +1,9 @@
 package com.glowlauncher
 
+import com.glowlauncher.model.GameState
+import com.glowlauncher.data.sports.EspnScores
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -372,10 +376,52 @@ class MainActivity : ComponentActivity() {
         val homeSlot: GridSlot? = null
     )
 
+    /** Opens a weather app: Pixel Weather, then Google's weather page, then a web search. */
+    private fun openWeatherApp() {
+        val candidates = listOfNotNull(
+            packageManager.getLaunchIntentForPackage("com.google.android.apps.weather"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("dynact://velour/weather/ProxyActivity")).setComponent(
+                android.content.ComponentName(
+                    "com.google.android.googlequicksearchbox",
+                    "com.google.android.apps.gsa.velour.DynamicActivityTrampoline"
+                )
+            ),
+            Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, "weather"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=weather"))
+        )
+        for (intent in candidates) {
+            val ok = runCatching {
+                startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrDefault(false)
+            if (ok) return
+        }
+        viewModel.openWeatherSheet()
+    }
+
+    private fun openUrl(url: String) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     @Composable
     private fun GlowLauncherRoot() {
         val uiState by viewModel.uiState.collectAsState()
         val scope = rememberCoroutineScope()
+        val games by EspnScores.gamesFlow.collectAsState()
+
+        // Favorite-team scores: every minute while a game is live, every 15 minutes otherwise,
+        // only while the launcher is on screen.
+        LaunchedEffect(uiState.settings.favoriteTeams) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    EspnScores.refresh(uiState.settings.favoriteTeams)
+                    val anyLive = EspnScores.gamesFlow.value.any { it.state == GameState.LIVE }
+                    kotlinx.coroutines.delay(if (anyLive) 60_000L else 15 * 60_000L)
+                }
+            }
+        }
         val homePagerIndex = if (uiState.settings.catchUpEnabled) 1 else 0
         val pageCount = homePagerIndex + 1 + uiState.settings.rightPageCount
         val pagerState = rememberPagerState(initialPage = homePagerIndex, pageCount = { pageCount })
@@ -536,21 +582,18 @@ class MainActivity : ComponentActivity() {
                 onLongPressWallpaper = viewModel::openSettings,
                 onTogglePlayPause = { GlowNotificationService.togglePlayPause() },
                 onWeatherClick = {
-                    if (uiState.weather.snapshot == null) {
-                        viewModel.openSettings()
-                    } else if (uiState.settings.rightPageCount > 0 && uiState.settings.showPage2WeatherCard) {
-                        scope.launch { pagerState.animateScrollToPage(homePagerIndex + 1) }
-                    } else {
-                        viewModel.openWeatherSheet()
-                    }
+                    if (uiState.weather.snapshot == null) viewModel.openSettings() else openWeatherApp()
                 },
                 onRefreshWeather = {
                     if (uiState.weather.snapshot == null) {
                         viewModel.openSettings()
                     } else {
                         viewModel.refreshWeather(force = true)
+                        openWeatherApp()
                     }
                 },
+                games = games,
+                onOpenGame = { game -> openUrl(game.linkUrl.ifEmpty { "https://www.espn.com/" }) },
                 onSelectCatchUpCategory = viewModel::selectCatchUpCategory,
                 onOpenCatchUpItem = { item ->
                     val opened = GlowNotificationService.openItemOrFallback(

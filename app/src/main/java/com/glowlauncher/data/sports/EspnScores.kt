@@ -1,0 +1,200 @@
+package com.glowlauncher.data.sports
+
+import com.glowlauncher.model.FavoriteTeam
+import com.glowlauncher.model.GameState
+import com.glowlauncher.model.TeamGame
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Scores for favorite teams from ESPN's free public scoreboard JSON (no key, no account).
+ * Parsing is pure Kotlin so it runs in JVM unit tests.
+ */
+object EspnScores {
+
+    private const val BASE = "https://site.api.espn.com/apis/site/v2/sports"
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val _gamesFlow = MutableStateFlow<List<TeamGame>>(emptyList())
+    val gamesFlow: StateFlow<List<TeamGame>> = _gamesFlow.asStateFlow()
+
+    private val teamCache = ConcurrentHashMap<String, List<FavoriteTeam>>()
+
+    // ---------- parsing ----------
+
+    private fun JsonElement?.obj(): JsonObject? = this as? JsonObject
+    private fun JsonElement?.arr(): JsonArray? = this as? JsonArray
+    private fun JsonObject.str(key: String): String =
+        runCatching { this[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+
+    /** Teams list from `/{league}/teams`. */
+    fun parseTeams(body: String, league: String): List<FavoriteTeam> = runCatching {
+        val root = json.parseToJsonElement(body).obj() ?: return emptyList()
+        val leagues = root["sports"].arr()?.firstOrNull().obj()?.get("leagues").arr()
+        val teams = leagues?.firstOrNull().obj()?.get("teams").arr() ?: return emptyList()
+        teams.mapNotNull { entry ->
+            val t = entry.obj()?.get("team").obj() ?: return@mapNotNull null
+            val id = t.str("id").ifEmpty { return@mapNotNull null }
+            FavoriteTeam(
+                league = league,
+                teamId = id,
+                abbreviation = t.str("abbreviation"),
+                name = t.str("displayName").ifEmpty { t.str("name") },
+                colorHex = t.str("color")
+            )
+        }.sortedBy { it.name }
+    }.getOrDefault(emptyList())
+
+    /** Every game in a scoreboard response that involves one of [favorites]. */
+    fun parseScoreboard(body: String, favorites: List<FavoriteTeam>): List<TeamGame> = runCatching {
+        val root = json.parseToJsonElement(body).obj() ?: return emptyList()
+        val events = root["events"].arr() ?: return emptyList()
+        val byId = favorites.associateBy { it.teamId }
+        events.flatMap { ev ->
+            val event = ev.obj() ?: return@flatMap emptyList()
+            val comp = event["competitions"].arr()?.firstOrNull().obj() ?: return@flatMap emptyList()
+            val competitors = comp["competitors"].arr()?.mapNotNull { it.obj() }.orEmpty()
+            if (competitors.size < 2) return@flatMap emptyList()
+            val statusType = (comp["status"].obj() ?: event["status"].obj())?.get("type").obj()
+            val state = when (statusType?.str("state")) {
+                "in" -> GameState.LIVE
+                "post" -> GameState.FINAL
+                else -> GameState.UPCOMING
+            }
+            val detail = statusType?.str("shortDetail").orEmpty()
+            val startMs = parseTime(event.str("date"))
+            val link = event["links"].arr()?.firstOrNull().obj()?.str("href").orEmpty()
+            competitors.mapNotNull { mine ->
+                val teamObj = mine["team"].obj() ?: return@mapNotNull null
+                val fav = byId[teamObj.str("id")] ?: return@mapNotNull null
+                val other = competitors.firstOrNull { it !== mine } ?: return@mapNotNull null
+                TeamGame(
+                    team = fav,
+                    eventId = event.str("id"),
+                    teamScore = mine.str("score"),
+                    opponentAbbreviation = other["team"].obj()?.str("abbreviation").orEmpty(),
+                    opponentScore = other.str("score"),
+                    isHome = mine.str("homeAway") == "home",
+                    state = state,
+                    statusDetail = detail,
+                    startMs = startMs,
+                    linkUrl = link
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun parseTime(raw: String): Long = runCatching {
+        // ESPN uses "2026-12-28T18:00Z" (no seconds) as well as full ISO times.
+        val fixed = if (Regex("T\\d{2}:\\d{2}Z$").containsMatchIn(raw)) raw.replace("Z", ":00Z") else raw
+        OffsetDateTime.parse(fixed).toInstant().toEpochMilli()
+    }.getOrElse { runCatching { Instant.parse(raw).toEpochMilli() }.getOrDefault(0L) }
+
+    /**
+     * One game per team, the one worth showing: live first, then a final from the last 18 hours,
+     * then the next game coming up.
+     */
+    fun pickHeadline(games: List<TeamGame>, nowMs: Long): List<TeamGame> {
+        val recentCutoff = nowMs - 18L * 3_600_000L
+        return games.groupBy { it.team.league to it.team.teamId }.values.mapNotNull { teamGames ->
+            teamGames.firstOrNull { it.state == GameState.LIVE }
+                ?: teamGames.filter { it.state == GameState.FINAL && it.startMs >= recentCutoff }.maxByOrNull { it.startMs }
+                ?: teamGames.filter { it.state == GameState.UPCOMING && it.startMs >= nowMs - 3_600_000L }.minByOrNull { it.startMs }
+        }.sortedWith(compareBy<TeamGame> { it.state != GameState.LIVE }.thenBy { kotlin.math.abs(it.startMs - nowMs) })
+    }
+
+    /** Short pill text: "DAL 24 – 20 PHI · Final", "DAL 14 – 10 NYG · Q2 3:10", "DAL vs PHI · Sun 3:25 PM". */
+    fun formatPill(game: TeamGame, zone: ZoneId = ZoneId.systemDefault(), nowMs: Long = System.currentTimeMillis()): String {
+        val me = game.team.abbreviation.ifEmpty { game.team.name }
+        val them = game.opponentAbbreviation
+        return when (game.state) {
+            GameState.LIVE, GameState.FINAL ->
+                "$me ${game.teamScore} – ${game.opponentScore} $them · ${game.statusDetail.ifEmpty { if (game.state == GameState.FINAL) "Final" else "Live" }}"
+            GameState.UPCOMING -> {
+                val sep = if (game.isHome) "vs" else "@"
+                val start = Instant.ofEpochMilli(game.startMs).atZone(zone)
+                val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                val day = when (start.toLocalDate()) {
+                    today -> "Today"
+                    today.plusDays(1) -> "Tomorrow"
+                    else -> start.format(DateTimeFormatter.ofPattern("EEE"))
+                }
+                "$me $sep $them · $day ${start.format(DateTimeFormatter.ofPattern("h:mm a"))}"
+            }
+        }
+    }
+
+    // ---------- network ----------
+
+    private fun get(url: String): String? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", "GlowLauncher (Android)")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            if (conn.responseCode !in 200..299) null
+            else conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    suspend fun loadTeams(league: String): List<FavoriteTeam> {
+        teamCache[league]?.let { return it }
+        val teams = withContext(Dispatchers.IO) {
+            get("$BASE/$league/teams?limit=1000")?.let { parseTeams(it, league) }.orEmpty()
+        }
+        if (teams.isNotEmpty()) teamCache[league] = teams
+        return teams
+    }
+
+    /** Fetches yesterday through the next 7 days for each league that has a favorite team. */
+    suspend fun refresh(favorites: List<FavoriteTeam>, nowMs: Long = System.currentTimeMillis()) {
+        if (favorites.isEmpty()) {
+            _gamesFlow.value = emptyList()
+            return
+        }
+        val today = LocalDate.now()
+        val fmt = DateTimeFormatter.BASIC_ISO_DATE
+        val range = "${today.minusDays(1).format(fmt)}-${today.plusDays(7).format(fmt)}"
+        val games = withContext(Dispatchers.IO) {
+            coroutineScope {
+                favorites.groupBy { it.league }.map { (league, teams) ->
+                    async {
+                        val college = league.contains("college")
+                        // College boards only list ranked games unless asked for every group.
+                        val extra = if (college) "&groups=${if (league.contains("football")) "80" else "50"}&limit=400" else ""
+                        get("$BASE/$league/scoreboard?dates=$range$extra")
+                            ?.let { parseScoreboard(it, teams) }
+                            .orEmpty()
+                    }
+                }.awaitAll().flatten()
+            }
+        }
+        // Keep the last good scores if the network failed this time.
+        if (games.isNotEmpty() || _gamesFlow.value.isEmpty()) {
+            _gamesFlow.value = pickHeadline(games, nowMs)
+        }
+    }
+}

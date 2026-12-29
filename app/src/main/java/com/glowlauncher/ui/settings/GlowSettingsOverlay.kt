@@ -385,6 +385,12 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
+                SectionHeader("SPORTS SCORES (HOME PILL)")
+
+                SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
                 SectionHeader("WEATHER (OPEN-METEO)")
 
                 Row(
