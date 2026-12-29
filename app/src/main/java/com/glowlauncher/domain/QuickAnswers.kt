@@ -104,7 +104,7 @@ object QuickAnswers {
         val expr = q.replace("×", "*").replace("x", "*").replace("÷", "/").replace(",", "").replace(" ", "")
         if (!expr.any { it.isDigit() }) return null
         // Must contain an operator between numbers, so plain numbers and app names don't trigger it.
-        if (!Regex("""[\d)]\s*[-+*/^%]\s*[\d(.s]|sqrt""").containsMatchIn(expr)) return null
+        if (!Regex("""[\d)%]\s*[-+*/^%]\s*[\d(.s]|sqrt""").containsMatchIn(expr)) return null
         if (!expr.all { it.isDigit() || it in "+-*/^%().sqrt" }) return null
         val v = runCatching { Parser(expr).parseAll() }.getOrNull() ?: return null
         if (v.isNaN() || v.isInfinite()) return null
