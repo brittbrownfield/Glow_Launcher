@@ -6,20 +6,27 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glowlauncher.data.apps.ForegroundAppEvent
 import com.glowlauncher.data.apps.InstalledAppsSource
+import com.glowlauncher.data.catchup.NewsSource
+import com.glowlauncher.data.catchup.RssNewsClient
 import com.glowlauncher.data.prefs.GlowPreferencesStore
 import com.glowlauncher.data.weather.CityMatch
 import com.glowlauncher.data.weather.WeatherSource
 import com.glowlauncher.domain.AppDrawerFilter
 import com.glowlauncher.domain.BrandGlowColors
+import com.glowlauncher.domain.CatchUpClassifier
 import com.glowlauncher.domain.LayoutStateReducer
 import com.glowlauncher.domain.ReturnHomeFlarePolicy
 import com.glowlauncher.domain.SuggestedAppsRanker
 import com.glowlauncher.model.AppEntry
+import com.glowlauncher.model.CatchUpCategory
+import com.glowlauncher.model.CatchUpItem
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.LaunchRecord
 import com.glowlauncher.model.LauncherLayoutState
+import com.glowlauncher.model.NewsUiState
 import com.glowlauncher.model.NowPlayingState
+import com.glowlauncher.model.RssFeedSource
 import com.glowlauncher.ui.home.LauncherUiState
 import com.glowlauncher.ui.home.PermissionStatus
 import com.glowlauncher.ui.theme.GlowTokens
@@ -34,12 +41,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private object EmptyNewsSource : NewsSource {
+    override val newsFlow: StateFlow<NewsUiState> = MutableStateFlow(NewsUiState())
+    override suspend fun refreshIfStale(feeds: List<RssFeedSource>, force: Boolean) = Unit
+}
+
 class LauncherViewModel(
     private val appsSource: InstalledAppsSource,
     private val prefsStore: GlowPreferencesStore,
     private val weatherSource: WeatherSource,
     private val unreadCountsFlow: StateFlow<Map<String, Int>>,
     private val nowPlayingFlow: StateFlow<NowPlayingState?>,
+    private val catchUpItemsFlow: StateFlow<List<CatchUpItem>> = MutableStateFlow(emptyList()),
+    private val newsSource: NewsSource = EmptyNewsSource,
+    private val onMarkCatchUpItem: (String) -> Unit = {},
+    private val onMarkAllCatchUp: (CatchUpCategory) -> Unit = {},
+    private val onSyncCategoryOverrides: (Map<String, CatchUpCategory>) -> Unit = {},
     private val usageStatsProvider: (List<AppEntry>) -> Map<String, LaunchRecord> = { emptyMap() },
     private val lastForegroundEventProvider: () -> ForegroundAppEvent? = { null },
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -59,6 +76,7 @@ class LauncherViewModel(
     private val userMessageFlow = MutableStateFlow<String?>(null)
     private val permissionStatusFlow = MutableStateFlow(PermissionStatus())
     private val usageRecordsFlow = MutableStateFlow<Map<String, LaunchRecord>>(emptyMap())
+    private val catchUpCategoryFlow = MutableStateFlow(CatchUpCategory.ALL)
 
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
@@ -101,6 +119,14 @@ class LauncherViewModel(
             LiveSnapshot(weather, unread, nowPlaying, usageRecords, perms)
         }
 
+        val catchUpFlow = combine(
+            catchUpItemsFlow,
+            catchUpCategoryFlow,
+            newsSource.newsFlow
+        ) { items, category, news ->
+            CatchUpSnapshot(items, category, news)
+        }
+
         val chromeFlow = combine(
             searchQueryFlow,
             drawerFocusedKeyFlow,
@@ -122,7 +148,7 @@ class LauncherViewModel(
         }
 
         viewModelScope.launch {
-            combine(coreFlow, liveFlow, chromeFlow, interactionFlow) { core, live, chrome, inter ->
+            combine(coreFlow, liveFlow, catchUpFlow, chromeFlow, interactionFlow) { core, live, catchUp, chrome, inter ->
                 val appsByKey = core.apps.associateBy { it.key }
                 val colorsByPkg = core.apps.associate { app ->
                     app.packageName to (core.colors[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
@@ -149,6 +175,8 @@ class LauncherViewModel(
                     suggestedApps = suggested,
                     colorLookup = { key -> core.colors[key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB }
                 )
+                val activeCatchUp = CatchUpClassifier.pruneExpired(catchUp.items, clockMs())
+                val catchUpSummary = CatchUpClassifier.summarizeUnread(activeCatchUp)
 
                 LauncherUiState(
                     allApps = core.apps,
@@ -161,6 +189,10 @@ class LauncherViewModel(
                     weather = live.weather,
                     unreadCountsByPackage = live.unread,
                     nowPlaying = live.nowPlaying,
+                    catchUpItems = activeCatchUp,
+                    catchUpSummary = catchUpSummary,
+                    catchUpCategory = catchUp.category,
+                    news = catchUp.news,
                     suggestedApps = suggested,
                     searchQuery = chrome.query,
                     filteredAlphaApps = filteredAlpha,
@@ -306,6 +338,9 @@ class LauncherViewModel(
             }
 
             weatherSource.refreshIfStale(currentState.settings, force = false)
+            if (currentState.settings.catchUpEnabled) {
+                newsSource.refreshIfStale(currentState.settings.rssFeeds, force = false)
+            }
         }
     }
 
@@ -533,6 +568,78 @@ class LauncherViewModel(
         }
     }
 
+    fun selectCatchUpCategory(category: CatchUpCategory) {
+        catchUpCategoryFlow.value = category
+        if (category == CatchUpCategory.NEWS || category == CatchUpCategory.ALL) {
+            refreshNews(force = false)
+        }
+    }
+
+    fun markCatchUpItemDone(itemId: String) {
+        onMarkCatchUpItem(itemId)
+    }
+
+    fun markAllCatchUpDone(category: CatchUpCategory = CatchUpCategory.ALL) {
+        onMarkAllCatchUp(category)
+    }
+
+    fun refreshNews(force: Boolean = true) {
+        viewModelScope.launch {
+            newsSource.refreshIfStale(_uiState.value.settings.rssFeeds, force = force)
+        }
+    }
+
+    fun toggleRssFeed(feedId: String) {
+        viewModelScope.launch {
+            val updated = prefsStore.updateSettings { settings ->
+                val nextFeeds = settings.rssFeeds.map { feed ->
+                    if (feed.id == feedId) feed.copy(enabled = !feed.enabled) else feed
+                }
+                settings.copy(rssFeeds = nextFeeds)
+            }
+            newsSource.refreshIfStale(updated.rssFeeds, force = true)
+        }
+    }
+
+    fun addCustomRssFeed(name: String, url: String) {
+        val trimmedUrl = url.trim()
+        if (!RssNewsClient.isValidFeedUrl(trimmedUrl)) {
+            userMessageFlow.value = "Feed URL must start with https:// or http://"
+            return
+        }
+        val cleanName = name.trim().ifEmpty {
+            trimmedUrl.substringAfter("://").substringBefore('/').removePrefix("www.")
+        }
+        val newFeed = RssFeedSource(
+            id = "custom_${trimmedUrl.hashCode()}",
+            name = cleanName,
+            url = trimmedUrl,
+            enabled = true
+        )
+        viewModelScope.launch {
+            val updated = prefsStore.updateSettings { settings ->
+                if (settings.rssFeeds.any { it.url.equals(trimmedUrl, ignoreCase = true) }) {
+                    settings
+                } else {
+                    settings.copy(rssFeeds = settings.rssFeeds + newFeed)
+                }
+            }
+            newsSource.refreshIfStale(updated.rssFeeds, force = true)
+        }
+    }
+
+    fun removeRssFeed(feedId: String) {
+        updateSettings { settings ->
+            settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feedId })
+        }
+    }
+
+    fun launchPackage(packageName: String): Boolean {
+        val entry = _uiState.value.allApps.firstOrNull { it.packageName == packageName } ?: return false
+        launchApp(entry.key)
+        return true
+    }
+
     private fun mergeLaunchRecords(
         local: Map<String, LaunchRecord>,
         usage: Map<String, LaunchRecord>
@@ -574,6 +681,12 @@ class LauncherViewModel(
         val nowPlaying: NowPlayingState?,
         val usageRecords: Map<String, LaunchRecord>,
         val permissions: PermissionStatus
+    )
+
+    private data class CatchUpSnapshot(
+        val items: List<CatchUpItem>,
+        val category: CatchUpCategory,
+        val news: NewsUiState
     )
 
     private data class ChromeSnapshot(

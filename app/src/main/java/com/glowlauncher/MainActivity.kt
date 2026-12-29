@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.glowlauncher.data.apps.InstalledAppsRepository
 import com.glowlauncher.data.apps.UsageStatsEnricher
+import com.glowlauncher.data.catchup.RssNewsRepository
 import com.glowlauncher.data.prefs.GlowPreferencesRepository
 import com.glowlauncher.data.weather.WeatherRepository
 import com.glowlauncher.domain.BrandGlowColors
@@ -74,12 +75,13 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private var currentPagerPage: Int = 0
+    private var currentLogicalPage: Int = 0
     private var lastAppliedBlurRadius: Int = 0
 
     private val viewModel: LauncherViewModel by viewModels {
         LauncherViewModel.Factory {
             val appCtx = applicationContext
+            GlowNotificationService.ensureStoreInitialized(appCtx)
             val prefs = GlowPreferencesRepository(appCtx)
             LauncherViewModel(
                 appsSource = InstalledAppsRepository(appCtx),
@@ -87,6 +89,11 @@ class MainActivity : ComponentActivity() {
                 weatherSource = WeatherRepository(appCtx, prefs),
                 unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
                 nowPlayingFlow = GlowNotificationService.nowPlayingFlow,
+                catchUpItemsFlow = GlowNotificationService.catchUpItemsFlow,
+                newsSource = RssNewsRepository(),
+                onMarkCatchUpItem = GlowNotificationService::markCaughtUp,
+                onMarkAllCatchUp = GlowNotificationService::markAllCaughtUp,
+                onSyncCategoryOverrides = GlowNotificationService::updateCategoryOverrides,
                 usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
                 lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
             )
@@ -96,7 +103,7 @@ class MainActivity : ComponentActivity() {
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        viewModel.onResume(currentPagerPage, readPermissionStatus())
+        viewModel.onResume(currentLogicalPage, readPermissionStatus())
         if (granted) viewModel.refreshWeather(force = true)
     }
 
@@ -110,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GlowNotificationService.ensureStoreInitialized(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -129,7 +137,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onResume(
-            currentPage = currentPagerPage,
+            currentPage = currentLogicalPage,
             permissions = readPermissionStatus()
         )
     }
@@ -215,9 +223,19 @@ class MainActivity : ComponentActivity() {
     private fun GlowLauncherRoot() {
         val uiState by viewModel.uiState.collectAsState()
         val scope = rememberCoroutineScope()
-        val pageCount = 1 + uiState.settings.rightPageCount
-        val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+        val homePagerIndex = if (uiState.settings.catchUpEnabled) 1 else 0
+        val pageCount = homePagerIndex + 1 + uiState.settings.rightPageCount
+        val pagerState = rememberPagerState(initialPage = homePagerIndex, pageCount = { pageCount })
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
+
+        // Keep logical Home centered if the user toggles Catch Up on/off in Settings
+        var lastCatchUpEnabled by remember { mutableStateOf(uiState.settings.catchUpEnabled) }
+        LaunchedEffect(uiState.settings.catchUpEnabled) {
+            if (lastCatchUpEnabled != uiState.settings.catchUpEnabled) {
+                lastCatchUpEnabled = uiState.settings.catchUpEnabled
+                pagerState.scrollToPage(homePagerIndex)
+            }
+        }
 
         // 0f = closed (off bottom edge), 1f = fully open — driven directly via GPU graphicsLayer!
         val drawerProgress = remember { Animatable(0f) }
@@ -268,8 +286,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(pagerState.currentPage) {
-            currentPagerPage = pagerState.currentPage
+        LaunchedEffect(pagerState.currentPage, homePagerIndex) {
+            currentLogicalPage = (pagerState.currentPage - homePagerIndex).coerceAtLeast(0)
+            if (uiState.settings.catchUpEnabled && pagerState.currentPage == 0) {
+                viewModel.refreshNews(force = false)
+            }
         }
 
         LaunchedEffect(uiState.userMessage) {
@@ -279,20 +300,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(Unit) {
+        LaunchedEffect(homePagerIndex) {
             homePressEvents.collect {
                 actionTarget = null
                 if (drawerProgress.value > 0f) {
                     animateDrawerTo(false)
                 }
-                if (pagerState.currentPage != 0) {
-                    pagerState.animateScrollToPage(0)
+                if (pagerState.currentPage != homePagerIndex) {
+                    pagerState.animateScrollToPage(homePagerIndex)
                 }
             }
         }
 
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
-        val blurNeeded = drawerOpenEnoughForBlur || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
+        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
         val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
         LaunchedEffect(blurNeeded) {
             applyOverlayBlur(blurNeeded)
@@ -304,7 +326,7 @@ class MainActivity : ComponentActivity() {
                 uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
                 uiState.showSettings -> viewModel.closeSettings()
                 drawerProgress.value > 0.02f -> animateDrawerTo(false)
-                pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
+                pagerState.currentPage != homePagerIndex -> scope.launch { pagerState.animateScrollToPage(homePagerIndex) }
                 else -> Unit
             }
         }
@@ -346,7 +368,7 @@ class MainActivity : ComponentActivity() {
                     if (uiState.weather.snapshot == null) {
                         viewModel.openSettings()
                     } else if (uiState.settings.rightPageCount > 0 && uiState.settings.showPage2WeatherCard) {
-                        scope.launch { pagerState.animateScrollToPage(1) }
+                        scope.launch { pagerState.animateScrollToPage(homePagerIndex + 1) }
                     } else {
                         viewModel.openWeatherSheet()
                     }
@@ -358,6 +380,28 @@ class MainActivity : ComponentActivity() {
                         viewModel.refreshWeather(force = true)
                     }
                 },
+                onSelectCatchUpCategory = viewModel::selectCatchUpCategory,
+                onOpenCatchUpItem = { item ->
+                    val opened = GlowNotificationService.openItemOrFallback(
+                        item = item,
+                        launchPackageFallback = viewModel::launchPackage
+                    )
+                    if (opened) {
+                        viewModel.markCatchUpItemDone(item.id)
+                    }
+                },
+                onMarkCatchUpItem = viewModel::markCatchUpItemDone,
+                onMarkAllCatchUp = viewModel::markAllCatchUpDone,
+                onOpenNewsArticle = { article ->
+                    runCatching {
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(article.linkUrl))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onRefreshNews = { viewModel.refreshNews(force = true) },
+                onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
                 modifier = Modifier
                     .blur(radius = homeBlurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .graphicsLayer {

@@ -3,9 +3,13 @@ package com.glowlauncher.ui.home
 import com.glowlauncher.data.weather.CityMatch
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
+import com.glowlauncher.model.CatchUpCategory
+import com.glowlauncher.model.CatchUpItem
+import com.glowlauncher.model.CatchUpSummary
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.LauncherLayoutState
+import com.glowlauncher.model.NewsUiState
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.model.WeatherUiState
 
@@ -28,6 +32,10 @@ data class LauncherUiState(
     val weather: WeatherUiState = WeatherUiState(),
     val unreadCountsByPackage: Map<String, Int> = emptyMap(),
     val nowPlaying: NowPlayingState? = null,
+    val catchUpItems: List<CatchUpItem> = emptyList(),
+    val catchUpSummary: CatchUpSummary = CatchUpSummary(),
+    val catchUpCategory: CatchUpCategory = CatchUpCategory.ALL,
+    val news: NewsUiState = NewsUiState(),
     val suggestedApps: List<AppEntry> = emptyList(),
     val searchQuery: String = "",
     val filteredAlphaApps: List<AppEntry> = emptyList(),
