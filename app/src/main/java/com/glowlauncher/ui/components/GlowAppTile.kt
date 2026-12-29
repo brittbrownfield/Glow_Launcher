@@ -26,13 +26,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.model.AppEntry
@@ -250,8 +254,11 @@ fun GlowAppTile(
 
 /**
  * Lightweight 120Hz app tile for the scrolling All Apps grid:
- * avoids per-item Animatables, press-state coroutines, BlurMaskFilter passes,
- * and blurred text shadows so fast-flinging 190+ apps stays butter smooth.
+ * - Standard non-anchor tiles run ZERO animation coroutines and ZERO BlurMaskFilters.
+ * - Recently Used tiles (ambientHalo = true) render a soft GPU-native radialGradient halo.
+ * - First-of-letter anchor tiles (activeAnchorProvider != null — only 2–3 visible on screen)
+ *   smoothly flare with a vibrant OLED radial halo + glowing rim + gentle scale pop when their
+ *   alphabet section becomes active during scroll or A–Z scrubbing.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -266,11 +273,31 @@ fun DrawerAppTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 56.dp
+    iconSize: Dp = 54.dp,
+    labelFontSize: TextUnit = 11.5.sp,
+    ambientHalo: Boolean = false,
+    activeAnchorProvider: (() -> Boolean)? = null
 ) {
     val labelText = remember(app.label, showPinDot) {
         if (showPinDot) "• ${app.label}" else app.label
     }
+
+    // Only the ~2-3 visible first-of-letter anchor tiles read activeAnchorProvider & animate.
+    val flareStrength: Float = if (activeAnchorProvider != null) {
+        val isActiveAnchor = activeAnchorProvider()
+        val animated by animateFloatAsState(
+            targetValue = if (isActiveAnchor || isHighlighted) 1f else 0f,
+            animationSpec = tween(durationMillis = 180),
+            label = "anchorGlow"
+        )
+        animated
+    } else if (isHighlighted) {
+        1f
+    } else {
+        0f
+    }
+
+    val drawGlow = ambientHalo || flareStrength > 0.01f
 
     Column(
         modifier = modifier
@@ -283,15 +310,75 @@ fun DrawerAppTile(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier
+                .size(iconSize)
+                .then(
+                    if (flareStrength > 0.01f) {
+                        Modifier.graphicsLayer {
+                            val s = 1f + 0.07f * flareStrength
+                            scaleX = s
+                            scaleY = s
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (drawGlow) {
+                        Modifier.drawBehind {
+                            val baseRadius = size.minDimension / 2f
+                            if (flareStrength > 0.01f) {
+                                val haloRadius = baseRadius * (1.42f + 0.24f * flareStrength)
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.0f to glowColor.copy(alpha = 0.85f * flareStrength),
+                                        0.56f to glowColor.copy(alpha = 0.72f * flareStrength),
+                                        0.78f to glowColor.copy(alpha = 0.34f * flareStrength),
+                                        1.0f to Color.Transparent,
+                                        center = center,
+                                        radius = haloRadius
+                                    ),
+                                    radius = haloRadius,
+                                    center = center
+                                )
+                            } else if (ambientHalo) {
+                                val haloRadius = baseRadius * 1.44f
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.0f to glowColor.copy(alpha = 0.44f),
+                                        0.58f to glowColor.copy(alpha = 0.34f),
+                                        0.80f to glowColor.copy(alpha = 0.14f),
+                                        1.0f to Color.Transparent,
+                                        center = center,
+                                        radius = haloRadius
+                                    ),
+                                    radius = haloRadius,
+                                    center = center
+                                )
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
                     .size(iconSize)
                     .then(
-                        if (isHighlighted) {
-                            Modifier.border(2.dp, glowColor.copy(alpha = 0.95f), CircleShape)
+                        if (flareStrength > 0.05f) {
+                            Modifier.border(
+                                width = 2.dp,
+                                color = glowColor.copy(alpha = 0.95f * flareStrength),
+                                shape = CircleShape
+                            )
+                        } else if (ambientHalo) {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.28f),
+                                shape = CircleShape
+                            )
                         } else {
                             Modifier
                         }
@@ -348,9 +435,9 @@ fun DrawerAppTile(
 
         Text(
             text = labelText,
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
+            color = if (flareStrength > 0.35f) Color.White else Color.White.copy(alpha = 0.94f),
+            fontSize = labelFontSize,
+            fontWeight = if (flareStrength > 0.35f || ambientHalo) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

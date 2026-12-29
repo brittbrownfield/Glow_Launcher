@@ -40,6 +40,18 @@ object AppDrawerFilter {
         return result
     }
 
+    fun buildFirstAppKeyByLetter(sortedApps: List<AppEntry>): Map<Char, String> {
+        if (sortedApps.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<Char, String>(28)
+        for (app in sortedApps) {
+            val letter = indexLetterFor(app.label)
+            if (letter !in result) {
+                result[letter] = app.key
+            }
+        }
+        return result
+    }
+
     fun resolveVisibleLetter(
         sortedApps: List<AppEntry>,
         alphaStartOffset: Int,

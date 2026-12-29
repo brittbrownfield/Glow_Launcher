@@ -99,6 +99,14 @@ class AppDrawerFilterTest {
             null,
             AppDrawerFilter.resolveVisibleLetter(emptyList(), alphaStartOffset = 1, firstVisibleGridIndex = 0, visibleGridIndices = emptyList())
         )
+
+        // First app per letter maps cleanly (e.g., B -> Bank, not Bluesky)
+        val anchors = AppDrawerFilter.buildFirstAppKeyByLetter(sorted)
+        assertEquals("com.example.one/Main", anchors['#'])
+        assertEquals("com.example.beta1/Main", anchors['B'])
+        assertEquals("com.android.chrome/Main", anchors['C'])
+        assertEquals("com.example.gmail/Main", anchors['G'])
+        assertEquals(emptyMap<Char, String>(), AppDrawerFilter.buildFirstAppKeyByLetter(emptyList()))
     }
 }
 

@@ -241,82 +241,20 @@ fun GlowFrostedTray(
 
 @Composable
 fun GlowBottomSheetPanel(
-    glowColor: Color,
+    glowColorProvider: () -> Color,
     modifier: Modifier = Modifier,
     topCornerRadius: Dp = 32.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val animatedGlow by animateColorAsState(
-        targetValue = glowColor,
-        animationSpec = tween(GlowTokens.OVERLAY_BORDER_ANIM_MS, easing = FastOutSlowInEasing),
-        label = "sheetGlow"
-    )
     val sheetShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
 
     Box(modifier = modifier) {
-        // Isolated sibling RenderNode for the frosted sheet & glowing top corners so
-        // scrolling LazyVerticalGrid inside the foreground Column never re-runs BlurMaskFilter.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer { clip = false }
-                .drawWithCache {
-                    val rPx = topCornerRadius.toPx().coerceAtMost(size.width / 2f)
-                    val capHeightPx = 140.dp.toPx().coerceAtMost(size.height)
-                    // Open top-cap path: left upper edge -> top-left arc -> top edge -> top-right arc -> right upper edge.
-                    // Covers only the top 140dp instead of the entire screen height (~20x faster BlurMaskFilter).
-                    val capPath = Path().apply {
-                        moveTo(0f, capHeightPx)
-                        lineTo(0f, rPx)
-                        arcTo(0f, 0f, rPx * 2f, rPx * 2f, 180f, 90f, false)
-                        lineTo(size.width - rPx, 0f)
-                        arcTo(size.width - rPx * 2f, 0f, size.width, rPx * 2f, 270f, 90f, false)
-                        lineTo(size.width, capHeightPx)
-                    }
-                    val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeCap = Paint.Cap.ROUND
-                        strokeWidth = 10.dp.toPx()
-                        maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                    }
-                    val tightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeCap = Paint.Cap.ROUND
-                        strokeWidth = 4.dp.toPx()
-                        maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                    }
-                    onDrawBehind {
-                        outerPaint.color = animatedGlow.copy(alpha = 0.62f).toArgb()
-                        tightPaint.color = animatedGlow.copy(alpha = 0.92f).toArgb()
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawPath(capPath, outerPaint)
-                            canvas.nativeCanvas.drawPath(capPath, tightPaint)
-                        }
-                    }
-                }
-                .clip(sheetShape)
-                // Rich, high-legibility frosted glass base so nothing underneath bleeds through
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1A2938).copy(alpha = 0.88f),
-                            Color(0xFF0E1722).copy(alpha = 0.93f),
-                            Color(0xFF080E16).copy(alpha = 0.96f)
-                        )
-                    )
-                )
-                // Luminous top frosted glass sheen tinted with active glow color
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
-                            animatedGlow.copy(alpha = 0.12f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .border(1.5.dp, Color.White.copy(alpha = 0.52f), sheetShape)
+        GlowBottomSheetBackdrop(
+            glowColorProvider = glowColorProvider,
+            topCornerRadius = topCornerRadius,
+            sheetShape = sheetShape,
+            modifier = Modifier.matchParentSize()
         )
 
         Column(
@@ -327,4 +265,81 @@ fun GlowBottomSheetPanel(
             content = content
         )
     }
+}
+
+@Composable
+private fun GlowBottomSheetBackdrop(
+    glowColorProvider: () -> Color,
+    topCornerRadius: Dp,
+    sheetShape: RoundedCornerShape,
+    modifier: Modifier = Modifier
+) {
+    val animatedGlow by animateColorAsState(
+        targetValue = glowColorProvider(),
+        animationSpec = tween(GlowTokens.OVERLAY_BORDER_ANIM_MS, easing = FastOutSlowInEasing),
+        label = "sheetGlow"
+    )
+
+    // Isolated sibling RenderNode for the frosted sheet & glowing top corners so
+    // scrolling LazyVerticalGrid inside the foreground Column never re-runs BlurMaskFilter.
+    Box(
+        modifier = modifier
+            .graphicsLayer { clip = false }
+            .drawWithCache {
+                val rPx = topCornerRadius.toPx().coerceAtMost(size.width / 2f)
+                val capHeightPx = 140.dp.toPx().coerceAtMost(size.height)
+                // Open top-cap path: left upper edge -> top-left arc -> top edge -> top-right arc -> right upper edge.
+                // Covers only the top 140dp instead of the entire screen height (~20x faster BlurMaskFilter).
+                val capPath = Path().apply {
+                    moveTo(0f, capHeightPx)
+                    lineTo(0f, rPx)
+                    arcTo(0f, 0f, rPx * 2f, rPx * 2f, 180f, 90f, false)
+                    lineTo(size.width - rPx, 0f)
+                    arcTo(size.width - rPx * 2f, 0f, size.width, rPx * 2f, 270f, 90f, false)
+                    lineTo(size.width, capHeightPx)
+                }
+                val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = 10.dp.toPx()
+                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                val tightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = 4.dp.toPx()
+                    maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawBehind {
+                    outerPaint.color = animatedGlow.copy(alpha = 0.62f).toArgb()
+                    tightPaint.color = animatedGlow.copy(alpha = 0.92f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawPath(capPath, outerPaint)
+                        canvas.nativeCanvas.drawPath(capPath, tightPaint)
+                    }
+                }
+            }
+            .clip(sheetShape)
+            // Rich, high-legibility frosted glass base so nothing underneath bleeds through
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1A2938).copy(alpha = 0.88f),
+                        Color(0xFF0E1722).copy(alpha = 0.93f),
+                        Color(0xFF080E16).copy(alpha = 0.96f)
+                    )
+                )
+            )
+            // Luminous top frosted glass sheen tinted with active glow color
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        animatedGlow.copy(alpha = 0.12f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .border(1.5.dp, Color.White.copy(alpha = 0.52f), sheetShape)
+    )
 }
