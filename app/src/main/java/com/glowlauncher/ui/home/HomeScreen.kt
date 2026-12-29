@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
@@ -713,32 +714,98 @@ private fun AdaptiveTopHeader(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Main pill: a little larger, with breathing room before the ticker below.
-        GlowFrostedPill(
-            accentColor = weatherAccent,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
-            onClick = onWeatherClick
-        ) {
-            Text(
-                text = weatherLabel,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
-            Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        // One smart pill: weather on the left; the right half shows the date, or whatever is
+        // timely right now (meeting soon, live game, messages to catch up), and the glow
+        // takes that item's color. Back to weather + date when nothing is going on.
+        val tickerItems = rememberTickerItems(uiState, games)
+        val current = rememberRotatingTicker(tickerItems)
+        val headerContext = LocalContext.current
+        val compactWeather = if (snapshot != null) {
+            val sym = OpenMeteoClient.weatherSymbol(snapshot.weatherCode, snapshot.isNight)
+            "$sym ${OpenMeteoClient.formatTemp(snapshot.tempC, uiState.settings.tempUnit)}°"
+        } else "☾"
+        val growStyle = uiState.settings.smartPillStyle == "grow"
+        val openCurrent: () -> Unit = {
+            when (val item = current) {
+                null -> onWeatherClick()
+                is TickerItem.CatchUp -> onOpenCatchUp()
+                is TickerItem.Game -> onOpenGame(item.game)
+                is TickerItem.Event -> runCatching { headerContext.startActivity(CalendarRepository.openIntent(item.event)) }
+            }
         }
-
-        Spacer(Modifier.height(4.dp))
-
-        GlowTickerPill(
-            uiState = uiState,
-            games = games,
-            onOpenCatchUp = onOpenCatchUp,
-            onOpenGame = onOpenGame
-        )
+        val noRipple = remember { MutableInteractionSource() }
+        val noRipple2 = remember { MutableInteractionSource() }
+        GlowFrostedPill(
+            accentColor = current?.glow ?: weatherAccent,
+            cornerRadius = if (growStyle && current != null) 24.dp else 999.dp,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+            modifier = Modifier.animateContentSize()
+        ) {
+            if (growStyle) {
+                // Grow: weather and date stay put; a second line slides out inside the same glass.
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(interactionSource = noRipple, indication = null, onClick = onWeatherClick)
+                    ) {
+                        Text(weatherLabel, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
+                        Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                    AnimatedVisibility(
+                        visible = current != null,
+                        enter = fadeIn(tween(300)) + expandVertically(tween(350)),
+                        exit = fadeOut(tween(250)) + shrinkVertically(tween(300))
+                    ) {
+                        var lastItem by remember { mutableStateOf(current) }
+                        if (current != null) lastItem = current
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.padding(vertical = 8.dp).width(120.dp).height(1.dp)
+                                    .background((current?.glow ?: Color.White).copy(alpha = 0.35f))
+                            )
+                            AnimatedContent(
+                                targetState = lastItem,
+                                transitionSpec = {
+                                    (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                                },
+                                contentKey = { it?.let { item -> item.key + item.hashCode() } ?: "none" },
+                                label = "growLine",
+                                modifier = Modifier.clickable(interactionSource = noRipple2, indication = null, onClick = openCurrent)
+                            ) { item -> if (item != null) TickerItemRow(item, textSize = 14.sp) }
+                        }
+                    }
+                }
+            } else {
+                // Swap: the date half turns into whatever is timely.
+                Text(
+                    text = if (current != null) compactWeather else weatherLabel,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(interactionSource = noRipple, indication = null, onClick = onWeatherClick)
+                )
+                Text("|", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
+                AnimatedContent(
+                    targetState = current,
+                    transitionSpec = {
+                        (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                    },
+                    contentKey = { it?.let { item -> item.key + item.hashCode() } ?: "date" },
+                    label = "smartPill",
+                    modifier = Modifier.clickable(interactionSource = noRipple2, indication = null, onClick = openCurrent)
+                ) { item ->
+                    if (item == null) {
+                        Text(dateText, color = Color.White.copy(alpha = 0.92f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    } else {
+                        TickerItemRow(item, textSize = 15.sp)
+                    }
+                }
+            }
+        }
 
         if (nowPlaying != null) {
             val mediaGlow = Color(
@@ -802,13 +869,14 @@ private fun AdaptiveTopHeader(
 /** One line the ticker pill can show. */
 private sealed interface TickerItem {
     val key: String
-    data class CatchUp(val text: String, val glow: Color) : TickerItem {
+    val glow: Color
+    data class CatchUp(val text: String, override val glow: Color) : TickerItem {
         override val key = "catchup"
     }
-    data class Game(val game: TeamGame, val text: String, val glow: Color) : TickerItem {
+    data class Game(val game: TeamGame, val text: String, override val glow: Color) : TickerItem {
         override val key = "game_${game.team.league}_${game.team.teamId}"
     }
-    data class Event(val event: CalendarEvent, val text: String, val glow: Color, val soon: Boolean) : TickerItem {
+    data class Event(val event: CalendarEvent, val text: String, override val glow: Color, val soon: Boolean) : TickerItem {
         override val key = "event"
     }
 }
@@ -818,12 +886,10 @@ private sealed interface TickerItem {
  * catching up on and favorite-team scores (live games first). Hidden when there is nothing.
  */
 @Composable
-private fun GlowTickerPill(
+private fun rememberTickerItems(
     uiState: LauncherUiState,
-    games: List<TeamGame>,
-    onOpenCatchUp: () -> Unit,
-    onOpenGame: (TeamGame) -> Unit
-) {
+    games: List<TeamGame>
+): List<TickerItem> {
     val summary = uiState.catchUpSummary
     val calendarEvents by CalendarRepository.eventsFlow.collectAsState()
     // Re-evaluated every 30s so "in 15 min" counts down.
@@ -855,7 +921,7 @@ private fun GlowTickerPill(
                         uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList())
                     } ?: 0xFF818CF8.toInt()
                 )
-                add(TickerItem.CatchUp("${parts.joinToString(" · ")} to catch up", glow))
+                add(TickerItem.CatchUp(if (parts.size == 1) "${parts.first()} to catch up" else "${summary.totalUnread} to catch up", glow))
             }
             val now = System.currentTimeMillis()
             // Only games that matter right now: live, starting within 24 hours, or just finished.
@@ -868,16 +934,7 @@ private fun GlowTickerPill(
             }
         }
     }
-    // Nothing to catch up on, no event soon, no game today: the pill goes away entirely.
-    var lastItems by remember { mutableStateOf(items) }
-    if (items.isNotEmpty()) lastItems = items
-    AnimatedVisibility(
-        visible = items.isNotEmpty(),
-        enter = fadeIn(tween(350)) + expandVertically(tween(350)),
-        exit = fadeOut(tween(300)) + shrinkVertically(tween(300))
-    ) {
-        TickerPillContent(lastItems, onOpenCatchUp, onOpenGame)
-    }
+    return items
 }
 
 /** Live games, games starting in the next 24 hours, and finals from the last ~6 hours. */
@@ -887,19 +944,18 @@ private fun gameIsTimely(game: TeamGame, nowMs: Long): Boolean = when (game.stat
     GameState.FINAL -> nowMs - game.startMs < 10L * 3_600_000L
 }
 
+/** Which timely item to show right now; null when there's nothing. */
 @Composable
-private fun TickerPillContent(
-    items: List<TickerItem>,
-    onOpenCatchUp: () -> Unit,
-    onOpenGame: (TeamGame) -> Unit
-) {
-    if (items.isEmpty()) return
-    val tickerContext = LocalContext.current
+private fun rememberRotatingTicker(items: List<TickerItem>): TickerItem? {
 
     // Everything here is timely. A lone item just sits there; several rotate, with live
     // games and events starting soon held longer.
-    var currentKey by remember { mutableStateOf(items.first().key) }
+    var currentKey by remember { mutableStateOf(items.firstOrNull()?.key) }
     LaunchedEffect(items.map { it.key }) {
+        if (items.isEmpty()) {
+            currentKey = null
+            return@LaunchedEffect
+        }
         if (items.size == 1) {
             currentKey = items.first().key
             return@LaunchedEffect
@@ -913,95 +969,73 @@ private fun TickerPillContent(
             }
         }
     }
-    val current = items.firstOrNull { it.key == currentKey } ?: items.first()
+    if (items.isEmpty()) return null
+    return items.firstOrNull { it.key == currentKey } ?: items.first()
+}
 
-    GlowFrostedPill(
-        accentColor = when (current) {
-            is TickerItem.CatchUp -> current.glow
-            is TickerItem.Game -> current.glow
-            is TickerItem.Event -> current.glow
-        },
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-        onClick = {
-            when (current) {
-                is TickerItem.CatchUp -> onOpenCatchUp()
-                is TickerItem.Game -> onOpenGame(current.game)
-                is TickerItem.Event -> runCatching { tickerContext.startActivity(CalendarRepository.openIntent(current.event)) }
-            }
-        }
+/** The content of a ticker item: tag or dot plus text. */
+@Composable
+private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.TextUnit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
-            },
-            contentKey = { it.key + it.hashCode() },
-            // Size animates inside the pill (the pill itself isn't clipped, so its glow stays round).
-            modifier = Modifier.animateContentSize(),
-            label = "ticker"
-        ) { item ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                when (item) {
-                    is TickerItem.CatchUp -> {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(item.glow))
-                        Text(
-                            text = item.text,
-                            color = Color.White,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text("←", color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                    is TickerItem.Event -> {
-                        Text(
-                            text = if (item.event.startMs <= System.currentTimeMillis()) "NOW" else "UP NEXT",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(item.glow.copy(alpha = if (item.soon) 0.75f else 0.35f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                        Text(
-                            text = item.text,
-                            color = Color.White,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 260.dp)
-                        )
-                    }
-                    is TickerItem.Game -> {
-                        val live = item.game.state == GameState.LIVE
-                        Text(
-                            text = if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
-                            color = if (live) Color.White else Color.White.copy(alpha = 0.75f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (live) Color(0xFFFF3B5C) else Color.White.copy(alpha = 0.14f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                        Text(
-                            text = item.text,
-                            color = Color.White,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+        when (item) {
+            is TickerItem.CatchUp -> {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(item.glow))
+                Text(
+                    text = item.text,
+                    color = Color.White,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text("←", color = Color.White.copy(alpha = 0.7f), fontSize = textSize, fontWeight = FontWeight.Bold)
+            }
+            is TickerItem.Event -> {
+                Text(
+                    text = if (item.event.startMs <= System.currentTimeMillis()) "NOW" else "UP NEXT",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(item.glow.copy(alpha = if (item.soon) 0.75f else 0.35f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = item.text,
+                    color = Color.White,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 200.dp)
+                )
+            }
+            is TickerItem.Game -> {
+                val live = item.game.state == GameState.LIVE
+                Text(
+                    text = if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
+                    color = if (live) Color.White else Color.White.copy(alpha = 0.75f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (live) Color(0xFFFF3B5C) else Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = item.text,
+                    color = Color.White,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

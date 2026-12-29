@@ -963,7 +963,10 @@ private fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit)
     androidx.compose.material3.SwipeToDismissBox(
         state = state,
         backgroundContent = {
-            val toEnd = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            // Cards are see-through glass, so only draw this while a swipe is under way.
+            val direction = state.dismissDirection
+            if (direction == androidx.compose.material3.SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+            val toEnd = direction == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -972,7 +975,7 @@ private fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit)
                     .padding(horizontal = 20.dp),
                 contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd
             ) {
-                Text("Remove", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (toEnd) "🗑  Remove" else "Remove  🗑", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     ) { content() }

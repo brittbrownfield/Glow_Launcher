@@ -1,6 +1,9 @@
 package com.glowlauncher.ui.drawer
 
-import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
@@ -105,6 +108,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AllAppsOverlay(
     uiState: LauncherUiState,
@@ -142,14 +146,9 @@ fun AllAppsOverlay(
             focusManager.clearFocus()
         }
     }
-    LaunchedEffect(gridState) {
-        gridState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) {
-                keyboard?.hide()
-                focusManager.clearFocus()
-            }
-        }
-    }
+    // Scrolling keeps the keyboard up (the list scrolls in the space above it). A pull-down at
+    // the top of the list puts the keyboard away first; the next pull-down closes the drawer.
+    val imeVisibleState = rememberUpdatedState(WindowInsets.isImeVisible)
 
     // ---- Search beyond apps: answers, shortcuts, contacts, settings (off the main thread)
     val context = LocalContext.current
@@ -213,6 +212,8 @@ fun AllAppsOverlay(
     // Stock-Pixel style 1-to-1 pull-down dismissal from top of the app list
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
+            var dismissingKeyboard = false
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isPullingDrawerDown && source == NestedScrollSource.UserInput) {
                     onDrawerDragDelta(available.y)
@@ -227,6 +228,12 @@ fun AllAppsOverlay(
                 source: NestedScrollSource
             ): Offset {
                 if (available.y > 0f && source == NestedScrollSource.UserInput && isAtTop()) {
+                    if (dismissingKeyboard || (!isPullingDrawerDown && imeVisibleState.value)) {
+                        dismissingKeyboard = true
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                        return Offset(0f, available.y)
+                    }
                     isPullingDrawerDown = true
                     onDrawerDragDelta(available.y)
                     return Offset(0f, available.y)
@@ -235,6 +242,15 @@ fun AllAppsOverlay(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dismissingKeyboard) {
+                    dismissingKeyboard = false
+                    return available
+                }
+                if (available.y > 350f && isAtTop() && imeVisibleState.value && !isPullingDrawerDown) {
+                    keyboard?.hide()
+                    focusManager.clearFocus()
+                    return available
+                }
                 if (isPullingDrawerDown || (available.y > 350f && isAtTop())) {
                     isPullingDrawerDown = false
                     onDrawerDragEnd(available.y)

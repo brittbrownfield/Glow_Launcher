@@ -246,6 +246,30 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
+                SectionHeader("HOME PILL")
+                Text(
+                    "When a meeting is close, a game is live or messages are waiting, the pill shows it and glows in its color.",
+                    color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("swap" to "Swap date", "grow" to "Grow a line").forEach { (value, label) ->
+                        val selected = settings.smartPillStyle == value
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) Color.White else Color.White.copy(alpha = 0.10f))
+                                .clickable { onUpdateSettings { it.copy(smartPillStyle = value) } }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, color = if (selected) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
                 SectionHeader("GESTURES & CHARGING")
 
                 ToggleRow(
@@ -263,7 +287,7 @@ fun GlowSettingsOverlay(
                 )
                 ToggleRow(
                     title = "Keyboard opens with app drawer",
-                    subtitle = "Start typing right away; scroll the list to put the keyboard away",
+                    subtitle = "Start typing right away. Pull down at the top of the list to put the keyboard away",
                     checked = settings.drawerAutoKeyboard,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(drawerAutoKeyboard = on) } }
                 )

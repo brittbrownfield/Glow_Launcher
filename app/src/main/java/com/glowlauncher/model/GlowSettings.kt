@@ -47,5 +47,7 @@ data class GlowSettings(
     /** Glow and fill the dock while charging. */
     val chargingGlow: Boolean = true,
     /** Open the keyboard as soon as the app drawer opens. */
-    val drawerAutoKeyboard: Boolean = true
+    val drawerAutoKeyboard: Boolean = true,
+    /** Home pill: "swap" (date half shows what's timely) or "grow" (second line slides out). */
+    val smartPillStyle: String = "swap"
 )
