@@ -176,7 +176,10 @@ class LauncherViewModel(
                     suggestedApps = suggested,
                     colorLookup = { key -> core.colors[key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB }
                 )
-                val activeCatchUp = CatchUpClassifier.pruneExpired(catchUp.items, clockMs())
+                val activeCatchUp = CatchUpClassifier.visibleItems(
+                    CatchUpClassifier.pruneExpired(catchUp.items, clockMs()),
+                    hideNoise = core.settings.hideCatchUpNoise
+                )
                 val catchUpSummary = CatchUpClassifier.summarizeUnread(activeCatchUp)
 
                 LauncherUiState(

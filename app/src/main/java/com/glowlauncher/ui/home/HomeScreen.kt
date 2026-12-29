@@ -67,6 +67,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.glowlauncher.R
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -164,6 +167,11 @@ fun HomeScreen(
 
     val homePagerIndex = if (uiState.settings.catchUpEnabled) 1 else 0
     val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
+    val isOnRightPage = pagerState.currentPage > homePagerIndex
+
+    // Widget edit mode: long-press a right page to show Add Widget, resize and remove controls.
+    var widgetEditMode by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.currentPage) { widgetEditMode = false }
 
     // Screen-space hit-test registries for live direct drag-and-drop
     val gridCellBounds = remember { mutableStateMapOf<Triple<Int, Int, Int>, Rect>() }
@@ -274,10 +282,18 @@ fun HomeScreen(
                     }
                 }
             }
-            .pointerInput(isOnCatchUp) {
+            .pointerInput(isOnCatchUp, isOnRightPage) {
                 if (!isOnCatchUp) {
                     detectTapGestures(
-                        onLongPress = { onLongPressWallpaper() }
+                        onTap = { if (widgetEditMode) widgetEditMode = false },
+                        onLongPress = {
+                            if (isOnRightPage) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                widgetEditMode = !widgetEditMode
+                            } else {
+                                onLongPressWallpaper()
+                            }
+                        }
                     )
                 }
             }
@@ -433,6 +449,8 @@ fun HomeScreen(
                             onDragCancel = { activeDrag = null },
                             onRefreshWeather = onRefreshWeather,
                             onRequestAddWidget = { onRequestAddWidget(logicalPage) },
+                            editMode = widgetEditMode,
+                            onExitEditMode = { widgetEditMode = false },
                             onResizeWidget = onResizeWidget,
                             onRemoveWidget = onRemoveWidget
                         )
@@ -770,15 +788,16 @@ private fun AdaptiveTopHeader(
             Text(
                 text = timeText,
                 color = Color.White,
-                fontSize = 44.sp,
-                fontWeight = FontWeight.Light,
-                letterSpacing = (-1).sp,
+                fontSize = 92.sp,
+                fontFamily = GlowDisplayFont,
+                letterSpacing = 2.sp,
+                lineHeight = 88.sp,
                 modifier = Modifier.padding(start = 4.dp),
                 style = TextStyle(
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        offset = Offset(0f, 4f),
-                        blurRadius = 18f
+                        color = weatherAccent.copy(alpha = 0.75f),
+                        offset = Offset(0f, 0f),
+                        blurRadius = 36f
                     )
                 )
             )
@@ -826,6 +845,9 @@ private fun AdaptiveTopHeader(
     }
 }
 
+/** Bebas Neue: the tall, condensed display face shared across Glow apps. */
+private val GlowDisplayFont = FontFamily(Font(R.font.bebas_neue))
+
 @Composable
 private fun HomeRightPage(
     pageIndex: Int,
@@ -845,6 +867,8 @@ private fun HomeRightPage(
     onDragCancel: () -> Unit,
     onRefreshWeather: () -> Unit,
     onRequestAddWidget: () -> Unit,
+    editMode: Boolean,
+    onExitEditMode: () -> Unit,
     onResizeWidget: (Int, Int, Int) -> Unit,
     onRemoveWidget: (Int) -> Unit
 ) {
@@ -893,6 +917,7 @@ private fun HomeRightPage(
                             widget = widget,
                             hostManager = widgetHostManager,
                             accentColor = widgetAccent,
+                            editMode = editMode,
                             onResize = { sx, sy -> onResizeWidget(widget.appWidgetId, sx, sy) },
                             onRemove = { onRemoveWidget(widget.appWidgetId) }
                         )
@@ -900,21 +925,47 @@ private fun HomeRightPage(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                GlowFrostedPill(
-                    accentColor = GlowTokens.AmbientDefaultAccent,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    onClick = onRequestAddWidget
+            // Shown only in edit mode (long-press the page), or when the page has no widgets yet.
+            if (editMode || pageWidgets.isEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "+ Add Widget",
-                        color = Color.White.copy(alpha = 0.90f),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    if (editMode) {
+                        Text(
+                            text = "Long-press to finish",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    GlowFrostedPill(
+                        accentColor = GlowTokens.AmbientDefaultAccent,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        onClick = onRequestAddWidget
+                    ) {
+                        Text(
+                            text = "+ Add Widget",
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (editMode) {
+                        GlowFrostedPill(
+                            accentColor = GlowTokens.AmbientDefaultAccent,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = onExitEditMode
+                        ) {
+                            Text(
+                                text = "Done",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }

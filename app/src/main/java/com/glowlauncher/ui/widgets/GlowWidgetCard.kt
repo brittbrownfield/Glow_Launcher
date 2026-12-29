@@ -46,6 +46,7 @@ fun GlowWidgetCard(
     widget: WidgetSlot,
     hostManager: GlowWidgetHostManager,
     accentColor: Color,
+    editMode: Boolean = false,
     onResize: (spanX: Int, spanY: Int) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
@@ -62,7 +63,7 @@ fun GlowWidgetCard(
         }
     }
 
-    var showEditControls by remember(widget.appWidgetId) { mutableStateOf(false) }
+    val showEditControls = editMode
     var measuredWidthDp by remember(widget.appWidgetId) { mutableFloatStateOf(0f) }
     val cardHeight = (widget.spanY.coerceIn(1, 4) * 86).dp
     val cardShape = RoundedCornerShape(24.dp)
@@ -86,15 +87,11 @@ fun GlowWidgetCard(
                 .fillMaxWidth()
                 .height(cardHeight)
                 .clip(cardShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1A2838).copy(alpha = 0.62f),
-                            Color(0xFF0A111B).copy(alpha = 0.72f)
-                        )
-                    )
+                .border(
+                    width = if (editMode) 1.5.dp else 0.dp,
+                    color = accentColor.copy(alpha = if (editMode) 0.75f else 0f),
+                    shape = cardShape
                 )
-                .border(1.dp, accentColor.copy(alpha = 0.42f), cardShape)
                 .onSizeChanged { sizePx ->
                     if (sizePx.width > 0) {
                         measuredWidthDp = with(density) { sizePx.width.toDp().value }.coerceAtLeast(160f)
@@ -107,6 +104,8 @@ fun GlowWidgetCard(
                         factory = { ctx ->
                             FrameLayout(ctx).apply {
                                 (hostView.parent as? android.view.ViewGroup)?.removeView(hostView)
+                                // No extra inset: the widget draws its own rounded surface edge to edge.
+                                hostView.setPadding(0, 0, 0, 0)
                                 addView(
                                     hostView,
                                     FrameLayout.LayoutParams(
@@ -116,15 +115,14 @@ fun GlowWidgetCard(
                                 )
                             }
                         },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(Color.White.copy(alpha = 0.08f))
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -153,25 +151,6 @@ fun GlowWidgetCard(
                 }
             }
 
-            // Compact subtle edit handle in top-right corner
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                    .clickable { showEditControls = !showEditControls }
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (showEditControls) "Done" else "⋯",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
         }
 
         if (showEditControls) {

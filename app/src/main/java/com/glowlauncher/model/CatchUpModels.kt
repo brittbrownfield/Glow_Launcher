@@ -21,7 +21,8 @@ data class CatchUpItem(
     val body: String,
     val timestampMs: Long,
     val category: CatchUpCategory,
-    val isCaughtUp: Boolean = false
+    val isCaughtUp: Boolean = false,
+    val isNoise: Boolean = false
 )
 
 @Serializable

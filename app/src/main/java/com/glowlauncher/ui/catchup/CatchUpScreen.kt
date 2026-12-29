@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -181,43 +183,22 @@ fun CatchUpScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Category Filter Tabs
+            // Category Filter Tabs (scroll sideways when they don't fit)
+            val summary = uiState.catchUpSummary
+            val newsCount = uiState.news.articles.size
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CatchUpTabPill(
-                    label = "All",
-                    count = uiState.catchUpSummary.totalUnread,
-                    selected = selectedCategory == CatchUpCategory.ALL,
-                    accent = panelGlowColor,
-                    onClick = { onSelectCategory(CatchUpCategory.ALL) },
-                    modifier = Modifier.weight(1f)
-                )
-                CatchUpTabPill(
-                    label = "Work",
-                    count = uiState.catchUpSummary.workUnread,
-                    selected = selectedCategory == CatchUpCategory.WORK,
-                    accent = Color(0xFF818CF8),
-                    onClick = { onSelectCategory(CatchUpCategory.WORK) },
-                    modifier = Modifier.weight(1f)
-                )
-                CatchUpTabPill(
-                    label = "Social",
-                    count = uiState.catchUpSummary.socialUnread,
-                    selected = selectedCategory == CatchUpCategory.SOCIAL,
-                    accent = Color(0xFFF43F5E),
-                    onClick = { onSelectCategory(CatchUpCategory.SOCIAL) },
-                    modifier = Modifier.weight(1f)
-                )
-                CatchUpTabPill(
-                    label = "News",
-                    count = 0,
-                    selected = selectedCategory == CatchUpCategory.NEWS,
-                    accent = Color(0xFF22C55E),
-                    onClick = { onSelectCategory(CatchUpCategory.NEWS) },
-                    modifier = Modifier.weight(1f)
-                )
+                CatchUpTabPill("All", summary.totalUnread, selectedCategory == CatchUpCategory.ALL, panelGlowColor, { onSelectCategory(CatchUpCategory.ALL) })
+                CatchUpTabPill("Work", summary.workUnread, selectedCategory == CatchUpCategory.WORK, Color(0xFF818CF8), { onSelectCategory(CatchUpCategory.WORK) })
+                CatchUpTabPill("Social", summary.socialUnread, selectedCategory == CatchUpCategory.SOCIAL, Color(0xFFF43F5E), { onSelectCategory(CatchUpCategory.SOCIAL) })
+                if (summary.otherUnread > 0 || selectedCategory == CatchUpCategory.OTHER) {
+                    CatchUpTabPill("Other", summary.otherUnread, selectedCategory == CatchUpCategory.OTHER, Color(0xFFFFC21A), { onSelectCategory(CatchUpCategory.OTHER) })
+                }
+                CatchUpTabPill("News", newsCount, selectedCategory == CatchUpCategory.NEWS, Color(0xFF22C55E), { onSelectCategory(CatchUpCategory.NEWS) })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -278,6 +259,7 @@ fun CatchUpScreen(
                             text = when (selectedCategory) {
                                 CatchUpCategory.WORK -> "WORK & EMAIL"
                                 CatchUpCategory.SOCIAL -> "MESSAGES & SOCIAL"
+                                CatchUpCategory.OTHER -> "OTHER APPS"
                                 else -> "RECENT ACTIVITY (24H)"
                             },
                             color = Color.White.copy(alpha = 0.56f),
@@ -413,7 +395,7 @@ private fun CatchUpTabPill(
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 6.dp),
+            .padding(vertical = 7.dp, horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -509,9 +491,10 @@ private fun CatchUpNotificationCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (item.body.isNotBlank()) {
+            val preview = remember(item.body) { CatchUpClassifier.cleanBody(item.body) }
+            if (preview.isNotBlank()) {
                 Text(
-                    text = item.body,
+                    text = preview,
                     color = Color.White.copy(alpha = 0.72f * cardAlpha),
                     fontSize = 12.sp,
                     maxLines = 2,

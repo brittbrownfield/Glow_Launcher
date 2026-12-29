@@ -233,7 +233,7 @@ fun GlowAppTile(
 
         if (showLabel) {
             Text(
-                text = if (showPinDot) "• ${app.label}" else app.label,
+                text = app.label,
                 color = Color.White.copy(alpha = if (dimmed) 0.42f else 0.94f),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -278,9 +278,7 @@ fun DrawerAppTile(
     ambientHalo: Boolean = false,
     activeAnchorProvider: (() -> Boolean)? = null
 ) {
-    val labelText = remember(app.label, showPinDot) {
-        if (showPinDot) "• ${app.label}" else app.label
-    }
+    val labelText = app.label
 
     // Only the ~2-3 visible first-of-letter anchor tiles read activeAnchorProvider & animate.
     val flareStrength: Float = if (activeAnchorProvider != null) {
@@ -441,6 +439,24 @@ fun DrawerAppTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
+        )
+
+        // "Already on your home screen": a small glowing dot under the name (space kept for all
+        // tiles so rows stay aligned).
+        Box(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .size(5.dp)
+                .then(
+                    if (showPinDot) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(glowColor)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }

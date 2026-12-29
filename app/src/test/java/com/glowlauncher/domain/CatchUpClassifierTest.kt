@@ -3,6 +3,7 @@ package com.glowlauncher.domain
 import com.glowlauncher.model.CatchUpCategory
 import com.glowlauncher.model.CatchUpItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,5 +126,32 @@ class CatchUpClassifierTest {
         assertEquals(1, afterNewer.size)
         assertEquals(false, afterNewer.single().isCaughtUp)
         assertEquals("Standup moved to 9:30", afterNewer.single().body)
+    }
+
+    @Test
+    fun noiseFilterHidesPromosWeatherAndStatus() {
+        // Play Store point boosts, weather lines, shopping deals and status-category alerts
+        assertTrue(CatchUpClassifier.isNoise("com.android.vending", "More points, more fun", "Start a 5X Play Points boost"))
+        assertTrue(CatchUpClassifier.isNoise("com.google.android.googlequicksearchbox", "55° in Dallas", "Cloudy · See full forecast"))
+        assertTrue(CatchUpClassifier.isNoise("com.amazon.mShop.android.shopping", "Premium self-care under \$20", "Shop now"))
+        assertTrue(CatchUpClassifier.isNoise("com.example.app", "Hello", "World", androidCategory = "promo"))
+        assertTrue(CatchUpClassifier.isNoise("com.example.app", "Big sale", "40% off today"))
+    }
+
+    @Test
+    fun noiseFilterKeepsRealUpdates() {
+        assertFalse(CatchUpClassifier.isNoise("com.amazon.mShop.android.shopping", "Delivered", "Your package was delivered"))
+        assertFalse(CatchUpClassifier.isNoise("com.microsoft.teams", "SD General", "Can you take a look?"))
+        assertFalse(CatchUpClassifier.isNoise("com.microsoft.office.outlook", "Job offer", "Here is the offer letter"))
+        assertFalse(CatchUpClassifier.isNoise("com.github.android", "Sudo Mode Request", "Verify your identity"))
+        assertFalse(CatchUpClassifier.isNoise("com.example.app", "Hi", "There", androidCategory = "msg"))
+    }
+
+    @Test
+    fun cleanBodyDropsFillerPreviews() {
+        assertEquals("", CatchUpClassifier.cleanBody("Card"))
+        assertEquals("", CatchUpClassifier.cleanBody("Preview unavailable"))
+        assertEquals("", CatchUpClassifier.cleanBody(" Online "))
+        assertEquals("BRB", CatchUpClassifier.cleanBody("BRB"))
     }
 }

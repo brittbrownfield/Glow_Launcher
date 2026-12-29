@@ -31,6 +31,7 @@ data class GlowSettings(
     val manualLon: Double? = null,
     val tempUnit: TempUnit = TempUnit.FAHRENHEIT,
     val catchUpEnabled: Boolean = true,
+    val hideCatchUpNoise: Boolean = true,
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.defaults,
     val categoryOverrides: Map<String, CatchUpCategory> = emptyMap()
 )

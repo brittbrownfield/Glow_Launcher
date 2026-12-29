@@ -65,6 +65,89 @@ object CatchUpClassifier {
         }
     }
 
+
+    // Notification.CATEGORY_* values, kept as plain strings so this stays testable on the JVM.
+    private val noiseAndroidCategories: Set<String> = setOf(
+        "promo", "recommendation", "status", "sys", "service", "progress",
+        "navigation", "stopwatch", "workout", "location_sharing", "transport"
+    )
+
+    /** Apps whose notifications are almost always ads, tips or point boosts. */
+    private val promoPackages: Set<String> = setOf(
+        "com.android.vending"
+    )
+
+    /** Shopping apps: hide deals, keep order and delivery updates. */
+    private val shoppingPackages: Set<String> = setOf(
+        "com.amazon.mShop.android.shopping",
+        "com.einnovation.temu",
+        "com.zzkko",
+        "com.alibaba.aliexpresshd",
+        "com.contextlogic.wish",
+        "com.walmart.android",
+        "com.target.ui",
+        "com.ebay.mobile",
+        "com.etsy.android",
+        "com.dominos",
+        "com.mcdonalds.app",
+        "com.starbucks.mobilecard"
+    )
+
+    private val orderWords = Regex(
+        "\\b(deliver(ed|y|ing)|shipped|shipping|arriv(ing|ed|es)|out for delivery|order(ed)?|refund|return|package|pick ?up|ready|outbid|bid|sold|payment)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val promoWords = Regex(
+        "\\b(deals?|sale|% off|save \\$|discount|coupon|promo|offer|limited time|points boost|recommended for you|you might like|don.t miss|shop now|under \\$\\d+)",
+        RegexOption.IGNORE_CASE
+    )
+    private val promoChannelWords = Regex("promo|marketing|deal|offer|recommend|advert", RegexOption.IGNORE_CASE)
+    private val weatherTitle = Regex("^-?\\d{1,3}\\s?°")
+
+    /** Previews that say nothing useful (Teams adaptive cards, presence, hidden content). */
+    private val fillerBodies: Set<String> = setOf(
+        "card", "preview unavailable", "online", "offline", "away", "busy",
+        "new message", "new messages", "1 new message", "message", "notification",
+        "sensitive notification content hidden", "contents hidden", "tap to view"
+    )
+
+    /**
+     * True when a notification is an ad, a status line or weather, not something to catch up on.
+     * [androidCategory] and [channelId] are only known when the notification first arrives.
+     */
+    fun isNoise(
+        packageName: String,
+        title: String,
+        body: String,
+        androidCategory: String? = null,
+        channelId: String? = null
+    ): Boolean {
+        if (androidCategory != null && androidCategory in noiseAndroidCategories) return true
+        if (packageName in promoPackages) return true
+        if (weatherTitle.containsMatchIn(title.trim())) return true
+        if (packageName.contains("weather", ignoreCase = true)) return true
+        val text = "$title $body"
+        if (channelId != null && promoChannelWords.containsMatchIn(channelId) && !orderWords.containsMatchIn(text)) return true
+        if (packageName in shoppingPackages) return !orderWords.containsMatchIn(text)
+        // Generic promo wording only counts outside work and messaging apps ("job offer" stays).
+        val kind = classify(packageName)
+        if (kind == CatchUpCategory.WORK || kind == CatchUpCategory.SOCIAL) return false
+        return promoWords.containsMatchIn(text) && !orderWords.containsMatchIn(text)
+    }
+
+    fun isNoise(item: CatchUpItem): Boolean =
+        item.isNoise || isNoise(item.packageName, item.title, item.body)
+
+    /** The preview line to show, or "" when the app only sent filler such as "Card" or "Online". */
+    fun cleanBody(body: String): String {
+        val trimmed = body.trim()
+        val normalized = trimmed.lowercase().trimEnd('.', '!', ' ')
+        return if (normalized in fillerBodies) "" else trimmed
+    }
+
+    fun visibleItems(items: List<CatchUpItem>, hideNoise: Boolean): List<CatchUpItem> =
+        if (hideNoise) items.filterNot { isNoise(it) } else items
+
     fun pruneExpired(
         items: List<CatchUpItem>,
         nowMs: Long,

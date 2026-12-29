@@ -256,6 +256,12 @@ fun GlowSettingsOverlay(
                 )
 
                 if (settings.catchUpEnabled) {
+                    ToggleRow(
+                        title = "Hide promos, deals & weather",
+                        subtitle = "Skips ads, point boosts, shopping deals and status alerts. Order and delivery updates still show.",
+                        checked = settings.hideCatchUpNoise,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(hideCatchUpNoise = on) } }
+                    )
                     settings.rssFeeds.forEach { feed ->
                         Row(
                             modifier = Modifier

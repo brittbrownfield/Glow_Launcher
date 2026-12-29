@@ -12,6 +12,7 @@ import android.media.session.PlaybackState
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
 import com.glowlauncher.data.catchup.CatchUpDigestStore
 import com.glowlauncher.domain.CatchUpClassifier
 import com.glowlauncher.model.CatchUpCategory
@@ -117,12 +118,34 @@ class GlowNotificationService : NotificationListenerService() {
                 ?: ""
             ).toString().trim().take(160)
 
-        val body = (
-            extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-                ?: extras.getCharSequence(Notification.EXTRA_TEXT)
-                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
-                ?: ""
-            ).toString().trim().take(400)
+        // Chat apps (Teams, Messages, WhatsApp) keep the real text in MessagingStyle; their plain
+        // text is often filler such as "Card" or "Online".
+        val lastMessage = runCatching {
+            NotificationCompat.MessagingStyle
+                .extractMessagingStyleFromNotification(notification)
+                ?.messages
+                ?.lastOrNull()
+        }.getOrNull()
+        val sender = lastMessage?.person?.name?.toString()?.trim().orEmpty()
+        val messageText = lastMessage?.text?.toString()?.trim().orEmpty()
+
+        val plainBody = CatchUpClassifier.cleanBody(
+            (
+                extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+                    ?: ""
+                ).toString()
+        )
+        val chatBody = CatchUpClassifier.cleanBody(messageText)
+        val body = when {
+            chatBody.isNotEmpty() && sender.isNotEmpty() && !title.equals(sender, ignoreCase = true) ->
+                "$sender: $chatBody"
+            chatBody.isNotEmpty() -> chatBody
+            plainBody.isNotEmpty() -> plainBody
+            sender.isNotEmpty() && !title.equals(sender, ignoreCase = true) -> "From $sender"
+            else -> ""
+        }.take(400)
 
         if (title.isEmpty() && body.isEmpty()) return
 
@@ -141,7 +164,14 @@ class GlowNotificationService : NotificationListenerService() {
             body = body,
             timestampMs = postedAt,
             category = category,
-            isCaughtUp = false
+            isCaughtUp = false,
+            isNoise = CatchUpClassifier.isNoise(
+                packageName = pkg,
+                title = title,
+                body = body,
+                androidCategory = notification.category,
+                channelId = notification.channelId
+            )
         )
 
         synchronized(digestLock) {

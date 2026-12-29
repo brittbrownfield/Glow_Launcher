@@ -353,7 +353,7 @@ fun AllAppsOverlay(
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 72.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(
