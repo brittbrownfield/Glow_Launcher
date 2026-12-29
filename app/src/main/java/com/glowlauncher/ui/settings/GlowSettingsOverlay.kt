@@ -3,6 +3,8 @@ package com.glowlauncher.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
@@ -34,8 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.data.weather.CityMatch
@@ -49,9 +55,11 @@ import com.glowlauncher.ui.theme.GlowTokens
 @Composable
 fun GlowSettingsOverlay(
     uiState: LauncherUiState,
+    blurEnabled: Boolean,
     onUpdateSettings: ((GlowSettings) -> GlowSettings) -> Unit,
     onSearchCity: (String) -> Unit,
     onSelectCity: (CityMatch) -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
@@ -62,11 +70,15 @@ fun GlowSettingsOverlay(
 ) {
     val settings = uiState.settings
     var cityInput by remember(settings.manualCity) { mutableStateOf(settings.manualCity) }
+    val scrimAlpha = if (blurEnabled) 0.42f else 0.76f
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color.Black.copy(alpha = scrimAlpha))
+            // Consume backdrop touches/drags so nothing leaks through to HomeScreen
+            .pointerInput(Unit) { detectTapGestures(onTap = {}) }
+            .pointerInput(Unit) { detectVerticalDragGestures { _, _ -> } }
             .systemBarsPadding()
             .imePadding()
             .padding(GlowTokens.OverlayInset)
@@ -116,7 +128,6 @@ fun GlowSettingsOverlay(
                     .padding(top = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Appearance
                 SectionHeader("APPEARANCE & HALOS")
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -130,10 +141,9 @@ fun GlowSettingsOverlay(
                             HaloIntensity.MEDIUM to "Medium",
                             HaloIntensity.VIVID to "Vivid"
                         ).forEach { (preset, label) ->
-                            val selected = settings.haloIntensity == preset
                             SegmentedChip(
                                 label = label,
-                                selected = selected,
+                                selected = settings.haloIntensity == preset,
                                 onClick = { onUpdateSettings { it.copy(haloIntensity = preset) } },
                                 modifier = Modifier.weight(1f)
                             )
@@ -185,7 +195,6 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
-                // 2. Pages
                 SectionHeader("RIGHT PAGES")
 
                 Row(
@@ -214,7 +223,6 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
-                // 3. Weather
                 SectionHeader("WEATHER (OPEN-METEO)")
 
                 Row(
@@ -241,7 +249,12 @@ fun GlowSettingsOverlay(
                     title = "Auto location",
                     subtitle = "Use device coarse location; turn off to pick a city",
                     checked = settings.useAutoLocation,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(useAutoLocation = enabled) } }
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(useAutoLocation = enabled) }
+                        if (enabled && !uiState.permissions.locationGranted) {
+                            onRequestLocationPermission()
+                        }
+                    }
                 )
 
                 if (!settings.useAutoLocation) {
@@ -265,17 +278,33 @@ fun GlowSettingsOverlay(
                                 singleLine = true,
                                 cursorBrush = SolidColor(Color(0xFF38BDF8)),
                                 textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { onSearchCity(cityInput) }),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                         Text(
-                            text = "Search",
+                            text = if (uiState.isSearchingCity) "…" else "Search",
                             color = Color(0xFF38BDF8),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .clickable { onSearchCity(cityInput) }
+                                .clickable(enabled = !uiState.isSearchingCity) { onSearchCity(cityInput) }
                                 .padding(start = 10.dp)
+                        )
+                    }
+
+                    if (uiState.citySearchError != null) {
+                        Text(
+                            text = uiState.citySearchError,
+                            color = Color(0xFFFCA5A5),
+                            fontSize = 11.5.sp
+                        )
+                    } else if (uiState.citySearchPerformed && !uiState.isSearchingCity && uiState.citySearchResults.isEmpty()) {
+                        Text(
+                            text = "No matching cities found.",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.5.sp
                         )
                     }
 
@@ -297,7 +326,6 @@ fun GlowSettingsOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
-                // 4. Permissions & Pixel Setup
                 SectionHeader("PIXEL 10 PRO PERMISSIONS & SETUP")
 
                 PermissionRow(
@@ -305,6 +333,12 @@ fun GlowSettingsOverlay(
                     subtitle = "Make Glow Launcher your system home screen",
                     active = uiState.permissions.isDefaultHome,
                     onClick = onOpenDefaultHomeSettings
+                )
+                PermissionRow(
+                    title = "Location (Coarse)",
+                    subtitle = "For automatic local weather in the frosted pill",
+                    active = uiState.permissions.locationGranted,
+                    onClick = onRequestLocationPermission
                 )
                 PermissionRow(
                     title = "Notification Access",
@@ -325,7 +359,6 @@ fun GlowSettingsOverlay(
                     onClick = onOpenUsageAccess
                 )
 
-                // Android 13-16 Sideloaded APK "Allow restricted settings" helper
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

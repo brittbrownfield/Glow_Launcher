@@ -2,7 +2,6 @@ package com.glowlauncher.ui.home
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.drawable.Drawable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,14 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +79,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     uiState: LauncherUiState,
-    iconProvider: (String) -> Drawable?,
+    iconProvider: (String) -> ImageBitmap?,
     pagerState: PagerState,
     onLaunchApp: (String) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
@@ -93,7 +94,6 @@ fun HomeScreen(
     onRefreshWeather: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Live minute clock ticker
     var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -109,21 +109,24 @@ fun HomeScreen(
     )
     val flareColor = Color(uiState.flareEdgeColorArgb ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
 
+    val swipeThresholdPx = with(LocalDensity.current) { 70.dp.toPx() }
     var verticalDragTotal by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                if (flareAlpha > 0.01f) {
-                    drawIntoCanvas { canvas ->
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = flareColor.copy(alpha = flareAlpha).toArgb()
-                            style = Paint.Style.STROKE
-                            strokeWidth = 22.dp.toPx()
-                            maskFilter = BlurMaskFilter(36.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+            .drawWithCache {
+                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 22.dp.toPx()
+                    maskFilter = BlurMaskFilter(36.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawBehind {
+                    if (flareAlpha > 0.01f) {
+                        edgePaint.color = flareColor.copy(alpha = flareAlpha).toArgb()
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, edgePaint)
                         }
-                        canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
                     }
                 }
             }
@@ -132,15 +135,15 @@ fun HomeScreen(
                     onLongPress = { onLongPressWallpaper() }
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(swipeThresholdPx) {
                 detectVerticalDragGestures(
                     onDragStart = { verticalDragTotal = 0f },
+                    onDragCancel = { verticalDragTotal = 0f },
                     onVerticalDrag = { _, dragAmount -> verticalDragTotal += dragAmount },
                     onDragEnd = {
-                        val thresholdPx = 150f
                         when {
-                            verticalDragTotal < -thresholdPx -> onSwipeUpAllApps()
-                            verticalDragTotal > thresholdPx -> onSwipeDownShade()
+                            verticalDragTotal < -swipeThresholdPx -> onSwipeUpAllApps()
+                            verticalDragTotal > swipeThresholdPx -> onSwipeDownShade()
                         }
                         verticalDragTotal = 0f
                     }
@@ -153,7 +156,6 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Swap mode banner when active
             AnimatedVisibility(
                 visible = uiState.swapSourceSlot != null,
                 enter = fadeIn(),
@@ -180,7 +182,6 @@ fun HomeScreen(
                 }
             }
 
-            // Horizontal Pager: Page 0 (Home) + Pages 1..N (Optional Right Pages)
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -211,7 +212,6 @@ fun HomeScreen(
                 }
             }
 
-            // Page Indicator Dots (when extra right pages exist)
             if (uiState.settings.rightPageCount > 0) {
                 Row(
                     modifier = Modifier
@@ -237,7 +237,6 @@ fun HomeScreen(
                 }
             }
 
-            // Persistent Bottom Dock (Phone, Messages, Browser, Camera, etc.)
             PersistentBottomDock(
                 uiState = uiState,
                 iconProvider = iconProvider,
@@ -253,7 +252,7 @@ fun HomeScreen(
 private fun HomePrimaryPage(
     uiState: LauncherUiState,
     clockTick: Long,
-    iconProvider: (String) -> Drawable?,
+    iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
     onSelectSwapTarget: (Int, Int, Int) -> Unit,
@@ -270,7 +269,6 @@ private fun HomePrimaryPage(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Adaptive Frosted Pill (No TV quick settings or All Apps pills)
         AdaptiveTopHeader(
             uiState = uiState,
             timeText = timeText,
@@ -279,10 +277,8 @@ private fun HomePrimaryPage(
             onTogglePlayPause = onTogglePlayPause
         )
 
-        // Open middle wallpaper breathing room
         Spacer(modifier = Modifier.weight(1f))
 
-        // Bottom 4x4 Home Grid
         val gridContent: @Composable () -> Unit = {
             GridMatrix(
                 page = 0,
@@ -348,7 +344,6 @@ private fun AdaptiveTopHeader(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (nowPlaying != null) {
-            // Compact Weather + Clock row above stacked glowing Now Playing pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -362,7 +357,9 @@ private fun AdaptiveTopHeader(
                         text = weatherLabel,
                         color = Color.White,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "|",
@@ -373,7 +370,8 @@ private fun AdaptiveTopHeader(
                         text = timeText,
                         color = Color.White,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
 
@@ -382,6 +380,7 @@ private fun AdaptiveTopHeader(
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                     style = TextStyle(
                         shadow = Shadow(
                             color = Color.Black.copy(alpha = 0.7f),
@@ -452,7 +451,6 @@ private fun AdaptiveTopHeader(
                 }
             }
         } else {
-            // Calm State: Frosted Weather + Date Pill above 44sp Light Clock
             GlowFrostedPill(
                 accentColor = weatherAccent,
                 onClick = onWeatherClick
@@ -461,7 +459,9 @@ private fun AdaptiveTopHeader(
                     text = weatherLabel,
                     color = Color.White,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "|",
@@ -472,7 +472,8 @@ private fun AdaptiveTopHeader(
                     text = dateText,
                     color = Color.White.copy(alpha = 0.92f),
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
             }
 
@@ -499,7 +500,7 @@ private fun AdaptiveTopHeader(
 private fun HomeRightPage(
     pageIndex: Int,
     uiState: LauncherUiState,
-    iconProvider: (String) -> Drawable?,
+    iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
     onSelectSwapTarget: (Int, Int, Int) -> Unit,
@@ -553,7 +554,7 @@ private fun GridMatrix(
     rows: Int,
     cols: Int,
     uiState: LauncherUiState,
-    iconProvider: (String) -> Drawable?,
+    iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onLongPressHomeApp: (AppEntry, GridSlot) -> Unit,
     onSelectSwapTarget: (Int, Int, Int) -> Unit
@@ -591,7 +592,7 @@ private fun GridMatrix(
                             val isSwapSource = uiState.swapSourceSlot == slot
                             GlowAppTile(
                                 app = app,
-                                iconDrawable = iconProvider(app.key),
+                                iconBitmap = iconProvider(app.key),
                                 glowColor = glowColor,
                                 intensity = uiState.settings.haloIntensity,
                                 unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
@@ -610,16 +611,15 @@ private fun GridMatrix(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else if (inSwapMode) {
-                            // Highlight empty drop target during swap mode
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.12f))
                                     .border(
                                         1.2.dp,
                                         Color.White.copy(alpha = 0.45f),
-                                        RoundedCornerShape(16.dp)
+                                        CircleShape
                                     )
                                     .clickable { onSelectSwapTarget(page, col, row) },
                                 contentAlignment = Alignment.Center
@@ -637,7 +637,7 @@ private fun GridMatrix(
 @Composable
 private fun PersistentBottomDock(
     uiState: LauncherUiState,
-    iconProvider: (String) -> Drawable?,
+    iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onLongPressDockApp: (AppEntry) -> Unit,
     onSwipeUpAllApps: () -> Unit
@@ -646,6 +646,7 @@ private fun PersistentBottomDock(
     val dockByIndex = remember(uiState.layout.dockSlots) {
         uiState.layout.dockSlots.associateBy { it.index }
     }
+    val dockIconSize = if (slotCount == 5) 48.dp else 52.dp
 
     val dockRow: @Composable () -> Unit = {
         Row(
@@ -665,7 +666,7 @@ private fun PersistentBottomDock(
                         )
                         GlowAppTile(
                             app = app,
-                            iconDrawable = iconProvider(app.key),
+                            iconBitmap = iconProvider(app.key),
                             glowColor = glowColor,
                             intensity = uiState.settings.haloIntensity,
                             unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
@@ -673,12 +674,12 @@ private fun PersistentBottomDock(
                             isFlaring = uiState.flareAppKey == app.key,
                             showLabel = uiState.settings.showDockLabels,
                             showPinDot = false,
-                            iconSize = if (slotCount == 5) 48.dp else 52.dp,
+                            iconSize = dockIconSize,
                             onClick = { onLaunchApp(app.key) },
                             onLongClick = { onLongPressDockApp(app) }
                         )
                     } else {
-                        Spacer(Modifier.size(52.dp))
+                        Spacer(Modifier.size(dockIconSize))
                     }
                 }
             }
@@ -711,7 +712,6 @@ private fun PersistentBottomDock(
             }
         }
 
-        // Subtle swipe-up pill handle to open All Apps on tap too
         Box(
             modifier = Modifier
                 .width(64.dp)

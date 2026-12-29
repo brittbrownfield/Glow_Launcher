@@ -18,9 +18,7 @@ class GlowAccessibilityService : AccessibilityService() {
         _isEnabledFlow.value = true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // No window event scraping needed; service only expands the notification shade on user swipe.
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
 
@@ -47,8 +45,8 @@ class GlowAccessibilityService : AccessibilityService() {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ).orEmpty()
-            return enabled.contains(context.packageName)
+            )
+            return ServiceComponentMatcher.containsPackage(enabled, context.packageName)
         }
     }
 }

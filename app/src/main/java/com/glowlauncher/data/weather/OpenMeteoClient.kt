@@ -51,7 +51,8 @@ object OpenMeteoClient {
     private data class HourlyBlock(
         val time: List<String> = emptyList(),
         @SerialName("temperature_2m") val temperature2m: List<Double> = emptyList(),
-        @SerialName("weather_code") val weatherCode: List<Int> = emptyList()
+        @SerialName("weather_code") val weatherCode: List<Int> = emptyList(),
+        @SerialName("is_day") val isDay: List<Int> = emptyList()
     )
 
     @Serializable
@@ -88,20 +89,27 @@ object OpenMeteoClient {
             ?: throw IllegalArgumentException("Missing current weather block")
         val currentTemp = current.temperature2m
             ?: throw IllegalArgumentException("Missing current temperature")
+        val currentIsNight = current.isDay == 0
 
         val hourlyBlock = parsed.hourly
         val hourlyList = mutableListOf<HourlyForecast>()
         if (hourlyBlock != null) {
             val count = minOf(hourlyBlock.time.size, hourlyBlock.temperature2m.size, hourlyBlock.weatherCode.size)
-            val currentHourPrefix = current.time.take(13) // "YYYY-MM-DDTHH"
-            val startIndex = hourlyBlock.time.indexOfFirst { it.startsWith(currentHourPrefix) }
-                .let { if (it >= 0) it + 1 else 0 }
+            val currentHourPrefix = current.time.trim().take(13) // "YYYY-MM-DDTHH"
+            val startIndex = if (currentHourPrefix.isNotEmpty()) {
+                hourlyBlock.time.indexOfFirst { it.startsWith(currentHourPrefix) }
+                    .let { if (it >= 0) it + 1 else 0 }
+            } else {
+                0
+            }
             val endIndex = minOf(count, startIndex + 5)
             for (i in startIndex until endIndex) {
+                val hourIsNight = hourlyBlock.isDay.getOrNull(i)?.let { it == 0 } ?: currentIsNight
                 hourlyList += HourlyForecast(
                     label = formatHourLabel(hourlyBlock.time[i]),
                     weatherCode = hourlyBlock.weatherCode[i],
-                    tempC = hourlyBlock.temperature2m[i]
+                    tempC = hourlyBlock.temperature2m[i],
+                    isNight = hourIsNight
                 )
             }
         }
@@ -134,7 +142,7 @@ object OpenMeteoClient {
             highC = highC,
             lowC = lowC,
             weatherCode = current.weatherCode,
-            isNight = current.isDay == 0,
+            isNight = currentIsNight,
             hourly = hourlyList,
             daily = dailyList,
             fetchedAtMs = fetchedAtMs
@@ -143,7 +151,7 @@ object OpenMeteoClient {
 
     fun parseGeocodingJson(rawJson: String): List<CityMatch> {
         val parsed = runCatching { json.decodeFromString<GeocodingResponse>(rawJson) }
-            .getOrElse { return emptyList() }
+            .getOrElse { throw IllegalArgumentException("Malformed Open-Meteo geocoding JSON", it) }
         return parsed.results.mapNotNull { item ->
             val lat = item.latitude ?: return@mapNotNull null
             val lon = item.longitude ?: return@mapNotNull null
@@ -167,7 +175,7 @@ object OpenMeteoClient {
             val url = "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=$lat&longitude=$lon" +
                 "&current=temperature_2m,weather_code,is_day" +
-                "&hourly=temperature_2m,weather_code" +
+                "&hourly=temperature_2m,weather_code,is_day" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
                 "&forecast_days=5&timezone=auto"
             val body = httpGet(url)

@@ -1,5 +1,6 @@
 package com.glowlauncher.service
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
@@ -17,15 +18,10 @@ import kotlinx.coroutines.flow.asStateFlow
 class GlowNotificationService : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
-    private var activeController: MediaController? = null
-
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publishNowPlaying(activeController)
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publishNowPlaying(activeController)
-    }
+    private val trackedControllers = mutableListOf<Pair<MediaController, MediaController.Callback>>()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        attachPrimaryMediaController(controllers.orEmpty())
+        attachAllMediaControllers(controllers.orEmpty())
     }
 
     override fun onListenerConnected() {
@@ -43,6 +39,11 @@ class GlowNotificationService : NotificationListenerService() {
         _nowPlayingFlow.value = null
     }
 
+    override fun onDestroy() {
+        stopMediaSessionTracking()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         refreshUnreadCounts()
     }
@@ -56,6 +57,9 @@ class GlowNotificationService : NotificationListenerService() {
         val counts = mutableMapOf<String, Int>()
         for (sbn in active) {
             if (sbn.isOngoing || !sbn.isClearable) continue
+            val notification = sbn.notification ?: continue
+            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+            if (notification.category == Notification.CATEGORY_TRANSPORT) continue
             val pkg = sbn.packageName ?: continue
             if (pkg == packageName) continue
             counts[pkg] = (counts[pkg] ?: 0) + 1
@@ -69,30 +73,48 @@ class GlowNotificationService : NotificationListenerService() {
             mediaSessionManager = manager
             val component = ComponentName(this, GlowNotificationService::class.java)
             manager.addOnActiveSessionsChangedListener(sessionsListener, component)
-            attachPrimaryMediaController(manager.getActiveSessions(component))
+            attachAllMediaControllers(manager.getActiveSessions(component))
         }
     }
 
     private fun stopMediaSessionTracking() {
         runCatching {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
-            activeController?.unregisterCallback(controllerCallback)
+            trackedControllers.forEach { (controller, callback) ->
+                runCatching { controller.unregisterCallback(callback) }
+            }
         }
-        activeController = null
+        trackedControllers.clear()
         currentControllerRef = null
     }
 
-    private fun attachPrimaryMediaController(controllers: List<MediaController>) {
-        activeController?.unregisterCallback(controllerCallback)
+    private fun attachAllMediaControllers(controllers: List<MediaController>) {
+        trackedControllers.forEach { (controller, callback) ->
+            runCatching { controller.unregisterCallback(callback) }
+        }
+        trackedControllers.clear()
+
+        for (controller in controllers) {
+            val cb = object : MediaController.Callback() {
+                override fun onPlaybackStateChanged(state: PlaybackState?) = selectAndPublishPrimary()
+                override fun onMetadataChanged(metadata: MediaMetadata?) = selectAndPublishPrimary()
+            }
+            runCatching {
+                controller.registerCallback(cb)
+                trackedControllers += controller to cb
+            }
+        }
+        selectAndPublishPrimary()
+    }
+
+    private fun selectAndPublishPrimary() {
+        val controllers = trackedControllers.map { it.first }
         val primary = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
         } ?: controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PAUSED
         }
-
-        activeController = primary
         currentControllerRef = primary
-        primary?.registerCallback(controllerCallback)
         publishNowPlaying(primary)
     }
 
@@ -109,7 +131,10 @@ class GlowNotificationService : NotificationListenerService() {
             return
         }
         val metadata = controller.metadata
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim().orEmpty()
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
         if (title.isEmpty()) {
             _nowPlayingFlow.value = null
@@ -152,8 +177,8 @@ class GlowNotificationService : NotificationListenerService() {
             val flat = Settings.Secure.getString(
                 context.contentResolver,
                 "enabled_notification_listeners"
-            ).orEmpty()
-            return flat.contains(context.packageName)
+            )
+            return ServiceComponentMatcher.containsPackage(flat, context.packageName)
         }
     }
 }

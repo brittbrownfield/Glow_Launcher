@@ -14,7 +14,8 @@ import android.os.Process
 import android.os.UserHandle
 import android.provider.MediaStore
 import android.provider.Settings
-import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.palette.graphics.Palette
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
@@ -24,18 +25,25 @@ import com.glowlauncher.model.LauncherLayoutState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 interface InstalledAppsSource {
     val appsFlow: StateFlow<List<AppEntry>>
     val glowColorsFlow: StateFlow<Map<String, Int>>
-    fun getIconDrawable(appKey: String): Drawable?
+    fun getIconBitmap(appKey: String): ImageBitmap?
     fun launchApp(appKey: String): Boolean
     fun openAppInfo(packageName: String)
     fun requestUninstall(packageName: String)
+    fun isPackageReplacing(packageName: String): Boolean
+    fun isPackageInstalled(packageName: String): Boolean
+    fun unregister()
     fun computeDefaultSeedLayout(apps: List<AppEntry>): LauncherLayoutState
 }
 
@@ -46,6 +54,7 @@ class InstalledAppsRepository(context: Context) : InstalledAppsSource {
     private val packageManager = appContext.packageManager
     private val userHandle: UserHandle = Process.myUserHandle()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val refreshMutex = Mutex()
 
     private val _appsFlow = MutableStateFlow<List<AppEntry>>(emptyList())
     override val appsFlow: StateFlow<List<AppEntry>> = _appsFlow.asStateFlow()
@@ -53,16 +62,46 @@ class InstalledAppsRepository(context: Context) : InstalledAppsSource {
     private val _glowColorsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
     override val glowColorsFlow: StateFlow<Map<String, Int>> = _glowColorsFlow.asStateFlow()
 
-    private val iconCache = LruCache<String, Drawable>(160)
-    private val colorCache = mutableMapOf<String, Pair<Long, Int>>()
-    private val componentMap = mutableMapOf<String, ComponentName>()
+    private val iconBitmapCache = ConcurrentHashMap<String, Pair<Long, ImageBitmap>>()
+    private val colorCache = ConcurrentHashMap<String, Pair<Long, Int>>()
+    private val componentMap = ConcurrentHashMap<String, ComponentName>()
+    private val replacingPackages = ConcurrentHashMap.newKeySet<String>()
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refreshApps()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refreshApps()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            replacingPackages.remove(packageName)
+            refreshApps()
+        }
+
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            replacingPackages.remove(packageName)
+            refreshApps()
+        }
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) {
+            replacingPackages.remove(packageName)
+            refreshApps()
+        }
+
+        override fun onPackagesAvailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean
+        ) {
+            packageNames.forEach { replacingPackages.remove(it) }
+            refreshApps()
+        }
+
+        override fun onPackagesUnavailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean
+        ) {
+            if (replacing) {
+                packageNames.forEach { replacingPackages.add(it) }
+            }
+            refreshApps()
+        }
     }
 
     init {
@@ -70,95 +109,115 @@ class InstalledAppsRepository(context: Context) : InstalledAppsSource {
         refreshApps()
     }
 
-    fun unregister() {
+    override fun unregister() {
         runCatching { launcherApps.unregisterCallback(callback) }
+        scope.cancel()
+    }
+
+    override fun isPackageReplacing(packageName: String): Boolean = packageName in replacingPackages
+
+    override fun isPackageInstalled(packageName: String): Boolean {
+        return runCatching {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            true
+        }.getOrDefault(false)
     }
 
     fun refreshApps() {
         scope.launch {
-            val activityList: List<LauncherActivityInfo> = runCatching {
-                launcherApps.getActivityList(null, userHandle)
-            }.getOrDefault(emptyList())
+            refreshMutex.withLock {
+                val activityList: List<LauncherActivityInfo> = runCatching {
+                    launcherApps.getActivityList(null, userHandle)
+                }.getOrDefault(emptyList())
 
-            val entries = mutableListOf<AppEntry>()
-            val colors = mutableMapOf<String, Int>()
-            val newComponents = mutableMapOf<String, ComponentName>()
+                val entries = mutableListOf<AppEntry>()
+                val colors = mutableMapOf<String, Int>()
+                val activeKeys = HashSet<String>(activityList.size)
 
-            for (info in activityList) {
-                val pkg = info.componentName.packageName
-                if (pkg == appContext.packageName) continue
+                for (info in activityList) {
+                    val pkg = info.componentName.packageName
+                    if (pkg == appContext.packageName) continue
 
-                val versionCode = runCatching {
-                    packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0)).longVersionCode
-                }.getOrDefault(0L)
+                    val versionCode = runCatching {
+                        packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0)).longVersionCode
+                    }.getOrDefault(0L)
 
-                val entry = AppEntry(
-                    packageName = pkg,
-                    activityName = info.componentName.className,
-                    label = info.label?.toString()?.trim().orEmpty().ifEmpty { pkg },
-                    versionCode = versionCode
-                )
-                entries += entry
-                newComponents[entry.key] = info.componentName
+                    val entry = AppEntry(
+                        packageName = pkg,
+                        activityName = info.componentName.className,
+                        label = info.label?.toString()?.trim().orEmpty().ifEmpty { pkg },
+                        versionCode = versionCode
+                    )
+                    entries += entry
+                    activeKeys += entry.key
+                    componentMap[entry.key] = info.componentName
 
-                val icon = runCatching { info.getBadgedIcon(0) }.getOrNull()
-                if (icon != null) {
-                    iconCache.put(entry.key, icon)
+                    val cachedIcon = iconBitmapCache[entry.key]
+                    val cachedColor = colorCache[entry.key]
+                    val needIcon = cachedIcon == null || cachedIcon.first != versionCode
+                    val needColor = cachedColor == null || cachedColor.first != versionCode
+
+                    if (needIcon || needColor) {
+                        val drawable = runCatching { info.getBadgedIcon(0) }.getOrNull()
+                        if (drawable != null) {
+                            val iconBitmap = runCatching { rasterizeDrawable(drawable, 128) }.getOrNull()
+                            if (iconBitmap != null) {
+                                if (needIcon) {
+                                    iconBitmapCache[entry.key] = versionCode to iconBitmap.asImageBitmap()
+                                }
+                                if (needColor) {
+                                    val extracted = extractColorFromBitmap(pkg, iconBitmap)
+                                    colorCache[entry.key] = versionCode to extracted
+                                }
+                            } else if (needColor) {
+                                colorCache[entry.key] = versionCode to BrandGlowColors.selectGlowColor(pkg, emptyList())
+                            }
+                        } else if (needColor) {
+                            colorCache[entry.key] = versionCode to BrandGlowColors.selectGlowColor(pkg, emptyList())
+                        }
+                    }
+
+                    colors[entry.key] = colorCache[entry.key]?.second ?: BrandGlowColors.DEFAULT_GLOW_ARGB
                 }
 
-                val cached = colorCache[entry.key]
-                val glowColor = if (cached != null && cached.first == versionCode) {
-                    cached.second
-                } else {
-                    val extracted = extractColorForApp(pkg, icon)
-                    colorCache[entry.key] = versionCode to extracted
-                    extracted
-                }
-                colors[entry.key] = glowColor
-            }
+                // Evict removed apps from caches cleanly
+                componentMap.keys.retainAll(activeKeys)
+                iconBitmapCache.keys.retainAll(activeKeys)
+                colorCache.keys.retainAll(activeKeys)
 
-            synchronized(componentMap) {
-                componentMap.clear()
-                componentMap.putAll(newComponents)
+                _glowColorsFlow.value = colors
+                _appsFlow.value = entries.sortedBy { it.label.lowercase() }
             }
-
-            _glowColorsFlow.value = colors
-            _appsFlow.value = entries.sortedBy { it.label.lowercase() }
         }
     }
 
-    private fun extractColorForApp(packageName: String, drawable: Drawable?): Int {
-        val candidates = if (drawable != null) {
-            runCatching {
-                val bitmap = drawableToBitmap(drawable, 48)
-                val palette = Palette.from(bitmap).generate()
-                bitmap.recycle()
-                listOfNotNull(
-                    palette.vibrantSwatch?.rgb,
-                    palette.lightVibrantSwatch?.rgb,
-                    palette.dominantSwatch?.rgb,
-                    palette.darkVibrantSwatch?.rgb,
-                    palette.mutedSwatch?.rgb
-                )
-            }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
+    private fun extractColorFromBitmap(packageName: String, bitmap: Bitmap): Int {
+        val candidates = runCatching {
+            val palette = Palette.from(bitmap).maximumColorCount(12).generate()
+            listOfNotNull(
+                palette.vibrantSwatch?.rgb,
+                palette.lightVibrantSwatch?.rgb,
+                palette.dominantSwatch?.rgb,
+                palette.darkVibrantSwatch?.rgb,
+                palette.mutedSwatch?.rgb
+            )
+        }.getOrDefault(emptyList())
         return BrandGlowColors.selectGlowColor(packageName, candidates)
     }
 
-    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+    private fun rasterizeDrawable(drawable: Drawable, sizePx: Int): Bitmap {
+        val copy = drawable.constantState?.newDrawable()?.mutate() ?: drawable
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, sizePx, sizePx)
-        drawable.draw(canvas)
+        copy.setBounds(0, 0, sizePx, sizePx)
+        copy.draw(canvas)
         return bitmap
     }
 
-    override fun getIconDrawable(appKey: String): Drawable? = iconCache.get(appKey)
+    override fun getIconBitmap(appKey: String): ImageBitmap? = iconBitmapCache[appKey]?.second
 
     override fun launchApp(appKey: String): Boolean {
-        val component = synchronized(componentMap) { componentMap[appKey] } ?: return false
+        val component = componentMap[appKey] ?: return false
         return runCatching {
             launcherApps.startMainActivity(component, userHandle, null, null)
             true
@@ -199,7 +258,6 @@ class InstalledAppsRepository(context: Context) : InstalledAppsSource {
                 }
             }
         }
-        // Fill remaining dock slots if fewer than 4 resolved
         for (app in apps) {
             if (dockEntries.size >= 4) break
             if (dockEntries.none { it.key == app.key }) {
@@ -212,7 +270,6 @@ class InstalledAppsRepository(context: Context) : InstalledAppsSource {
         }
         val dockKeys = dockEntries.map { it.key }.toSet()
 
-        // Seed Home 4x4 grid with up to 16 remaining apps (prioritizing popular staples if installed)
         val priorityPackages = listOf(
             "com.google.android.gm",
             "com.microsoft.teams",

@@ -22,7 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -49,19 +50,20 @@ fun GlowFrostedPill(
     val shape = RoundedCornerShape(cornerRadius)
 
     val baseModifier = modifier
-        .drawBehind {
+        .drawWithCache {
             val radiusPx = if (cornerRadius >= 500.dp) size.height / 2f else cornerRadius.toPx()
-            val blurPx = 16.dp.toPx()
-            drawIntoCanvas { canvas ->
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = animatedAccent.copy(alpha = 0.42f).toArgb()
-                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                maskFilter = BlurMaskFilter(16.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+            }
+            onDrawBehind {
+                paint.color = animatedAccent.copy(alpha = 0.42f).toArgb()
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawRoundRect(
+                        0f, 0f, size.width, size.height,
+                        radiusPx, radiusPx,
+                        paint
+                    )
                 }
-                canvas.nativeCanvas.drawRoundRect(
-                    0f, 0f, size.width, size.height,
-                    radiusPx, radiusPx,
-                    paint
-                )
             }
         }
         .clip(shape)
@@ -74,6 +76,19 @@ fun GlowFrostedPill(
                 )
             )
         )
+        .drawWithCache {
+            val highlightStroke = 1.dp.toPx()
+            onDrawWithContent {
+                drawContent()
+                // Spec §5.1: subtle 1dp top inner white highlight (alpha 0.45)
+                drawLine(
+                    color = GlowTokens.PillInnerHighlight,
+                    start = Offset(size.width * 0.12f, highlightStroke),
+                    end = Offset(size.width * 0.88f, highlightStroke),
+                    strokeWidth = highlightStroke
+                )
+            }
+        }
         .border(GlowTokens.PillBorderWidth, GlowTokens.PillRimColor, shape)
 
     val interactiveModifier = if (onClick != null) {
@@ -107,34 +122,33 @@ fun GlowOverlayPanel(
 
     Box(
         modifier = modifier
-            .drawBehind {
+            .drawWithCache {
                 val radiusPx = cornerRadius.toPx()
-                drawIntoCanvas { canvas ->
-                    // Wide soft outer bloom
-                    val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = animatedGlow.copy(alpha = 0.48f).toArgb()
-                        style = Paint.Style.STROKE
-                        strokeWidth = 10.dp.toPx()
-                        maskFilter = BlurMaskFilter(32.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 10.dp.toPx()
+                    maskFilter = BlurMaskFilter(32.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.dp.toPx()
+                    maskFilter = BlurMaskFilter(14.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawBehind {
+                    outerPaint.color = animatedGlow.copy(alpha = 0.48f).toArgb()
+                    midPaint.color = animatedGlow.copy(alpha = 0.85f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            radiusPx, radiusPx,
+                            outerPaint
+                        )
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            radiusPx, radiusPx,
+                            midPaint
+                        )
                     }
-                    canvas.nativeCanvas.drawRoundRect(
-                        0f, 0f, size.width, size.height,
-                        radiusPx, radiusPx,
-                        outerPaint
-                    )
-
-                    // Tight bright neon halo
-                    val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = animatedGlow.copy(alpha = 0.85f).toArgb()
-                        style = Paint.Style.STROKE
-                        strokeWidth = 4.dp.toPx()
-                        maskFilter = BlurMaskFilter(14.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                    }
-                    canvas.nativeCanvas.drawRoundRect(
-                        0f, 0f, size.width, size.height,
-                        radiusPx, radiusPx,
-                        midPaint
-                    )
                 }
             }
             .clip(shape)
@@ -147,6 +161,26 @@ fun GlowOverlayPanel(
                     )
                 )
             )
+            .drawWithCache {
+                val radiusPx = cornerRadius.toPx()
+                val innerWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 14.dp.toPx()
+                    maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawWithContent {
+                    drawContent()
+                    // Spec §5.2: ~22dp inner glow wash (alpha 0.32)
+                    innerWashPaint.color = animatedGlow.copy(alpha = 0.32f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            radiusPx, radiusPx,
+                            innerWashPaint
+                        )
+                    }
+                }
+            }
             .border(GlowTokens.OverlayRimWidth, GlowTokens.OverlayRimColor, shape)
             .padding(contentPadding)
     ) {
@@ -165,18 +199,20 @@ fun GlowFrostedTray(
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
-            .drawBehind {
+            .drawWithCache {
                 val radiusPx = cornerRadius.toPx()
-                drawIntoCanvas { canvas ->
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = accentColor.copy(alpha = 0.22f).toArgb()
-                        maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor.copy(alpha = 0.22f).toArgb()
+                    maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                onDrawBehind {
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height,
+                            radiusPx, radiusPx,
+                            paint
+                        )
                     }
-                    canvas.nativeCanvas.drawRoundRect(
-                        0f, 0f, size.width, size.height,
-                        radiusPx, radiusPx,
-                        paint
-                    )
                 }
             }
             .clip(shape)

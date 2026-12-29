@@ -13,7 +13,8 @@ data class PermissionStatus(
     val isDefaultHome: Boolean = false,
     val notificationAccessEnabled: Boolean = false,
     val accessibilityEnabled: Boolean = false,
-    val usageAccessEnabled: Boolean = false
+    val usageAccessEnabled: Boolean = false,
+    val locationGranted: Boolean = false
 )
 
 data class LauncherUiState(
@@ -40,5 +41,9 @@ data class LauncherUiState(
     val flareAppKey: String? = null,
     val flareEdgeColorArgb: Int? = null,
     val citySearchResults: List<CityMatch> = emptyList(),
+    val isSearchingCity: Boolean = false,
+    val citySearchError: String? = null,
+    val citySearchPerformed: Boolean = false,
+    val userMessage: String? = null,
     val permissions: PermissionStatus = PermissionStatus()
 )

@@ -1,9 +1,10 @@
 package com.glowlauncher
 
-import android.graphics.drawable.Drawable
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glowlauncher.data.apps.ForegroundAppEvent
 import com.glowlauncher.data.apps.InstalledAppsSource
 import com.glowlauncher.data.prefs.GlowPreferencesStore
 import com.glowlauncher.data.weather.CityMatch
@@ -22,14 +23,16 @@ import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.ui.home.LauncherUiState
 import com.glowlauncher.ui.home.PermissionStatus
 import com.glowlauncher.ui.theme.GlowTokens
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LauncherViewModel(
     private val appsSource: InstalledAppsSource,
@@ -38,9 +41,10 @@ class LauncherViewModel(
     private val unreadCountsFlow: StateFlow<Map<String, Int>>,
     private val nowPlayingFlow: StateFlow<NowPlayingState?>,
     private val usageStatsProvider: (List<AppEntry>) -> Map<String, LaunchRecord> = { emptyMap() },
-    private val lastForegroundPackageProvider: () -> String? = { null },
+    private val lastForegroundEventProvider: () -> ForegroundAppEvent? = { null },
     private val clockMs: () -> Long = System::currentTimeMillis,
-    private val flareDurationMs: Long = GlowTokens.RETURN_FLARE_DURATION_MS
+    private val flareDurationMs: Long = GlowTokens.RETURN_FLARE_DURATION_MS,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val searchQueryFlow = MutableStateFlow("")
@@ -51,7 +55,8 @@ class LauncherViewModel(
     private val swapSourceFlow = MutableStateFlow<GridSlot?>(null)
     private val flareAppKeyFlow = MutableStateFlow<String?>(null)
     private val flareEdgeColorFlow = MutableStateFlow<Int?>(null)
-    private val cityResultsFlow = MutableStateFlow<List<CityMatch>>(emptyList())
+    private val citySearchStateFlow = MutableStateFlow(CitySearchUiState())
+    private val userMessageFlow = MutableStateFlow<String?>(null)
     private val permissionStatusFlow = MutableStateFlow(PermissionStatus())
     private val usageRecordsFlow = MutableStateFlow<Map<String, LaunchRecord>>(emptyMap())
 
@@ -61,11 +66,18 @@ class LauncherViewModel(
     private var lastLaunchedAppKey: String? = null
     private var lastLaunchedAtMs: Long = 0L
     private var screenTurnedOffSinceLaunch: Boolean = false
+    private var screenOffAtMs: Long = 0L
+    private var lastConsumedUsageEventMs: Long = 0L
     private var flareClearJob: Job? = null
 
     init {
         observeState()
         observeInitialSeedAndPruning()
+    }
+
+    override fun onCleared() {
+        appsSource.unregister()
+        super.onCleared()
     }
 
     private fun observeState() {
@@ -103,9 +115,10 @@ class LauncherViewModel(
             swapSourceFlow,
             flareAppKeyFlow,
             flareEdgeColorFlow,
-            cityResultsFlow
-        ) { swap, flareKey, flareEdge, cities ->
-            InteractionSnapshot(swap, flareKey, flareEdge, cities)
+            citySearchStateFlow,
+            userMessageFlow
+        ) { swap, flareKey, flareEdge, cityState, message ->
+            InteractionSnapshot(swap, flareKey, flareEdge, cityState, message)
         }
 
         viewModelScope.launch {
@@ -123,10 +136,11 @@ class LauncherViewModel(
                 )
                 val filteredAlpha = AppDrawerFilter.filterAlphabetical(core.apps, chrome.query)
                 val indexLetters = AppDrawerFilter.extractIndexLetters(core.apps)
+                val validFocusKey = chrome.focusedKey?.takeIf { it in appsByKey }
                 val borderColor = AppDrawerFilter.resolveBorderColor(
                     query = chrome.query,
                     filteredApps = filteredAlpha,
-                    focusedAppKey = chrome.focusedKey,
+                    focusedAppKey = validFocusKey,
                     suggestedApps = suggested,
                     colorLookup = { key -> core.colors[key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB }
                 )
@@ -146,7 +160,7 @@ class LauncherViewModel(
                     searchQuery = chrome.query,
                     filteredAlphaApps = filteredAlpha,
                     indexLetters = indexLetters,
-                    drawerFocusedAppKey = chrome.focusedKey,
+                    drawerFocusedAppKey = validFocusKey,
                     allAppsBorderColorArgb = borderColor,
                     showAllApps = chrome.showAllApps,
                     showSettings = chrome.showSettings,
@@ -154,7 +168,11 @@ class LauncherViewModel(
                     swapSourceSlot = inter.swapSource,
                     flareAppKey = inter.flareAppKey,
                     flareEdgeColorArgb = inter.flareEdgeColor,
-                    citySearchResults = inter.cityResults,
+                    citySearchResults = inter.cityState.results,
+                    isSearchingCity = inter.cityState.isSearching,
+                    citySearchError = inter.cityState.error,
+                    citySearchPerformed = inter.cityState.performed,
+                    userMessage = inter.userMessage,
                     permissions = live.permissions
                 )
             }.collect { state ->
@@ -173,17 +191,25 @@ class LauncherViewModel(
                     prefsStore.markInitialSeedComplete()
                 } else {
                     val installedKeys = apps.map { it.key }.toSet()
-                    val currentLayout = _uiState.value.layout
-                    val pruned = LayoutStateReducer.pruneUninstalled(currentLayout, installedKeys)
-                    if (pruned != currentLayout) {
-                        prefsStore.saveLayout(pruned)
+                    prefsStore.updateLayout { current ->
+                        // Protect packages currently undergoing Play Store replacement or still installed
+                        val keepKeys = buildSet {
+                            addAll(installedKeys)
+                            LayoutStateReducer.pinnedKeys(current).forEach { key ->
+                                val pkg = key.substringBefore('/')
+                                if (appsSource.isPackageReplacing(pkg) || appsSource.isPackageInstalled(pkg)) {
+                                    add(key)
+                                }
+                            }
+                        }
+                        LayoutStateReducer.pruneUninstalled(current, keepKeys)
                     }
                 }
             }
         }
     }
 
-    fun getIconDrawable(appKey: String): Drawable? = appsSource.getIconDrawable(appKey)
+    fun getIconBitmap(appKey: String): ImageBitmap? = appsSource.getIconBitmap(appKey)
 
     fun launchApp(appKey: String) {
         val launched = appsSource.launchApp(appKey)
@@ -203,6 +229,7 @@ class LauncherViewModel(
 
     fun onScreenOff() {
         screenTurnedOffSinceLaunch = true
+        screenOffAtMs = clockMs()
         clearFlare()
     }
 
@@ -211,58 +238,68 @@ class LauncherViewModel(
             permissionStatusFlow.value = permissions
         }
 
-        val currentState = _uiState.value
-        val usageEnriched = usageStatsProvider(currentState.allApps)
-        if (usageEnriched.isNotEmpty()) {
-            usageRecordsFlow.value = usageEnriched
-        }
-
-        // If Usage Access is granted, detect the most recent foreground app even after task switching
-        val foregroundPkg = lastForegroundPackageProvider()
-        val effectiveLastKey = if (foregroundPkg != null) {
-            currentState.allApps.firstOrNull { it.packageName == foregroundPkg }?.key
-                ?: lastLaunchedAppKey
-        } else {
-            lastLaunchedAppKey
-        }
-        val effectiveLaunchTime = if (foregroundPkg != null && effectiveLastKey != lastLaunchedAppKey) {
-            clockMs()
-        } else {
-            lastLaunchedAtMs
-        }
-
-        val currentPageKeys = buildSet {
-            currentState.layout.gridSlots.filter { it.page == currentPage }.forEach { add(it.appKey) }
-            currentState.layout.dockSlots.forEach { add(it.appKey) }
-        }
-
-        val outcome = ReturnHomeFlarePolicy.evaluateOnResume(
-            lastLaunchedAppKey = effectiveLastKey,
-            lastLaunchedAtMs = effectiveLaunchTime,
-            nowMs = clockMs(),
-            screenTurnedOffSinceLaunch = screenTurnedOffSinceLaunch,
-            currentPageAppKeys = currentPageKeys
-        )
-
-        // Consume launch marker so subsequent resumes don't re-flare the same launch
-        lastLaunchedAppKey = null
-
-        when (outcome) {
-            ReturnHomeFlarePolicy.FlareOutcome.None -> Unit
-            is ReturnHomeFlarePolicy.FlareOutcome.EdgeTintOnly -> {
-                val color = currentState.glowColorsByPackage[outcome.packageName]
-                    ?: BrandGlowColors.selectGlowColor(outcome.packageName, emptyList())
-                triggerFlare(appKey = null, edgeColorArgb = color)
-            }
-            is ReturnHomeFlarePolicy.FlareOutcome.IconAndEdge -> {
-                val color = currentState.glowColorsByKey[outcome.appKey]
-                    ?: currentState.glowColorsByPackage[outcome.packageName]
-                    ?: BrandGlowColors.DEFAULT_GLOW_ARGB
-                triggerFlare(appKey = outcome.appKey, edgeColorArgb = color)
-            }
-        }
-
         viewModelScope.launch {
+            val currentState = _uiState.value
+            val (usageEnriched, fgEvent) = withContext(ioDispatcher) {
+                usageStatsProvider(currentState.allApps) to lastForegroundEventProvider()
+            }
+            if (usageEnriched.isNotEmpty()) {
+                usageRecordsFlow.value = usageEnriched
+            }
+
+            // Pick freshest unconsumed source: Glow launch vs UsageStats foreground event
+            val freshUsageEvent = fgEvent?.takeIf { event ->
+                event.eventTimeMs > lastConsumedUsageEventMs && event.eventTimeMs > screenOffAtMs
+            }
+
+            val (effectiveKey, effectiveTimeMs, suppressedByScreenOff) = when {
+                freshUsageEvent != null && freshUsageEvent.eventTimeMs >= lastLaunchedAtMs -> {
+                    val key = currentState.allApps.firstOrNull { it.packageName == freshUsageEvent.packageName }?.key
+                        ?: "${freshUsageEvent.packageName}/main"
+                    lastConsumedUsageEventMs = freshUsageEvent.eventTimeMs
+                    Triple(key, freshUsageEvent.eventTimeMs, false)
+                }
+
+                lastLaunchedAppKey != null -> {
+                    Triple(lastLaunchedAppKey, lastLaunchedAtMs, screenTurnedOffSinceLaunch)
+                }
+
+                else -> Triple(null, 0L, false)
+            }
+
+            // Consume launch marker & screen-off suppression once evaluated
+            lastLaunchedAppKey = null
+            screenTurnedOffSinceLaunch = false
+
+            val currentPageKeys = buildSet {
+                currentState.layout.gridSlots.filter { it.page == currentPage }.forEach { add(it.appKey) }
+                currentState.layout.dockSlots.forEach { add(it.appKey) }
+            }
+
+            val outcome = ReturnHomeFlarePolicy.evaluateOnResume(
+                lastLaunchedAppKey = effectiveKey,
+                lastLaunchedAtMs = effectiveTimeMs,
+                nowMs = clockMs(),
+                screenTurnedOffSinceLaunch = suppressedByScreenOff,
+                currentPageAppKeys = currentPageKeys
+            )
+
+            when (outcome) {
+                ReturnHomeFlarePolicy.FlareOutcome.None -> Unit
+                is ReturnHomeFlarePolicy.FlareOutcome.EdgeTintOnly -> {
+                    val color = currentState.glowColorsByPackage[outcome.packageName]
+                        ?: BrandGlowColors.selectGlowColor(outcome.packageName, emptyList())
+                    triggerFlare(appKey = null, edgeColorArgb = color)
+                }
+
+                is ReturnHomeFlarePolicy.FlareOutcome.IconAndEdge -> {
+                    val color = currentState.glowColorsByKey[outcome.appKey]
+                        ?: currentState.glowColorsByPackage[outcome.packageName]
+                        ?: BrandGlowColors.DEFAULT_GLOW_ARGB
+                    triggerFlare(appKey = outcome.appKey, edgeColorArgb = color)
+                }
+            }
+
             weatherSource.refreshIfStale(currentState.settings, force = false)
         }
     }
@@ -281,6 +318,10 @@ class LauncherViewModel(
         flareClearJob?.cancel()
         flareAppKeyFlow.value = null
         flareEdgeColorFlow.value = null
+    }
+
+    fun consumeUserMessage() {
+        userMessageFlow.value = null
     }
 
     fun openAllApps() {
@@ -305,7 +346,7 @@ class LauncherViewModel(
 
     fun closeSettings() {
         showSettingsFlow.value = false
-        cityResultsFlow.value = emptyList()
+        citySearchStateFlow.value = CitySearchUiState()
     }
 
     fun openWeatherSheet() {
@@ -334,28 +375,39 @@ class LauncherViewModel(
 
     fun togglePinHome(appKey: String, page: Int = 0) {
         viewModelScope.launch {
-            val current = _uiState.value.layout
-            val isPinned = current.gridSlots.any { it.appKey == appKey }
-            val updated = if (isPinned) {
-                LayoutStateReducer.unpinFromHome(current, appKey)
-            } else {
-                LayoutStateReducer.pinToHome(current, appKey, page = page)
+            var fullPageWarning = false
+            prefsStore.updateLayout { current ->
+                val isPinned = current.gridSlots.any { it.appKey == appKey }
+                if (isPinned) {
+                    LayoutStateReducer.unpinFromHome(current, appKey)
+                } else {
+                    val next = LayoutStateReducer.pinToHome(current, appKey, page = page)
+                    if (next == current) fullPageWarning = true
+                    next
+                }
             }
-            prefsStore.saveLayout(updated)
+            if (fullPageWarning) {
+                userMessageFlow.value = "Home grid is full — unpin an app or move to Page 2"
+            }
         }
     }
 
     fun togglePinDock(appKey: String) {
         viewModelScope.launch {
-            val current = _uiState.value.layout
             val maxDock = _uiState.value.settings.dockSlotCount
-            val isPinned = current.dockSlots.any { it.appKey == appKey }
-            val updated = if (isPinned) {
-                LayoutStateReducer.unpinFromDock(current, appKey)
-            } else {
-                LayoutStateReducer.pinToDock(current, appKey, maxDockSlots = maxDock)
+            var replacedSlot = false
+            prefsStore.updateLayout { current ->
+                val isPinned = current.dockSlots.any { it.appKey == appKey }
+                if (isPinned) {
+                    LayoutStateReducer.unpinFromDock(current, appKey)
+                } else {
+                    if (current.dockSlots.size >= maxDock) replacedSlot = true
+                    LayoutStateReducer.pinToDock(current, appKey, maxDockSlots = maxDock)
+                }
             }
-            prefsStore.saveLayout(updated)
+            if (replacedSlot) {
+                userMessageFlow.value = "Replaced last dock slot"
+            }
         }
     }
 
@@ -371,16 +423,24 @@ class LauncherViewModel(
         val source = swapSourceFlow.value ?: return
         swapSourceFlow.value = null
         viewModelScope.launch {
-            val updated = LayoutStateReducer.swapGridSlots(_uiState.value.layout, source, page, col, row)
-            prefsStore.saveLayout(updated)
+            prefsStore.updateLayout { current ->
+                LayoutStateReducer.swapGridSlots(current, source, page, col, row)
+            }
         }
     }
 
     fun moveAppToPage(appKey: String, targetPage: Int) {
         viewModelScope.launch {
             val rows = if (targetPage == 1 && _uiState.value.settings.showPage2WeatherCard) 2 else 4
-            val updated = LayoutStateReducer.moveToPage(_uiState.value.layout, appKey, targetPage, cols = 4, rows = rows)
-            prefsStore.saveLayout(updated)
+            var full = false
+            prefsStore.updateLayout { current ->
+                val next = LayoutStateReducer.moveToPage(current, appKey, targetPage, cols = 4, rows = rows)
+                if (next == current) full = true
+                next
+            }
+            if (full) {
+                userMessageFlow.value = "Page ${targetPage + 1} is full"
+            }
         }
     }
 
@@ -390,39 +450,57 @@ class LauncherViewModel(
 
     fun updateSettings(transform: (GlowSettings) -> GlowSettings) {
         viewModelScope.launch {
-            val oldSettings = _uiState.value.settings
-            val newSettings = transform(oldSettings)
-            prefsStore.updateSettings { newSettings }
+            var previous = GlowSettings()
+            val updated = prefsStore.updateSettings { current ->
+                previous = current
+                transform(current)
+            }
 
-            var layout = _uiState.value.layout
-            var layoutChanged = false
-            if (newSettings.dockSlotCount < oldSettings.dockSlotCount) {
-                layout = LayoutStateReducer.resizeDock(layout, newSettings.dockSlotCount)
-                layoutChanged = true
+            val needDockResize = updated.dockSlotCount < previous.dockSlotCount
+            val needPageTrim = updated.rightPageCount < previous.rightPageCount
+            val needPage1Reflow = updated.showPage2WeatherCard && !previous.showPage2WeatherCard
+
+            if (needDockResize || needPageTrim || needPage1Reflow) {
+                prefsStore.updateLayout { layout ->
+                    var next = layout
+                    if (needDockResize) next = LayoutStateReducer.resizeDock(next, updated.dockSlotCount)
+                    if (needPageTrim) next = LayoutStateReducer.trimRightPages(next, updated.rightPageCount)
+                    if (needPage1Reflow) next = LayoutStateReducer.reflowPageToMaxRows(next, page = 1, maxRows = 2, cols = 4)
+                    next
+                }
             }
-            if (newSettings.rightPageCount < oldSettings.rightPageCount) {
-                layout = LayoutStateReducer.trimRightPages(layout, newSettings.rightPageCount)
-                layoutChanged = true
-            }
-            if (layoutChanged) {
-                prefsStore.saveLayout(layout)
-            }
-            if (newSettings.useAutoLocation != oldSettings.useAutoLocation ||
-                newSettings.manualLat != oldSettings.manualLat
+
+            if (updated.useAutoLocation != previous.useAutoLocation ||
+                updated.manualLat != previous.manualLat ||
+                updated.manualLon != previous.manualLon
             ) {
-                weatherSource.refreshIfStale(newSettings, force = true)
+                weatherSource.refreshIfStale(updated, force = true)
             }
         }
     }
 
     fun searchCity(query: String) {
         viewModelScope.launch {
-            cityResultsFlow.value = weatherSource.searchCity(query)
+            citySearchStateFlow.value = CitySearchUiState(isSearching = true, performed = true)
+            val result = weatherSource.searchCity(query)
+            citySearchStateFlow.value = result.fold(
+                onSuccess = { matches ->
+                    CitySearchUiState(results = matches, isSearching = false, error = null, performed = true)
+                },
+                onFailure = { err ->
+                    CitySearchUiState(
+                        results = emptyList(),
+                        isSearching = false,
+                        error = err.message ?: "Unable to search cities right now",
+                        performed = true
+                    )
+                }
+            )
         }
     }
 
     fun selectCity(city: CityMatch) {
-        cityResultsFlow.value = emptyList()
+        citySearchStateFlow.value = CitySearchUiState()
         updateSettings {
             it.copy(
                 useAutoLocation = false,
@@ -459,6 +537,13 @@ class LauncherViewModel(
         return merged
     }
 
+    private data class CitySearchUiState(
+        val results: List<CityMatch> = emptyList(),
+        val isSearching: Boolean = false,
+        val error: String? = null,
+        val performed: Boolean = false
+    )
+
     private data class CoreSnapshot(
         val apps: List<AppEntry>,
         val colors: Map<String, Int>,
@@ -487,29 +572,14 @@ class LauncherViewModel(
         val swapSource: GridSlot?,
         val flareAppKey: String?,
         val flareEdgeColor: Int?,
-        val cityResults: List<CityMatch>
+        val cityState: CitySearchUiState,
+        val userMessage: String?
     )
 
     class Factory(
-        private val appsSource: InstalledAppsSource,
-        private val prefsStore: GlowPreferencesStore,
-        private val weatherSource: WeatherSource,
-        private val unreadCountsFlow: StateFlow<Map<String, Int>>,
-        private val nowPlayingFlow: StateFlow<NowPlayingState?>,
-        private val usageStatsProvider: (List<AppEntry>) -> Map<String, LaunchRecord>,
-        private val lastForegroundPackageProvider: () -> String?
+        private val createViewModel: () -> LauncherViewModel
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LauncherViewModel(
-                appsSource = appsSource,
-                prefsStore = prefsStore,
-                weatherSource = weatherSource,
-                unreadCountsFlow = unreadCountsFlow,
-                nowPlayingFlow = nowPlayingFlow,
-                usageStatsProvider = usageStatsProvider,
-                lastForegroundPackageProvider = lastForegroundPackageProvider
-            ) as T
-        }
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = createViewModel() as T
     }
 }

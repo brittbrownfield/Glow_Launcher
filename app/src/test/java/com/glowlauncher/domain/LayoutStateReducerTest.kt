@@ -15,7 +15,7 @@ class LayoutStateReducerTest {
             gridSlots = listOf(GridSlot(page = 0, col = 0, row = 0, appKey = "a/Main"))
         )
         state = LayoutStateReducer.pinToHome(state, "b/Main", page = 0)
-        state = LayoutStateReducer.pinToHome(state, "b/Main", page = 0) // duplicate ignored
+        state = LayoutStateReducer.pinToHome(state, "b/Main", page = 0)
 
         assertEquals(2, state.gridSlots.size)
         assertEquals(GridSlot(page = 0, col = 1, row = 0, appKey = "b/Main"), state.gridSlots[1])
@@ -27,7 +27,6 @@ class LayoutStateReducerTest {
         val slotB = GridSlot(page = 0, col = 2, row = 1, appKey = "b/Main")
         val initial = LauncherLayoutState(gridSlots = listOf(slotA, slotB))
 
-        // Swap two occupied cells
         val swapped = LayoutStateReducer.swapGridSlots(initial, slotA, 0, 2, 1)
         assertEquals(
             setOf(
@@ -37,7 +36,6 @@ class LayoutStateReducerTest {
             swapped.gridSlots.toSet()
         )
 
-        // Move into empty cell
         val moved = LayoutStateReducer.swapGridSlots(initial, slotA, 0, 3, 3)
         assertEquals(
             setOf(
@@ -88,5 +86,22 @@ class LayoutStateReducerTest {
         val trimmed = LayoutStateReducer.trimRightPages(state, rightPageCount = 0)
         assertEquals(listOf("home/Main"), trimmed.gridSlots.map { it.appKey })
         assertTrue(LayoutStateReducer.pinnedKeys(trimmed).contains("home/Main"))
+    }
+
+    @Test
+    fun reflowsHiddenPage1RowsWhenWeatherCardEnabled() {
+        val state = LauncherLayoutState(
+            gridSlots = listOf(
+                GridSlot(page = 1, col = 0, row = 0, appKey = "visible/Main"),
+                GridSlot(page = 1, col = 0, row = 2, appKey = "hiddenRow2/Main"),
+                GridSlot(page = 1, col = 1, row = 3, appKey = "hiddenRow3/Main")
+            )
+        )
+        val reflowed = LayoutStateReducer.reflowPageToMaxRows(state, page = 1, maxRows = 2, cols = 4)
+        assertTrue(reflowed.gridSlots.filter { it.page == 1 }.all { it.row < 2 })
+        assertEquals(
+            setOf("visible/Main", "hiddenRow2/Main", "hiddenRow3/Main"),
+            reflowed.gridSlots.map { it.appKey }.toSet()
+        )
     }
 }

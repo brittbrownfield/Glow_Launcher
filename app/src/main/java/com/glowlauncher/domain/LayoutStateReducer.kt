@@ -131,6 +131,29 @@ object LayoutStateReducer {
         )
     }
 
+    fun reflowPageToMaxRows(
+        state: LauncherLayoutState,
+        page: Int,
+        maxRows: Int,
+        cols: Int = 4
+    ): LauncherLayoutState {
+        val overflow = state.gridSlots.filter { it.page == page && it.row >= maxRows }
+        if (overflow.isEmpty()) return state
+
+        var current = state.copy(
+            gridSlots = state.gridSlots.filterNot { it.page == page && it.row >= maxRows }
+        )
+        for (slot in overflow) {
+            val placedSamePage = pinToHome(current, slot.appKey, page = page, cols = cols, rows = maxRows)
+            current = if (placedSamePage.gridSlots.size > current.gridSlots.size) {
+                placedSamePage
+            } else {
+                pinToHome(current, slot.appKey, page = 0, cols = cols, rows = 4)
+            }
+        }
+        return current
+    }
+
     fun pinnedKeys(state: LauncherLayoutState): Set<String> {
         return buildSet {
             state.gridSlots.forEach { add(it.appKey) }

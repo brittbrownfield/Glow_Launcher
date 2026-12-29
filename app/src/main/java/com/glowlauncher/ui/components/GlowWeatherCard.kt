@@ -151,7 +151,7 @@ fun GlowWeatherCard(
                             fontSize = 11.sp
                         )
                         Text(
-                            text = OpenMeteoClient.weatherSymbol(slot.weatherCode, weather.isNight),
+                            text = OpenMeteoClient.weatherSymbol(slot.weatherCode, slot.isNight),
                             fontSize = 14.sp,
                             color = Color.White
                         )

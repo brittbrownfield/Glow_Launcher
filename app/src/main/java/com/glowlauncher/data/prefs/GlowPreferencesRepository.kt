@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.LaunchRecord
 import com.glowlauncher.model.LauncherLayoutState
+import com.glowlauncher.model.WeatherSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -46,17 +47,27 @@ object GlowPreferencesSerializer {
         return runCatching { json.decodeFromString<Map<String, LaunchRecord>>(raw) }
             .getOrDefault(emptyMap())
     }
+
+    fun encodeWeather(snapshot: WeatherSnapshot): String = json.encodeToString(snapshot)
+
+    fun decodeWeather(raw: String?): WeatherSnapshot? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<WeatherSnapshot>(raw) }.getOrNull()
+    }
 }
 
 interface GlowPreferencesStore {
     val settingsFlow: Flow<GlowSettings>
     val layoutFlow: Flow<LauncherLayoutState>
     val launchRecordsFlow: Flow<Map<String, LaunchRecord>>
-    suspend fun updateSettings(transform: (GlowSettings) -> GlowSettings)
+    suspend fun updateSettings(transform: (GlowSettings) -> GlowSettings): GlowSettings
+    suspend fun updateLayout(transform: (LauncherLayoutState) -> LauncherLayoutState): LauncherLayoutState
     suspend fun saveLayout(layout: LauncherLayoutState)
     suspend fun recordLaunch(appKey: String, nowMs: Long)
     suspend fun hasCompletedInitialSeed(): Boolean
     suspend fun markInitialSeedComplete()
+    suspend fun loadCachedWeather(): WeatherSnapshot?
+    suspend fun saveCachedWeather(snapshot: WeatherSnapshot)
 }
 
 class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
@@ -68,6 +79,7 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
         val LAYOUT = stringPreferencesKey("glow_layout_json")
         val LAUNCH_RECORDS = stringPreferencesKey("glow_launch_records_json")
         val INITIAL_SEED_DONE = booleanPreferencesKey("glow_initial_seed_done")
+        val CACHED_WEATHER = stringPreferencesKey("glow_cached_weather_json")
     }
 
     override val settingsFlow: Flow<GlowSettings> = dataStore.data.map { prefs ->
@@ -82,11 +94,26 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
         GlowPreferencesSerializer.decodeLaunchRecords(prefs[Keys.LAUNCH_RECORDS])
     }
 
-    override suspend fun updateSettings(transform: (GlowSettings) -> GlowSettings) {
+    override suspend fun updateSettings(transform: (GlowSettings) -> GlowSettings): GlowSettings {
+        var result = GlowSettings()
         dataStore.edit { prefs ->
             val current = GlowPreferencesSerializer.decodeSettings(prefs[Keys.SETTINGS])
-            prefs[Keys.SETTINGS] = GlowPreferencesSerializer.encodeSettings(transform(current))
+            result = transform(current)
+            prefs[Keys.SETTINGS] = GlowPreferencesSerializer.encodeSettings(result)
         }
+        return result
+    }
+
+    override suspend fun updateLayout(
+        transform: (LauncherLayoutState) -> LauncherLayoutState
+    ): LauncherLayoutState {
+        var result = LauncherLayoutState()
+        dataStore.edit { prefs ->
+            val current = GlowPreferencesSerializer.decodeLayout(prefs[Keys.LAYOUT])
+            result = transform(current)
+            prefs[Keys.LAYOUT] = GlowPreferencesSerializer.encodeLayout(result)
+        }
+        return result
     }
 
     override suspend fun saveLayout(layout: LauncherLayoutState) {
@@ -114,6 +141,16 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
     override suspend fun markInitialSeedComplete() {
         dataStore.edit { prefs ->
             prefs[Keys.INITIAL_SEED_DONE] = true
+        }
+    }
+
+    override suspend fun loadCachedWeather(): WeatherSnapshot? {
+        return GlowPreferencesSerializer.decodeWeather(dataStore.data.first()[Keys.CACHED_WEATHER])
+    }
+
+    override suspend fun saveCachedWeather(snapshot: WeatherSnapshot) {
+        dataStore.edit { prefs ->
+            prefs[Keys.CACHED_WEATHER] = GlowPreferencesSerializer.encodeWeather(snapshot)
         }
     }
 }

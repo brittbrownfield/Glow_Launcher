@@ -33,6 +33,7 @@ fun AppActionSheet(
     glowColor: Color,
     isPinnedHome: Boolean,
     isPinnedDock: Boolean,
+    currentHomePage: Int?,
     rightPageCount: Int,
     onPinHome: () -> Unit,
     onPinDock: () -> Unit,
@@ -98,10 +99,13 @@ fun AppActionSheet(
                         onClick = { onStartSwap(); onDismiss() }
                     )
                 }
-                if (rightPageCount > 0) {
-                    for (page in 1..rightPageCount) {
+                val totalPages = 1 + rightPageCount
+                if (totalPages > 1) {
+                    for (page in 0 until totalPages) {
+                        if (page == currentHomePage) continue
+                        val targetLabel = if (page == 0) "Move to Home (Page 1)" else "Move to Page ${page + 1}"
                         ActionMenuRow(
-                            label = "Move to Page ${page + 1}",
+                            label = targetLabel,
                             accent = glowColor,
                             onClick = { onMoveToPage(page); onDismiss() }
                         )

@@ -8,6 +8,11 @@ import android.os.Process
 import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.LaunchRecord
 
+data class ForegroundAppEvent(
+    val packageName: String,
+    val eventTimeMs: Long
+)
+
 object UsageStatsEnricher {
 
     fun hasPermission(context: Context): Boolean {
@@ -50,10 +55,10 @@ object UsageStatsEnricher {
         return result
     }
 
-    fun queryLastForegroundPackage(
+    fun queryLastForegroundEvent(
         context: Context,
         windowMs: Long = 5 * 60_000L
-    ): String? {
+    ): ForegroundAppEvent? {
         if (!hasPermission(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return null
@@ -64,16 +69,22 @@ object UsageStatsEnricher {
         }.getOrNull() ?: return null
 
         val event = UsageEvents.Event()
-        var lastPkg: String? = null
+        var lastExternal: ForegroundAppEvent? = null
+        var lastLauncherResumeMs = 0L
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                val pkg = event.packageName
-                if (!pkg.isNullOrBlank() && pkg != context.packageName && pkg != "com.android.systemui") {
-                    lastPkg = pkg
+                val pkg = event.packageName ?: continue
+                if (pkg == context.packageName) {
+                    lastLauncherResumeMs = event.timeStamp
+                } else if (pkg != "com.android.systemui") {
+                    lastExternal = ForegroundAppEvent(pkg, event.timeStamp)
                 }
             }
         }
-        return lastPkg
+        // Only treat as a fresh return-to-home if the launcher wasn't already resumed long after
+        val candidate = lastExternal ?: return null
+        if (lastLauncherResumeMs > candidate.eventTimeMs + 3_000L) return null
+        return candidate
     }
 }

@@ -64,25 +64,31 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var appsRepository: InstalledAppsRepository
     private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var currentPagerPage: Int = 0
 
+    // InstalledAppsRepository is created inside the ViewModel factory so it survives config changes
+    // and unregisters cleanly in LauncherViewModel.onCleared().
     private val viewModel: LauncherViewModel by viewModels {
-        LauncherViewModel.Factory(
-            appsSource = appsRepository,
-            prefsStore = GlowPreferencesRepository(applicationContext),
-            weatherSource = WeatherRepository(applicationContext),
-            unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
-            nowPlayingFlow = GlowNotificationService.nowPlayingFlow,
-            usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(applicationContext, apps) },
-            lastForegroundPackageProvider = { UsageStatsEnricher.queryLastForegroundPackage(applicationContext) }
-        )
+        LauncherViewModel.Factory {
+            val appCtx = applicationContext
+            val prefs = GlowPreferencesRepository(appCtx)
+            LauncherViewModel(
+                appsSource = InstalledAppsRepository(appCtx),
+                prefsStore = prefs,
+                weatherSource = WeatherRepository(appCtx, prefs),
+                unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
+                nowPlayingFlow = GlowNotificationService.nowPlayingFlow,
+                usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
+                lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
+            )
+        }
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        viewModel.onResume(currentPagerPage, readPermissionStatus())
         if (granted) viewModel.refreshWeather(force = true)
     }
 
@@ -100,16 +106,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
-        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
 
-        appsRepository = InstalledAppsRepository(applicationContext)
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
 
         setContent {
             GlowLauncherRoot()
@@ -132,14 +130,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenOffReceiver) }
-        appsRepository.unregister()
         super.onDestroy()
+    }
+
+    private fun isCrossWindowBlurAvailable(): Boolean {
+        return runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
     }
 
     private fun applyOverlayBlur(enabled: Boolean) {
         runCatching {
-            if (windowManager.isCrossWindowBlurEnabled) {
-                window.setBackgroundBlurRadius(if (enabled) 72 else 0)
+            if (enabled && isCrossWindowBlurAvailable()) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(72)
+            } else {
+                window.setBackgroundBlurRadius(0)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             }
         }
     }
@@ -153,11 +158,17 @@ class MainActivity : ComponentActivity() {
             )?.activityInfo?.packageName
         }.getOrNull()
 
+        val locationGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
         return PermissionStatus(
             isDefaultHome = defaultHomePkg == packageName,
             notificationAccessEnabled = GlowNotificationService.isEnabled(this),
             accessibilityEnabled = GlowAccessibilityService.isEnabled(this),
-            usageAccessEnabled = UsageStatsEnricher.hasPermission(this)
+            usageAccessEnabled = UsageStatsEnricher.hasPermission(this),
+            locationGranted = locationGranted
         )
     }
 
@@ -195,6 +206,13 @@ class MainActivity : ComponentActivity() {
             currentPagerPage = pagerState.currentPage
         }
 
+        LaunchedEffect(uiState.userMessage) {
+            uiState.userMessage?.let { msg ->
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                viewModel.consumeUserMessage()
+            }
+        }
+
         LaunchedEffect(Unit) {
             homePressEvents.collect {
                 actionTarget = null
@@ -204,13 +222,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Toggle real Android compositor wallpaper blur when any floating overlay is open
         val overlayOpen = uiState.showAllApps || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurEnabled = remember(overlayOpen) { isCrossWindowBlurAvailable() }
         LaunchedEffect(overlayOpen) {
             applyOverlayBlur(overlayOpen)
         }
 
-        // Back gesture hierarchy — never finishes Home Activity
         BackHandler(enabled = true) {
             when {
                 actionTarget != null -> actionTarget = null
@@ -226,7 +243,7 @@ class MainActivity : ComponentActivity() {
         Box(modifier = Modifier.fillMaxSize()) {
             HomeScreen(
                 uiState = uiState,
-                iconProvider = viewModel::getIconDrawable,
+                iconProvider = viewModel::getIconBitmap,
                 pagerState = pagerState,
                 onLaunchApp = viewModel::launchApp,
                 onLongPressHomeApp = { app, slot -> actionTarget = ActionSheetTarget(app, slot) },
@@ -256,7 +273,6 @@ class MainActivity : ComponentActivity() {
                 onRefreshWeather = { viewModel.refreshWeather(force = true) }
             )
 
-            // Floating Frosted All Apps Overlay
             AnimatedVisibility(
                 visible = uiState.showAllApps,
                 enter = fadeIn() + scaleIn(initialScale = 0.94f),
@@ -264,7 +280,8 @@ class MainActivity : ComponentActivity() {
             ) {
                 AllAppsOverlay(
                     uiState = uiState,
-                    iconProvider = viewModel::getIconDrawable,
+                    iconProvider = viewModel::getIconBitmap,
+                    blurEnabled = blurEnabled,
                     onQueryChange = viewModel::updateSearchQuery,
                     onFocusApp = viewModel::focusDrawerApp,
                     onLaunchApp = viewModel::launchApp,
@@ -273,7 +290,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Floating Frosted Glow Settings Overlay
             AnimatedVisibility(
                 visible = uiState.showSettings,
                 enter = fadeIn() + scaleIn(initialScale = 0.95f),
@@ -281,9 +297,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 GlowSettingsOverlay(
                     uiState = uiState,
+                    blurEnabled = blurEnabled,
                     onUpdateSettings = viewModel::updateSettings,
                     onSearchCity = viewModel::searchCity,
                     onSelectCity = viewModel::selectCity,
+                    onRequestLocationPermission = {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    },
                     onOpenDefaultHomeSettings = { openSystemSettings(Settings.ACTION_HOME_SETTINGS) },
                     onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
                     onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
@@ -293,7 +313,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Expanded Frosted Weather Sheet (when Page 2 weather card is disabled)
             AnimatedVisibility(
                 visible = uiState.showWeatherSheet,
                 enter = fadeIn(),
@@ -302,7 +321,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .background(Color.Black.copy(alpha = if (blurEnabled) 0.45f else 0.72f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -320,11 +339,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Long-press Frosted Context Menu
             actionTarget?.let { target ->
                 val app = target.app
                 val glowColor = Color(uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
-                val isPinnedHome = uiState.layout.gridSlots.any { it.appKey == app.key }
+                val existingSlot = target.homeSlot ?: uiState.layout.gridSlots.firstOrNull { it.appKey == app.key }
+                val isPinnedHome = existingSlot != null
                 val isPinnedDock = uiState.layout.dockSlots.any { it.appKey == app.key }
 
                 AppActionSheet(
@@ -332,6 +351,7 @@ class MainActivity : ComponentActivity() {
                     glowColor = glowColor,
                     isPinnedHome = isPinnedHome,
                     isPinnedDock = isPinnedDock,
+                    currentHomePage = existingSlot?.page,
                     rightPageCount = uiState.settings.rightPageCount,
                     onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
                     onPinDock = { viewModel.togglePinDock(app.key) },

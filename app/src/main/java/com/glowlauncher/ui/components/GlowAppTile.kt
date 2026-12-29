@@ -2,7 +2,6 @@ package com.glowlauncher.ui.components
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.drawable.Drawable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,13 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -46,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.HaloIntensity
 import com.glowlauncher.ui.theme.GlowTokens
@@ -55,7 +51,7 @@ import com.glowlauncher.ui.theme.GlowTokens
 @Composable
 fun GlowAppTile(
     app: AppEntry,
-    iconDrawable: Drawable?,
+    iconBitmap: ImageBitmap?,
     glowColor: Color,
     intensity: HaloIntensity,
     unreadCount: Int,
@@ -90,13 +86,8 @@ fun GlowAppTile(
         label = "haloAlpha"
     )
 
-    val iconBitmap: ImageBitmap? = remember(app.key, app.versionCode, iconDrawable) {
-        iconDrawable?.let { drawable ->
-            runCatching { drawable.toBitmap(width = 144, height = 144).asImageBitmap() }.getOrNull()
-        }
-    }
-
-    val iconShape = RoundedCornerShape(16.dp)
+    // Pixel adaptive icons are circular; using CircleShape hugs the real icon silhouette cleanly.
+    val iconShape = CircleShape
 
     Column(
         modifier = modifier
@@ -114,19 +105,21 @@ fun GlowAppTile(
             modifier = Modifier
                 .size(iconSize)
                 .scale(scale)
-                .drawBehind {
+                .drawWithCache {
                     val blurPx = halo.blurRadius.toPx().coerceAtLeast(1f)
-                    val cornerPx = 16.dp.toPx()
-                    drawIntoCanvas { canvas ->
-                        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = glowColor.copy(alpha = haloAlpha).toArgb()
-                            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    onDrawBehind {
+                        glowPaint.color = glowColor.copy(alpha = haloAlpha).toArgb()
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawCircle(
+                                size.width / 2f,
+                                size.height / 2f,
+                                (size.minDimension / 2f) - 1f,
+                                glowPaint
+                            )
                         }
-                        canvas.nativeCanvas.drawRoundRect(
-                            2f, 2f, size.width - 2f, size.height - 2f,
-                            cornerPx, cornerPx,
-                            glowPaint
-                        )
                     }
                 },
             contentAlignment = Alignment.Center
@@ -177,20 +170,22 @@ fun GlowAppTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-4).dp)
+                        .offset(x = 3.dp, y = (-3).dp)
                         .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                        .drawBehind {
-                            drawIntoCanvas { canvas ->
-                                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    color = glowColor.copy(alpha = 0.85f).toArgb()
-                                    maskFilter = BlurMaskFilter(8.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                        .drawWithCache {
+                            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                maskFilter = BlurMaskFilter(8.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                            }
+                            onDrawBehind {
+                                badgePaint.color = glowColor.copy(alpha = 0.85f).toArgb()
+                                drawIntoCanvas { canvas ->
+                                    canvas.nativeCanvas.drawCircle(
+                                        size.width / 2f,
+                                        size.height / 2f,
+                                        size.minDimension / 2f,
+                                        badgePaint
+                                    )
                                 }
-                                canvas.nativeCanvas.drawCircle(
-                                    size.width / 2f,
-                                    size.height / 2f,
-                                    size.minDimension / 2f,
-                                    paint
-                                )
                             }
                         }
                         .clip(CircleShape)

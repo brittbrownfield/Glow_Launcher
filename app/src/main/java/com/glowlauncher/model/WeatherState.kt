@@ -1,11 +1,16 @@
 package com.glowlauncher.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class HourlyForecast(
     val label: String,
     val weatherCode: Int,
-    val tempC: Double
+    val tempC: Double,
+    val isNight: Boolean = false
 )
 
+@Serializable
 data class DailyForecast(
     val label: String,
     val weatherCode: Int,
@@ -13,6 +18,7 @@ data class DailyForecast(
     val minTempC: Double
 )
 
+@Serializable
 data class WeatherSnapshot(
     val locationLabel: String,
     val tempC: Double,
