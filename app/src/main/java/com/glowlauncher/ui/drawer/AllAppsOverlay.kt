@@ -166,7 +166,14 @@ fun AllAppsOverlay(
         uiState.catchUpItems.filter { textMatches(it.title, q) || textMatches(it.body, q) || textMatches(it.appLabel, q) }
             .sortedByDescending { it.timestampMs }.take(4)
     }
-    val newsMatches = remember(q, uiState.news.articles) { uiState.news.articles.filter { textMatches(it.title, q) }.take(3) }
+    // Headlines match on title, summary or the topic they came from ("cowboy" finds the
+    // Dallas Cowboys feed even when a headline only says "Dak").
+    val newsMatches = remember(q, uiState.news.articles) {
+        uiState.news.articles
+            .filter { textMatches(it.title, q) || textMatches(it.summary, q) || textMatches(it.feedName, q) }
+            .sortedWith(compareByDescending<NewsArticle> { textMatches(it.title, q) }.thenByDescending { it.publishedAtMs })
+            .take(5)
+    }
     val hasOtherResults = deviceResults.answer != null || deviceResults.shortcuts.isNotEmpty() ||
         deviceResults.contacts.isNotEmpty() || deviceResults.settings.isNotEmpty() ||
         eventMatches.isNotEmpty() || catchUpMatches.isNotEmpty() || newsMatches.isNotEmpty()
@@ -670,7 +677,9 @@ fun AllAppsOverlay(
                             items(newsMatches, key = { "nw_${it.id}" }, span = { GridItemSpan(4) }) { a ->
                                 SearchRow(
                                     title = a.title,
-                                    subtitle = a.sourceName,
+                                    subtitle = listOf(a.sourceName, a.feedName.takeIf { f -> f.isNotBlank() && f != a.sourceName })
+                                        .filterNotNull().joinToString(" · ") + " · " +
+                                        CatchUpClassifier.formatRelativeTime(a.publishedAtMs, System.currentTimeMillis()),
                                     glyph = "📰",
                                     glyphColor = Color(0xFF22C55E),
                                     onClick = { onOpenArticle(a); onCloseDrawer() }

@@ -1,5 +1,6 @@
 package com.glowlauncher.data.catchup
 
+import kotlinx.coroutines.sync.withPermit
 import com.glowlauncher.model.NewsArticle
 import com.glowlauncher.model.NewsUiState
 import com.glowlauncher.model.RssFeedSource
@@ -35,12 +36,12 @@ interface NewsSource {
 
 object RssNewsClient {
 
-    private const val CONNECT_TIMEOUT_MS = 6_000
-    private const val READ_TIMEOUT_MS = 6_000
+    private const val CONNECT_TIMEOUT_MS = 10_000
+    private const val READ_TIMEOUT_MS = 12_000
     private const val MAX_REDIRECTS = 5
     private const val MAX_RESPONSE_BYTES = 1_048_576 // 1 MB cap to prevent OOM
     private const val MAX_ARTICLES_PER_FEED = 12
-    private const val MAX_TOTAL_ARTICLES = 150
+    private const val MAX_TOTAL_ARTICLES = 240
 
     private val scriptStyleRegex = Regex("<(script|style)[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
     private val htmlTagRegex = Regex("</?[a-zA-Z!][^>]*>")
@@ -315,10 +316,17 @@ object RssNewsClient {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): List<NewsArticle> = coroutineScope {
         val enabled = feeds.filter { it.enabled }
+        // At most 4 downloads at a time (a dozen at once times out on mobile data),
+        // and one retry for a feed that fails.
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
         val perFeedLists = enabled.map { feed ->
             async(ioDispatcher) {
-                val xml = fetchFeedXml(feed.url).getOrNull() ?: return@async emptyList<NewsArticle>()
-                parseFeedXml(xml, feed.name, nowMs)
+                gate.withPermit {
+                    val xml = fetchFeedXml(feed.url).getOrNull()
+                        ?: run { kotlinx.coroutines.delay(1_500); fetchFeedXml(feed.url).getOrNull() }
+                        ?: return@withPermit emptyList<NewsArticle>()
+                    parseFeedXml(xml, feed.name, nowMs)
+                }
             }
         }.awaitAll()
 
@@ -334,9 +342,13 @@ object RssNewsClient {
                 }
             }
         }
-        collected
+        // Every feed keeps its newest 6 even when busy topics would push it past the cap.
+        val guaranteed = collected.groupBy { it.feedName }.values.flatMap { list ->
+            list.sortedByDescending { it.publishedAtMs }.take(6)
+        }.toSet()
+        val rest = collected.filter { it !in guaranteed }.sortedByDescending { it.publishedAtMs }
+        (guaranteed.toList() + rest.take((MAX_TOTAL_ARTICLES - guaranteed.size).coerceAtLeast(0)))
             .sortedByDescending { it.publishedAtMs }
-            .take(MAX_TOTAL_ARTICLES)
     }
 }
 
