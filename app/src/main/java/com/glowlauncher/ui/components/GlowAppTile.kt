@@ -1,5 +1,11 @@
 package com.glowlauncher.ui.components
 
+import androidx.compose.runtime.State
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
@@ -106,6 +112,22 @@ fun GlowAppTile(
         label = "innerAlpha"
     )
 
+    // Unread apps breathe: the halo swells and brightens on a slow loop.
+    // Kept as a State and read only while drawing, so it repaints without recomposing.
+    val breathState: State<Float>? = if (hasUnreadBoost && !dimmed) {
+        rememberInfiniteTransition(label = "unreadBreath").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath"
+        )
+    } else {
+        null
+    }
+
     val iconShape = CircleShape
 
     val clickModifier = if (onClick != null || onLongClick != null) {
@@ -150,11 +172,14 @@ fun GlowAppTile(
                                     val cy = size.height / 2f
                                     val baseRadius = size.minDimension / 2f
 
-                                    outerPaint.color = glowColor.copy(alpha = outerAlpha).toArgb()
+                                    val breath = breathState?.value
+                                    val outerA = if (breath != null) (outerAlpha * (0.55f + 0.45f * breath)).coerceIn(0f, 1f) else outerAlpha
+                                    val swellPx = if (breath != null) breath * 5.dp.toPx() else 0f
+                                    outerPaint.color = glowColor.copy(alpha = outerA).toArgb()
                                     innerPaint.color = glowColor.copy(alpha = innerAlpha).toArgb()
 
                                     drawIntoCanvas { canvas ->
-                                        canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + spreadPx, outerPaint)
+                                        canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + spreadPx + swellPx, outerPaint)
                                         canvas.nativeCanvas.drawCircle(cx, cy, baseRadius + 1.5f, innerPaint)
                                     }
                                 }

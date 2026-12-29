@@ -68,18 +68,42 @@ fun NewsTopicsSection(
         }
 
         Text("Local news", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        val savedCity = settings.localNewsCity
+        val cityChanged = cityInput.trim() != savedCity
         InputRow(
             value = cityInput,
             placeholder = "Your city, e.g. Dallas",
             onValueChange = { cityInput = it },
-            actionLabel = if (cityInput.trim() == settings.localNewsCity && cityInput.isNotBlank()) "Clear" else "Save",
-            onAction = {
-                val clearing = cityInput.trim() == settings.localNewsCity && cityInput.isNotBlank()
-                val next = if (clearing) "" else cityInput.trim()
-                if (clearing) cityInput = ""
-                onUpdateSettings { it.copy(localNewsCity = next) }
-            }
+            actionLabel = when {
+                cityInput.isBlank() && savedCity.isEmpty() -> "Save"
+                cityChanged -> "Save"
+                else -> "Saved ✓"
+            },
+            actionEnabled = cityChanged && cityInput.isNotBlank(),
+            onAction = { onUpdateSettings { it.copy(localNewsCity = cityInput.trim()) } }
         )
+        if (savedCity.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Showing local news for $savedCity",
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "Turn off",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            cityInput = ""
+                            onUpdateSettings { it.copy(localNewsCity = "") }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
 
         Text("Follow a topic", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         InputRow(
@@ -160,6 +184,7 @@ private fun InputRow(
     placeholder: String,
     onValueChange: (String) -> Unit,
     actionLabel: String,
+    actionEnabled: Boolean = true,
     onAction: () -> Unit
 ) {
     Row(
@@ -189,13 +214,14 @@ private fun InputRow(
         )
         Text(
             actionLabel,
-            color = Color.White,
+            color = if (actionEnabled) Color.White else Color(0xFF86EFAC),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(NewsGreen.copy(alpha = 0.35f))
-                .clickable(onClick = onAction)
+                .background(if (actionEnabled) NewsGreen.copy(alpha = 0.45f) else Color.Transparent)
+                .border(1.dp, NewsGreen.copy(alpha = if (actionEnabled) 0f else 0.45f), CircleShape)
+                .clickable(enabled = actionEnabled, onClick = onAction)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         )
     }

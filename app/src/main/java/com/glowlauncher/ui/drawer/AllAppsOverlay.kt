@@ -181,11 +181,17 @@ fun AllAppsOverlay(
         uiState.filteredAlphaApps,
         firstAppKeys,
         alphaStartOffset,
-        fallbackFocusYPx
+        fallbackFocusYPx,
+        letterIndexMap
     ) {
         derivedStateOf {
             if (isSearching) return@derivedStateOf null
             scrubbingLetterState.value ?: tappedLetterState.value ?: run {
+                // At the very bottom the last letters can never reach the focus line,
+                // so the rail would stick on W. Light up the final letter instead.
+                if (!gridState.canScrollForward && gridState.canScrollBackward) {
+                    letterIndexMap.maxByOrNull { it.value }?.key?.let { return@derivedStateOf it }
+                }
                 val layoutInfo = gridState.layoutInfo
                 val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
                 val focusYPx = if (viewportHeight > 0) {

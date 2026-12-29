@@ -125,13 +125,16 @@ fun GlowFolderModal(
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(2.dp))
 
+            // The grid clips its children, so give the icon halos room inside it
+            // instead of letting the top row's glow get sliced off.
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 12.dp, start = 2.dp, end = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 90.dp, max = 320.dp),
+                    .heightIn(min = 90.dp, max = 350.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {

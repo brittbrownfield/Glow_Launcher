@@ -61,13 +61,13 @@ object GlowTokens {
         return when (intensity) {
             HaloIntensity.SUBTLE -> if (hasUnreadBoost) {
                 HaloSpec(
-                    outerBlurRadius = 18.dp,
-                    outerSpread = 5.dp,
-                    outerAlpha = 0.78f,
-                    innerBlurRadius = 7.dp,
-                    innerAlpha = 0.85f,
-                    rimWidth = 1.25.dp,
-                    rimAlpha = 0.70f
+                    outerBlurRadius = 22.dp,
+                    outerSpread = 7.dp,
+                    outerAlpha = 0.95f,
+                    innerBlurRadius = 8.dp,
+                    innerAlpha = 0.95f,
+                    rimWidth = 1.6.dp,
+                    rimAlpha = 0.90f
                 )
             } else {
                 HaloSpec(
