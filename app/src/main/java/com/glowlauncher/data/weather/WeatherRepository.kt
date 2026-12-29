@@ -151,7 +151,7 @@ class WeatherRepository(
                     lm.getCurrentLocation(
                         provider,
                         signal,
-                        Executors.newSingleThreadExecutor()
+                        appContext.mainExecutor
                     ) { location ->
                         if (cont.isActive) cont.resume(location)
                     }

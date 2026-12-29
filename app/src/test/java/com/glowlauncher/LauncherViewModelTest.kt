@@ -274,8 +274,10 @@ class LauncherViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.layout.gridSlots.any { it.appKey == "com.hulu.plus/Main" })
 
-        // True uninstall prunes pin cleanly
+        // Update completes (Hulu returns), then true uninstall prunes pin cleanly
         apps.replacingPackages = emptySet()
+        apps.appsFlow.value = sampleApps
+        advanceUntilIdle()
         apps.appsFlow.value = sampleApps.filterNot { it.packageName == "com.hulu.plus" }
         advanceUntilIdle()
         assertTrue(vm.uiState.value.layout.gridSlots.none { it.appKey == "com.hulu.plus/Main" })
