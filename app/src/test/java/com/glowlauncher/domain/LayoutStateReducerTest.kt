@@ -253,7 +253,7 @@ class LayoutStateReducerTest {
             folderId = "f1",
             appKey = "c/Main",
             moveToGrid = true,
-            rightPageCount = 0
+            pageMaxRows = 4
         )
         assertEquals(fullState, unchanged)
     }
