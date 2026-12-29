@@ -1,0 +1,140 @@
+package com.glowlauncher.domain
+
+import com.glowlauncher.model.DockSlot
+import com.glowlauncher.model.GridSlot
+import com.glowlauncher.model.LauncherLayoutState
+
+object LayoutStateReducer {
+
+    fun pinToHome(
+        state: LauncherLayoutState,
+        appKey: String,
+        page: Int = 0,
+        cols: Int = 4,
+        rows: Int = 4
+    ): LauncherLayoutState {
+        if (state.gridSlots.any { it.page == page && it.appKey == appKey }) return state
+
+        val occupied = state.gridSlots
+            .filter { it.page == page }
+            .map { it.col to it.row }
+            .toSet()
+
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if ((c to r) !in occupied) {
+                    val newSlot = GridSlot(page = page, col = c, row = r, appKey = appKey)
+                    return state.copy(gridSlots = state.gridSlots + newSlot)
+                }
+            }
+        }
+        return state
+    }
+
+    fun unpinFromHome(state: LauncherLayoutState, appKey: String): LauncherLayoutState {
+        return state.copy(gridSlots = state.gridSlots.filterNot { it.appKey == appKey })
+    }
+
+    fun pinToDock(
+        state: LauncherLayoutState,
+        appKey: String,
+        maxDockSlots: Int
+    ): LauncherLayoutState {
+        if (maxDockSlots <= 0) return state
+        if (state.dockSlots.any { it.appKey == appKey }) return state
+
+        val usedIndices = state.dockSlots.map { it.index }.toSet()
+        val nextFree = (0 until maxDockSlots).firstOrNull { it !in usedIndices }
+        return if (nextFree != null) {
+            state.copy(dockSlots = (state.dockSlots + DockSlot(nextFree, appKey)).sortedBy { it.index })
+        } else {
+            // Replace last slot when dock is full
+            val replaced = state.dockSlots
+                .filterNot { it.index == maxDockSlots - 1 } + DockSlot(maxDockSlots - 1, appKey)
+            state.copy(dockSlots = replaced.sortedBy { it.index })
+        }
+    }
+
+    fun unpinFromDock(state: LauncherLayoutState, appKey: String): LauncherLayoutState {
+        return state.copy(dockSlots = state.dockSlots.filterNot { it.appKey == appKey })
+    }
+
+    fun swapGridSlots(
+        state: LauncherLayoutState,
+        first: GridSlot,
+        secondPage: Int,
+        secondCol: Int,
+        secondRow: Int
+    ): LauncherLayoutState {
+        if (first.page == secondPage && first.col == secondCol && first.row == secondRow) return state
+
+        val target = state.gridSlots.firstOrNull {
+            it.page == secondPage && it.col == secondCol && it.row == secondRow
+        }
+
+        val updated = state.gridSlots.map { slot ->
+            when {
+                slot == first -> slot.copy(page = secondPage, col = secondCol, row = secondRow)
+                target != null && slot == target -> slot.copy(page = first.page, col = first.col, row = first.row)
+                else -> slot
+            }
+        }
+        return state.copy(gridSlots = updated)
+    }
+
+    fun moveToPage(
+        state: LauncherLayoutState,
+        appKey: String,
+        targetPage: Int,
+        cols: Int = 4,
+        rows: Int = 4
+    ): LauncherLayoutState {
+        val withoutApp = unpinFromHome(state, appKey)
+        val pinned = pinToHome(withoutApp, appKey, page = targetPage, cols = cols, rows = rows)
+        return if (pinned.gridSlots.size == withoutApp.gridSlots.size) {
+            // Target page was full; preserve original state instead of dropping the icon
+            state
+        } else {
+            pinned
+        }
+    }
+
+    fun pruneUninstalled(
+        state: LauncherLayoutState,
+        installedKeys: Set<String>
+    ): LauncherLayoutState {
+        return state.copy(
+            gridSlots = state.gridSlots.filter { it.appKey in installedKeys },
+            dockSlots = state.dockSlots.filter { it.appKey in installedKeys }
+        )
+    }
+
+    fun resizeDock(
+        state: LauncherLayoutState,
+        maxDockSlots: Int
+    ): LauncherLayoutState {
+        val clamped = maxDockSlots.coerceAtLeast(0)
+        return state.copy(
+            dockSlots = state.dockSlots
+                .filter { it.index in 0 until clamped }
+                .sortedBy { it.index }
+        )
+    }
+
+    fun trimRightPages(
+        state: LauncherLayoutState,
+        rightPageCount: Int
+    ): LauncherLayoutState {
+        val maxPage = rightPageCount.coerceAtLeast(0)
+        return state.copy(
+            gridSlots = state.gridSlots.filter { it.page in 0..maxPage }
+        )
+    }
+
+    fun pinnedKeys(state: LauncherLayoutState): Set<String> {
+        return buildSet {
+            state.gridSlots.forEach { add(it.appKey) }
+            state.dockSlots.forEach { add(it.appKey) }
+        }
+    }
+}
