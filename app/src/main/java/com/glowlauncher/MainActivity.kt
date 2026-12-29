@@ -1,0 +1,367 @@
+package com.glowlauncher
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.glowlauncher.data.apps.InstalledAppsRepository
+import com.glowlauncher.data.apps.UsageStatsEnricher
+import com.glowlauncher.data.prefs.GlowPreferencesRepository
+import com.glowlauncher.data.weather.WeatherRepository
+import com.glowlauncher.domain.BrandGlowColors
+import com.glowlauncher.model.AppEntry
+import com.glowlauncher.model.GridSlot
+import com.glowlauncher.service.GlowAccessibilityService
+import com.glowlauncher.service.GlowNotificationService
+import com.glowlauncher.ui.components.AppActionSheet
+import com.glowlauncher.ui.components.GlowWeatherCard
+import com.glowlauncher.ui.drawer.AllAppsOverlay
+import com.glowlauncher.ui.home.HomeScreen
+import com.glowlauncher.ui.home.PermissionStatus
+import com.glowlauncher.ui.settings.GlowSettingsOverlay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val homePressEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var currentPagerPage: Int = 0
+
+    // InstalledAppsRepository is created inside the ViewModel factory so it survives config changes
+    // and unregisters cleanly in LauncherViewModel.onCleared().
+    private val viewModel: LauncherViewModel by viewModels {
+        LauncherViewModel.Factory {
+            val appCtx = applicationContext
+            val prefs = GlowPreferencesRepository(appCtx)
+            LauncherViewModel(
+                appsSource = InstalledAppsRepository(appCtx),
+                prefsStore = prefs,
+                weatherSource = WeatherRepository(appCtx, prefs),
+                unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
+                nowPlayingFlow = GlowNotificationService.nowPlayingFlow,
+                usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
+                lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
+            )
+        }
+    }
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onResume(currentPagerPage, readPermissionStatus())
+        if (granted) viewModel.refreshWeather(force = true)
+    }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                viewModel.onScreenOff()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
+
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+
+        setContent {
+            GlowLauncherRoot()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.onResume(
+            currentPage = currentPagerPage,
+            permissions = readPermissionStatus()
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        viewModel.closeAllOverlays()
+        homePressEvents.tryEmit(Unit)
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
+        super.onDestroy()
+    }
+
+    private fun isCrossWindowBlurAvailable(): Boolean {
+        return runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+    }
+
+    private fun applyOverlayBlur(enabled: Boolean) {
+        runCatching {
+            if (enabled && isCrossWindowBlurAvailable()) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(72)
+            } else {
+                window.setBackgroundBlurRadius(0)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            }
+        }
+    }
+
+    private fun readPermissionStatus(): PermissionStatus {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val defaultHomePkg = runCatching {
+            packageManager.resolveActivity(
+                homeIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            )?.activityInfo?.packageName
+        }.getOrNull()
+
+        val locationGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return PermissionStatus(
+            isDefaultHome = defaultHomePkg == packageName,
+            notificationAccessEnabled = GlowNotificationService.isEnabled(this),
+            accessibilityEnabled = GlowAccessibilityService.isEnabled(this),
+            usageAccessEnabled = UsageStatsEnricher.hasPermission(this),
+            locationGranted = locationGranted
+        )
+    }
+
+    private fun openSystemSettings(action: String) {
+        runCatching {
+            startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun openOwnAppInfo() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+    }
+
+    private data class ActionSheetTarget(
+        val app: AppEntry,
+        val homeSlot: GridSlot? = null
+    )
+
+    @Composable
+    private fun GlowLauncherRoot() {
+        val uiState by viewModel.uiState.collectAsState()
+        val scope = rememberCoroutineScope()
+        val pageCount = 1 + uiState.settings.rightPageCount
+        val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+        var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
+
+        LaunchedEffect(pagerState.currentPage) {
+            currentPagerPage = pagerState.currentPage
+        }
+
+        LaunchedEffect(uiState.userMessage) {
+            uiState.userMessage?.let { msg ->
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                viewModel.consumeUserMessage()
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            homePressEvents.collect {
+                actionTarget = null
+                if (pagerState.currentPage != 0) {
+                    pagerState.animateScrollToPage(0)
+                }
+            }
+        }
+
+        val overlayOpen = uiState.showAllApps || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurEnabled = remember(overlayOpen) { isCrossWindowBlurAvailable() }
+        LaunchedEffect(overlayOpen) {
+            applyOverlayBlur(overlayOpen)
+        }
+
+        BackHandler(enabled = true) {
+            when {
+                actionTarget != null -> actionTarget = null
+                uiState.showWeatherSheet -> viewModel.closeWeatherSheet()
+                uiState.showSettings -> viewModel.closeSettings()
+                uiState.showAllApps -> viewModel.closeAllApps()
+                uiState.swapSourceSlot != null -> viewModel.cancelSwapMode()
+                pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
+                else -> Unit
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            HomeScreen(
+                uiState = uiState,
+                iconProvider = viewModel::getIconBitmap,
+                pagerState = pagerState,
+                onLaunchApp = viewModel::launchApp,
+                onLongPressHomeApp = { app, slot -> actionTarget = ActionSheetTarget(app, slot) },
+                onLongPressDockApp = { app -> actionTarget = ActionSheetTarget(app, null) },
+                onSelectSwapTarget = viewModel::selectSwapTarget,
+                onCancelSwap = viewModel::cancelSwapMode,
+                onSwipeUpAllApps = viewModel::openAllApps,
+                onSwipeDownShade = {
+                    val expanded = GlowAccessibilityService.expandNotificationShade()
+                    if (!expanded) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Enable Swipe-Down Shade in Glow Settings (long-press wallpaper)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                onLongPressWallpaper = viewModel::openSettings,
+                onTogglePlayPause = { GlowNotificationService.togglePlayPause() },
+                onWeatherClick = {
+                    if (uiState.settings.rightPageCount > 0 && uiState.settings.showPage2WeatherCard) {
+                        scope.launch { pagerState.animateScrollToPage(1) }
+                    } else {
+                        viewModel.openWeatherSheet()
+                    }
+                },
+                onRefreshWeather = { viewModel.refreshWeather(force = true) }
+            )
+
+            AnimatedVisibility(
+                visible = uiState.showAllApps,
+                enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                exit = fadeOut() + scaleOut(targetScale = 0.96f)
+            ) {
+                AllAppsOverlay(
+                    uiState = uiState,
+                    iconProvider = viewModel::getIconBitmap,
+                    blurEnabled = blurEnabled,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onFocusApp = viewModel::focusDrawerApp,
+                    onLaunchApp = viewModel::launchApp,
+                    onLongPressApp = { app -> actionTarget = ActionSheetTarget(app, null) },
+                    onDismiss = viewModel::closeAllApps
+                )
+            }
+
+            AnimatedVisibility(
+                visible = uiState.showSettings,
+                enter = fadeIn() + scaleIn(initialScale = 0.95f),
+                exit = fadeOut() + scaleOut(targetScale = 0.96f)
+            ) {
+                GlowSettingsOverlay(
+                    uiState = uiState,
+                    blurEnabled = blurEnabled,
+                    onUpdateSettings = viewModel::updateSettings,
+                    onSearchCity = viewModel::searchCity,
+                    onSelectCity = viewModel::selectCity,
+                    onRequestLocationPermission = {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    },
+                    onOpenDefaultHomeSettings = { openSystemSettings(Settings.ACTION_HOME_SETTINGS) },
+                    onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                    onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+                    onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                    onOpenOwnAppInfo = ::openOwnAppInfo,
+                    onDismiss = viewModel::closeSettings
+                )
+            }
+
+            AnimatedVisibility(
+                visible = uiState.showWeatherSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (blurEnabled) 0.45f else 0.72f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = viewModel::closeWeatherSheet
+                        )
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlowWeatherCard(
+                        weather = uiState.weather.snapshot,
+                        unit = uiState.settings.tempUnit,
+                        isLoading = uiState.weather.isLoading,
+                        onRefresh = { viewModel.refreshWeather(force = true) }
+                    )
+                }
+            }
+
+            actionTarget?.let { target ->
+                val app = target.app
+                val glowColor = Color(uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
+                val existingSlot = target.homeSlot ?: uiState.layout.gridSlots.firstOrNull { it.appKey == app.key }
+                val isPinnedHome = existingSlot != null
+                val isPinnedDock = uiState.layout.dockSlots.any { it.appKey == app.key }
+
+                AppActionSheet(
+                    app = app,
+                    glowColor = glowColor,
+                    isPinnedHome = isPinnedHome,
+                    isPinnedDock = isPinnedDock,
+                    currentHomePage = existingSlot?.page,
+                    rightPageCount = uiState.settings.rightPageCount,
+                    onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
+                    onPinDock = { viewModel.togglePinDock(app.key) },
+                    onStartSwap = target.homeSlot?.let { slot -> { viewModel.startSwapMode(slot) } },
+                    onMoveToPage = { page -> viewModel.moveAppToPage(app.key, page) },
+                    onAppInfo = { viewModel.openAppInfo(app.packageName) },
+                    onUninstall = { viewModel.requestUninstall(app.packageName) },
+                    onDismiss = { actionTarget = null }
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glow Launcher</string>
+    <string name="notification_service_label">Glow Unread &amp; Now Playing</string>
+    <string name="accessibility_service_label">Glow Swipe-Down Shade</string>
+    <string name="accessibility_service_description">Allows swiping down anywhere on empty Home screen space to open the Android notification shade.</string>
+</resources>

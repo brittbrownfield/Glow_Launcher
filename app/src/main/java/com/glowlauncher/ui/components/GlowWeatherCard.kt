@@ -1,0 +1,169 @@
+package com.glowlauncher.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glowlauncher.data.weather.OpenMeteoClient
+import com.glowlauncher.model.TempUnit
+import com.glowlauncher.model.WeatherSnapshot
+
+@Composable
+fun GlowWeatherCard(
+    weather: WeatherSnapshot?,
+    unit: TempUnit,
+    isLoading: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = when {
+        weather == null -> Color(0xFF38BDF8)
+        weather.isNight -> Color(0xFF60A5FA)
+        weather.weatherCode in 61..99 -> Color(0xFF38BDF8)
+        else -> Color(0xFFF59E0B)
+    }
+
+    GlowOverlayPanel(
+        glowColor = accent,
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onRefresh)
+    ) {
+        if (weather == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "WEATHER",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (isLoading) "Updating forecast…" else "Tap to refresh or set city in Settings",
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 13.sp
+                    )
+                }
+                Text(text = "☾", fontSize = 24.sp, color = Color(0xFFFDE68A))
+            }
+            return@GlowOverlayPanel
+        }
+
+        val currentTemp = OpenMeteoClient.formatTemp(weather.tempC, unit)
+        val highTemp = OpenMeteoClient.formatTemp(weather.highC, unit)
+        val lowTemp = OpenMeteoClient.formatTemp(weather.lowC, unit)
+        val symbol = OpenMeteoClient.weatherSymbol(weather.weatherCode, weather.isNight)
+        val condition = OpenMeteoClient.weatherConditionLabel(weather.weatherCode)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column {
+                Text(
+                    text = "${weather.locationLabel.uppercase()} · ${if (weather.isNight) "TONIGHT" else "TODAY"}",
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${currentTemp}°",
+                        color = Color.White,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Light
+                    )
+                    Text(
+                        text = "$condition · H ${highTemp}° L ${lowTemp}°",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = symbol, fontSize = 20.sp, color = Color(0xFFFDE68A))
+            }
+        }
+
+        if (weather.hourly.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                weather.hourly.take(5).forEach { slot ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = slot.label,
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = OpenMeteoClient.weatherSymbol(slot.weatherCode, slot.isNight),
+                            fontSize = 14.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${OpenMeteoClient.formatTemp(slot.tempC, unit)}°",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
