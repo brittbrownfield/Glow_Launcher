@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon: the glass tile as a single-color shape with a soft inner fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M45,31 L63,31 A14,14 0 0,1 77,45 L77,63 A14,14 0 0,1 63,77 L45,77 A14,14 0 0,1 31,63 L31,45 A14,14 0 0,1 45,31 Z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:pathData="M45,31 L63,31 A14,14 0 0,1 77,45 L77,63 A14,14 0 0,1 63,77 L45,77 A14,14 0 0,1 31,63 L31,45 A14,14 0 0,1 45,31 Z" />
+</vector>
