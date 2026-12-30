@@ -34,7 +34,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
-data class BatteryState(val charging: Boolean = false, val level: Float = 0f)
+data class BatteryState(
+    val charging: Boolean = false,
+    val level: Float = 0f,
+    /** When Android expects the battery to be full (epoch ms), if it has an estimate. */
+    val fullAtMs: Long? = null
+)
 
 /** Live battery level and charging state from the sticky ACTION_BATTERY_CHANGED broadcast. */
 @Composable
@@ -50,7 +55,14 @@ fun rememberBatteryState(): State<BatteryState> {
             val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
             val charging = plugged != 0 &&
                 (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
-            state.value = BatteryState(charging, if (level >= 0) level / scale.toFloat() else 0f)
+            val remaining = if (charging) runCatching {
+                context.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: -1L
+            }.getOrDefault(-1L) else -1L
+            state.value = BatteryState(
+                charging,
+                if (level >= 0) level / scale.toFloat() else 0f,
+                if (remaining > 0) System.currentTimeMillis() + remaining else null
+            )
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) = read(intent)
@@ -85,7 +97,7 @@ fun Modifier.chargingGlow(battery: BatteryState, enabled: Boolean, cornerRadius:
     val breath: State<Float>? = if (active) {
         rememberInfiniteTransition(label = "chargeBreath").animateFloat(
             0f, 1f,
-            infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "b"
         )
     } else null
@@ -112,7 +124,7 @@ fun Modifier.chargingGlow(battery: BatteryState, enabled: Boolean, cornerRadius:
         val blur = (14.dp.toPx() + f * 18.dp.toPx()).coerceAtLeast(1f)
         glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         glowPaint.strokeWidth = 6.dp.toPx() + f * 8.dp.toPx()
-        glowPaint.color = color.copy(alpha = (appear * (0.30f + 0.30f * b + 0.4f * f)).coerceIn(0f, 1f)).toArgb()
+        glowPaint.color = color.copy(alpha = (appear * (0.22f + 0.48f * b + 0.4f * f)).coerceIn(0f, 1f)).toArgb()
 
         val inset = 1.dp.toPx()
         val w = size.width
@@ -122,7 +134,7 @@ fun Modifier.chargingGlow(battery: BatteryState, enabled: Boolean, cornerRadius:
         linePaint.color = color.copy(alpha = appear * 0.95f).toArgb()
         lineGlowPaint.strokeWidth = 7.dp.toPx()
         lineGlowPaint.maskFilter = BlurMaskFilter(6.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-        lineGlowPaint.color = color.copy(alpha = appear * (0.55f + 0.35f * b)).toArgb()
+        lineGlowPaint.color = color.copy(alpha = appear * (0.35f + 0.65f * b)).toArgb()
 
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.drawRoundRect(RectF(inset, inset, w - inset, size.height - inset), r, r, glowPaint)

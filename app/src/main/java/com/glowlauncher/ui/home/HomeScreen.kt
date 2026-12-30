@@ -1730,8 +1730,22 @@ private fun PersistentBottomDock(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
+            // Pulses with the dock glow; shows when it'll be full rather than the % (already in the status bar).
+            val pulse by rememberInfiniteTransition(label = "chargeText").animateFloat(
+                0.55f, 1f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "p"
+            )
+            val full = battery.fullAtMs
             Text(
-                text = if (battery.level >= 0.995f) "⚡ Fully charged" else "⚡ ${(battery.level * 100).roundToInt()}% · Charging",
+                text = when {
+                    battery.level >= 0.995f -> "⚡ Fully charged"
+                    full != null -> {
+                        val mins = ((full - System.currentTimeMillis()) / 60_000L).toInt()
+                        if (mins < 60) "⚡ Full in ${mins.coerceAtLeast(1)} min"
+                        else "⚡ Full by ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(full))}"
+                    }
+                    else -> "⚡ Charging"
+                },
+                modifier = Modifier.graphicsLayer { alpha = pulse },
                 color = chargeColor(battery.level),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
