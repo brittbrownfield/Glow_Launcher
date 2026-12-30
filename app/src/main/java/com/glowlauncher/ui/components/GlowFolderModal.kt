@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.components
 
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Check
 import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
@@ -64,6 +66,7 @@ fun GlowFolderModal(
     val folderApps = remember(folder.appKeys, uiState.appsByKey) {
         folder.appKeys.mapNotNull { uiState.appsByKey[it] }
     }
+    var editing by remember { mutableStateOf(false) }
     val glowColor = remember(folder.appKeys, uiState.glowColorsByKey, folder.glowColor) {
         val firstKey = folder.appKeys.firstOrNull()
         Color(folder.glowColor ?: firstKey?.let { uiState.glowColorsByKey[it] } ?: BrandGlowColors.DEFAULT_GLOW_ARGB)
@@ -101,34 +104,68 @@ fun GlowFolderModal(
                     onClick = {}
                 )
         ) {
-            // Editable Folder Title
+            // Title, with a pencil that reveals rename + glow + shape.
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
                 contentAlignment = Alignment.Center
             ) {
-                BasicTextField(
-                    value = titleDraft,
-                    onValueChange = { titleDraft = it.take(24) },
-                    singleLine = true,
-                    cursorBrush = SolidColor(glowColor),
-                    textStyle = TextStyle(
+                if (editing) {
+                    BasicTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it.take(24) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(glowColor),
+                        textStyle = TextStyle(
+                            color = GlowTokens.Ink,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onRenameFolder(titleDraft); editing = false }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 48.dp, start = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GlowTokens.Ink.copy(alpha = 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                } else {
+                    Text(
+                        folder.name,
                         color = GlowTokens.Ink,
-                        fontSize = 19.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = { onRenameFolder(titleDraft) }
-                    ),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 48.dp)
+                    )
+                }
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GlowTokens.Ink.copy(alpha = 0.08f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+                        .align(Alignment.CenterEnd)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (editing) glowColor.copy(alpha = 0.35f) else GlowTokens.Ink.copy(alpha = 0.08f))
+                        .clickable {
+                            if (editing && titleDraft.isNotBlank() && titleDraft != folder.name) onRenameFolder(titleDraft)
+                            editing = !editing
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = if (editing) androidx.compose.material.icons.Icons.Rounded.Check
+                            else androidx.compose.material.icons.Icons.Rounded.Edit,
+                        contentDescription = if (editing) "Done" else "Edit folder",
+                        tint = GlowTokens.Ink.copy(alpha = 0.8f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
+            androidx.compose.animation.AnimatedVisibility(visible = editing) {
+            Column {
             Spacer(Modifier.height(10.dp))
 
             // Folder glow: Auto follows the first app; or pick a neon.
@@ -181,6 +218,9 @@ fun GlowFolderModal(
                             .clickable { onSetShape(shape) }
                     )
                 }
+            }
+
+            }
             }
 
             // The grid clips its children, so give the icon halos room inside it
