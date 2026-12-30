@@ -1,5 +1,9 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.drawBehind
@@ -750,6 +754,16 @@ private fun AdaptiveTopHeader(
                 is TickerItem.CatchUp -> onOpenCatchUp()
                 is TickerItem.Game -> onOpenGame(item.game)
                 is TickerItem.Event -> runCatching { headerContext.startActivity(CalendarRepository.openIntent(item.event)) }
+                is TickerItem.Rain -> onWeatherClick()
+                is TickerItem.Alarm -> runCatching {
+                    item.showIntent?.send()
+                        ?: headerContext.startActivity(android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                is TickerItem.Delivery -> runCatching {
+                    headerContext.packageManager.getLaunchIntentForPackage(item.packageName)?.let {
+                        headerContext.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
             }
         }
         val noRipple = remember { MutableInteractionSource() }
@@ -943,13 +957,28 @@ private sealed interface TickerItem {
     data class CatchUp(val text: String, override val glow: Color) : TickerItem {
         override val key = "catchup"
     }
-    data class Game(val game: TeamGame, val text: String, override val glow: Color) : TickerItem {
+    data class Game(val game: TeamGame, val text: String, override val glow: Color, val flash: Boolean = false) : TickerItem {
         override val key = "game_${game.team.league}_${game.team.teamId}"
     }
     data class Event(val event: CalendarEvent, val text: String, override val glow: Color, val soon: Boolean) : TickerItem {
         override val key = "event"
     }
+    data class Rain(val text: String, override val glow: Color) : TickerItem {
+        override val key = "rain"
+    }
+    data class Alarm(val text: String, override val glow: Color, val showIntent: android.app.PendingIntent?) : TickerItem {
+        override val key = "alarm"
+    }
+    data class Delivery(val text: String, override val glow: Color, val packageName: String) : TickerItem {
+        override val key = "delivery"
+    }
 }
+
+/** Words that mark a shipping / delivery update. */
+private val DeliveryWords = Regex(
+    "out for delivery|arriving (today|tomorrow|soon|by)|was delivered|has been delivered|delivered\\b|on (its|the) way|shipped|in transit|driver is (nearby|on the way)|order is ready|ready for pickup",
+    RegexOption.IGNORE_CASE
+)
 
 /**
  * The small glowing pill under the weather: rotates every few seconds through what needs
@@ -970,9 +999,66 @@ private fun rememberTickerItems(
             minuteTick = System.currentTimeMillis() / 30_000L
         }
     }
-    val items: List<TickerItem> = remember(summary, games, uiState.settings.catchUpEnabled, uiState.glowColorsByPackage, calendarEvents, minuteTick, uiState.settings.showCalendar) {
+    val ctx = LocalContext.current
+    // Score flash: when a favorite team's score goes up in a live game, it jumps to the front
+    // of the pill and flashes for a minute.
+    val lastScores = remember { mutableMapOf<String, Int>() }
+    val flashUntil = remember { mutableStateMapOf<String, Long>() }
+    LaunchedEffect(games) {
+        val now = System.currentTimeMillis()
+        games.filter { it.state == GameState.LIVE }.forEach { g ->
+            val score = g.teamScore.toIntOrNull() ?: return@forEach
+            val before = lastScores[g.eventId]
+            if (before != null && score > before) flashUntil[g.eventId] = now + 60_000L
+            lastScores[g.eventId] = score
+        }
+    }
+    val items: List<TickerItem> = remember(summary, games, uiState.settings.catchUpEnabled, uiState.glowColorsByPackage, calendarEvents, minuteTick, uiState.settings.showCalendar, uiState.weather.snapshot, uiState.catchUpItems, flashUntil.toMap()) {
         buildList {
             val nowEv = System.currentTimeMillis()
+            // Live game that just scored goes first.
+            games.filter { (flashUntil[it.eventId] ?: 0L) > nowEv }.forEach { game ->
+                add(TickerItem.Game(game, EspnScores.formatPill(game, nowMs = nowEv), teamColor(game.team.colorHex), flash = true))
+            }
+            // Rain heads-up.
+            uiState.weather.snapshot?.let { w ->
+                val start = w.rainStartMs
+                val end = w.rainEndMs
+                if (start != null && start - nowEv <= 2 * 3_600_000L && nowEv - start < 15 * 60_000L) {
+                    val mins = ((start - nowEv) / 60_000L).toInt()
+                    add(TickerItem.Rain(if (mins <= 2) "Rain starting now" else "Rain in ${roundMins(mins)}", Color(0xFF60A5FA)))
+                } else if (end != null && end > nowEv && end - nowEv <= 2 * 3_600_000L) {
+                    add(TickerItem.Rain("Rain stops in ${roundMins(((end - nowEv) / 60_000L).toInt())}", Color(0xFF60A5FA)))
+                }
+            }
+            // Next alarm, in the evening and overnight.
+            runCatching {
+                val am = ctx.getSystemService(android.app.AlarmManager::class.java)
+                val next = am?.nextAlarmClock
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                if (next != null && next.triggerTime - nowEv in 0..14L * 3_600_000L && (hour >= 20 || hour < 5)) {
+                    val t = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(next.triggerTime))
+                    add(TickerItem.Alarm("Alarm $t", Color(0xFFFBBF24), next.showIntent))
+                }
+            }
+            // Deliveries from recent notifications (last 12 hours).
+            uiState.catchUpItems
+                .filter { nowEv - it.timestampMs < 12 * 3_600_000L && DeliveryWords.containsMatchIn(it.title + " " + it.body) }
+                .maxByOrNull { it.timestampMs }
+                ?.let { d ->
+                    val txt = d.title + " " + d.body
+                    val status = when {
+                        Regex("out for delivery|driver", RegexOption.IGNORE_CASE).containsMatchIn(txt) -> "Out for delivery"
+                        Regex("delivered", RegexOption.IGNORE_CASE).containsMatchIn(txt) -> "Delivered"
+                        Regex("ready for pickup|order is ready", RegexOption.IGNORE_CASE).containsMatchIn(txt) -> "Ready for pickup"
+                        Regex("arriving today", RegexOption.IGNORE_CASE).containsMatchIn(txt) -> "Arriving today"
+                        Regex("arriving tomorrow", RegexOption.IGNORE_CASE).containsMatchIn(txt) -> "Arriving tomorrow"
+                        else -> "On the way"
+                    }
+                    if (!(status == "Delivered" && d.isCaughtUp)) {
+                        add(TickerItem.Delivery("$status · ${d.appLabel}", Color(0xFFFB923C), d.packageName))
+                    }
+                }
             if (uiState.settings.showCalendar) {
                 CalendarRepository.pillEvent(calendarEvents, nowEv)?.let { ev ->
                     val color = if (ev.colorArgb != 0) Color(ev.colorArgb or 0xFF000000.toInt()) else Color(0xFF38BDF8)
@@ -995,7 +1081,7 @@ private fun rememberTickerItems(
             }
             val now = System.currentTimeMillis()
             // Only games that matter right now: live, starting within 24 hours, or just finished.
-            games.filter { gameIsTimely(it, now) }.forEach { game ->
+            games.filter { gameIsTimely(it, now) && (flashUntil[it.eventId] ?: 0L) <= now }.forEach { game ->
                 // Always the team's own color (Cowboys blue, Chiefs red); the LIVE tag stays red.
                 val glow = teamColor(game.team.colorHex)
                 add(TickerItem.Game(game, EspnScores.formatPill(game, nowMs = now), glow))
@@ -1031,7 +1117,7 @@ private fun rememberRotatingTicker(items: List<TickerItem>): TickerItem? {
         while (true) {
             for (item in items) {
                 currentKey = item.key
-                val hold = (item is TickerItem.Game && item.game.state == GameState.LIVE) ||
+                val hold = (item is TickerItem.Game && (item.game.state == GameState.LIVE || item.flash)) ||
                     (item is TickerItem.Event && item.soon)
                 delay(if (hold) 10_000 else 6_000)
             }
@@ -1083,17 +1169,42 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
                     modifier = Modifier.widthIn(max = 200.dp)
                 )
             }
+            is TickerItem.Rain, is TickerItem.Alarm, is TickerItem.Delivery -> {
+                val (emoji, text) = when (item) {
+                    is TickerItem.Rain -> "🌧" to item.text
+                    is TickerItem.Alarm -> "⏰" to item.text
+                    is TickerItem.Delivery -> "📦" to item.text
+                    else -> "" to ""
+                }
+                Text(emoji, fontSize = textSize)
+                Text(
+                    text = text,
+                    color = GlowTokens.Ink,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 220.dp)
+                )
+            }
             is TickerItem.Game -> {
                 val live = item.game.state == GameState.LIVE
+                val flashPulse = if (item.flash) {
+                    val t = rememberInfiniteTransition(label = "scoreFlash")
+                    t.animateFloat(0.55f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "flash").value
+                } else 1f
                 Text(
-                    text = if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
-                    color = if (live) Color.White else GlowTokens.Ink.copy(alpha = 0.75f),
+                    text = if (item.flash) "SCORE!" else if (live) "LIVE" else SportsLeagues.labelFor(item.game.team.league),
+                    color = if (live || item.flash) Color.White else GlowTokens.Ink.copy(alpha = 0.75f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (live) Color(0xFFFF3B5C) else GlowTokens.Ink.copy(alpha = 0.14f))
+                        .background(
+                            if (item.flash) item.glow.copy(alpha = flashPulse)
+                            else if (live) Color(0xFFFF3B5C) else GlowTokens.Ink.copy(alpha = 0.14f)
+                        )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
                 Text(
@@ -1940,4 +2051,13 @@ private fun formatTrackTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     val h = total / 3600; val m = (total % 3600) / 60; val sec = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/** "20 min", or rounded to the quarter hour past an hour ("1 hr 15 min"). */
+private fun roundMins(mins: Int): String {
+    val m = mins.coerceAtLeast(1)
+    if (m < 60) return "$m min"
+    val q = ((m + 7) / 15) * 15
+    val h = q / 60; val r = q % 60
+    return if (r == 0) "$h hr" else "$h hr $r min"
 }

@@ -28,7 +28,11 @@ data class WeatherSnapshot(
     val isNight: Boolean,
     val hourly: List<HourlyForecast>,
     val daily: List<DailyForecast>,
-    val fetchedAtMs: Long
+    val fetchedAtMs: Long,
+    /** Next 15-minute slot with rain, if it starts within ~2 hours (epoch ms). */
+    val rainStartMs: Long? = null,
+    /** When rain that's falling now should stop, within ~2 hours (epoch ms). */
+    val rainEndMs: Long? = null
 )
 
 data class WeatherUiState(

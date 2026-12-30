@@ -36,7 +36,15 @@ object OpenMeteoClient {
     private data class ForecastResponse(
         val current: CurrentBlock? = null,
         val hourly: HourlyBlock? = null,
-        val daily: DailyBlock? = null
+        val daily: DailyBlock? = null,
+        @SerialName("minutely_15") val minutely15: Minutely15Block? = null,
+        @SerialName("utc_offset_seconds") val utcOffsetSeconds: Int = 0
+    )
+
+    @Serializable
+    private data class Minutely15Block(
+        val time: List<String> = emptyList(),
+        val precipitation: List<Double?> = emptyList()
     )
 
     @Serializable
@@ -136,7 +144,24 @@ object OpenMeteoClient {
         val highC = dailyList.firstOrNull()?.maxTempC ?: currentTemp
         val lowC = dailyList.firstOrNull()?.minTempC ?: currentTemp
 
+        // Rain heads-up from 15-minute precipitation: when it starts, or when it stops.
+        var rainStartMs: Long? = null
+        var rainEndMs: Long? = null
+        parsed.minutely15?.let { m ->
+            val offset = java.time.ZoneOffset.ofTotalSeconds(parsed.utcOffsetSeconds)
+            val slots = m.time.indices.mapNotNull { i ->
+                val t = runCatching { java.time.LocalDateTime.parse(m.time[i]).toEpochSecond(offset) * 1000L }.getOrNull()
+                t?.let { it to ((m.precipitation.getOrNull(i) ?: 0.0) >= 0.1) }
+            }.filter { (t, _) -> t >= fetchedAtMs - 15 * 60_000L && t <= fetchedAtMs + 2 * 3_600_000L }
+            if (slots.isNotEmpty()) {
+                if (slots.first().second) rainEndMs = slots.firstOrNull { !it.second }?.first
+                else rainStartMs = slots.firstOrNull { it.second }?.first
+            }
+        }
+
         return WeatherSnapshot(
+            rainStartMs = rainStartMs,
+            rainEndMs = rainEndMs,
             locationLabel = locationLabel,
             tempC = currentTemp,
             highC = highC,
@@ -176,6 +201,7 @@ object OpenMeteoClient {
                 "?latitude=$lat&longitude=$lon" +
                 "&current=temperature_2m,weather_code,is_day" +
                 "&hourly=temperature_2m,weather_code,is_day" +
+                "&minutely_15=precipitation&forecast_minutely_15=12" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
                 "&forecast_days=5&timezone=auto"
             val body = httpGet(url)
