@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.drawer
 
+import androidx.compose.animation.animateContentSize
+import com.glowlauncher.ui.components.GlowFrostedPill
 import androidx.compose.foundation.layout.wrapContentWidth
 import com.glowlauncher.ui.theme.GlowTheme
 import androidx.compose.ui.focus.onFocusChanged
@@ -422,77 +424,77 @@ fun AllAppsOverlay(
                     )
                 }
 
-                // Frosted search pill: bright glass that lights up in the drawer's glow while typing.
-                var searchFocused by remember { mutableStateOf(false) }
-                val searchLit by animateFloatAsState(if (searchFocused || isSearching) 1f else 0f, tween(260), label = "searchLit")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .drawBehind {
-                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                maskFilter = android.graphics.BlurMaskFilter(14.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                                color = activeSheetGlowProvider().copy(alpha = 0.22f + 0.22f * searchLit).toArgb()
-                            }
-                            val r = size.height / 2f
-                            drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
-                        }
-                        .clip(CircleShape)
-                        .background(if (GlowTheme.isDay) Color.White.copy(alpha = 0.70f) else Color(0xFF0A0E18).copy(alpha = 0.45f))
-                        .border(1.5.dp, activeSheetGlowProvider().copy(alpha = 0.50f + 0.35f * searchLit), CircleShape)
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search apps",
-                        tint = GlowTokens.accentText(activeSheetGlowProvider()),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (uiState.searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search",
-                                color = GlowTokens.Ink.copy(alpha = 0.48f),
-                                fontSize = 15.5.sp
-                            )
-                        }
-                        BasicTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            cursorBrush = SolidColor(activeSheetGlowProvider()),
-                            textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 15.sp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    val top = uiState.filteredAlphaApps.firstOrNull()
-                                    if (top != null) onLaunchApp(top.key)
-                                    else if (uiState.searchQuery.isNotBlank()) {
-                                        DeviceSearch.webSearch(context, uiState.searchQuery)
-                                        onCloseDrawer()
-                                    }
-                                }
-                            ),
-                            // Can't take focus while the drawer is closed, so the keyboard never
-                            // pops up over the home screen.
-                            enabled = isOpen,
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
-                                .onFocusChanged { searchFocused = it.isFocused }
-                        )
-                    }
-                    if (isSearching) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
-                            tint = GlowTokens.Ink.copy(alpha = 0.78f),
+                // Search lives in a smart-pill style glass pill: compact and centred, stretching
+                // to full width once you start typing. Glows in the drawer's live colour.
+                val pillExpanded = isSearching
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    GlowFrostedPill(
+                        accentColor = activeSheetGlowProvider(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .size(19.dp)
-                                .clickable { onQueryChange("") }
-                        )
+                                .animateContentSize(tween(280))
+                                .then(if (pillExpanded) Modifier.fillMaxWidth() else Modifier),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search apps",
+                                tint = GlowTokens.Ink.copy(alpha = 0.85f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Box(
+                                modifier = if (pillExpanded) Modifier.weight(1f) else Modifier.width(64.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (uiState.searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search",
+                                        color = GlowTokens.Ink.copy(alpha = 0.85f),
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                BasicTextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = onQueryChange,
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(activeSheetGlowProvider()),
+                                    textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                    keyboardActions = KeyboardActions(
+                                        onGo = {
+                                            val top = uiState.filteredAlphaApps.firstOrNull()
+                                            if (top != null) onLaunchApp(top.key)
+                                            else if (uiState.searchQuery.isNotBlank()) {
+                                                DeviceSearch.webSearch(context, uiState.searchQuery)
+                                                onCloseDrawer()
+                                            }
+                                        }
+                                    ),
+                                    // Can't take focus while the drawer is closed, so the keyboard never
+                                    // pops up over the home screen.
+                                    enabled = isOpen,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                                )
+                            }
+                            if (isSearching) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = GlowTokens.Ink.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .size(19.dp)
+                                        .clickable { onQueryChange("") }
+                                )
+                            }
+                        }
                     }
                 }
             }
+
 
             Spacer(Modifier.height(14.dp))
 

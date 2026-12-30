@@ -1067,17 +1067,25 @@ private fun rememberTickerItems(
                 }
             }
             if (uiState.settings.catchUpEnabled && summary.totalUnread > 0) {
-                val parts = buildList {
-                    if (summary.workUnread > 0) add("${summary.workUnread} Work")
-                    if (summary.socialUnread > 0) add("${summary.socialUnread} Social")
-                    if (summary.otherUnread > 0) add("${summary.otherUnread} Other")
+                // Name the apps: "2 new from Teams", "5 new · Teams & Ring", "8 new · Teams +2".
+                val byApp = uiState.catchUpItems.filter { !it.isCaughtUp }
+                    .groupBy { it.appLabel }
+                    .toList()
+                    .sortedByDescending { (_, list) -> list.maxOf { it.timestampMs } }
+                val total = summary.totalUnread
+                val names = byApp.map { it.first }
+                val catchText = when {
+                    names.isEmpty() -> "$total new"
+                    names.size == 1 -> if (total == 1) "New from ${names[0]}" else "$total new from ${names[0]}"
+                    names.size == 2 -> "$total new · ${names[0]} & ${names[1]}"
+                    else -> "$total new · ${names[0]} +${names.size - 1}"
                 }
                 val glow = Color(
                     summary.latestPackageName?.let { pkg ->
                         uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList())
                     } ?: 0xFF818CF8.toInt()
                 )
-                add(TickerItem.CatchUp(if (parts.size == 1) "${parts.first()} to catch up" else "${summary.totalUnread} to catch up", glow))
+                add(TickerItem.CatchUp(catchText, glow))
             }
             val now = System.currentTimeMillis()
             // Only games that matter right now: live, starting within 24 hours, or just finished.
