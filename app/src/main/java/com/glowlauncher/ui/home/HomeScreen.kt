@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.drawBehind
 import com.glowlauncher.ui.theme.GlowTheme
 import androidx.compose.ui.graphics.Brush
@@ -750,6 +751,7 @@ private fun AdaptiveTopHeader(
         val noRipple2 = remember { MutableInteractionSource() }
         // Music can live inside the pill as its own line (with art and controls).
         val pillMusic = nowPlaying?.takeIf { uiState.settings.musicInPill }
+        var musicExpanded by rememberSaveable { mutableStateOf(false) }
         val musicGlow = pillMusic?.let { np ->
             np.artColor?.let { Color(it) } ?: Color(
                 uiState.glowColorsByPackage[np.packageName] ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
@@ -849,7 +851,9 @@ private fun AdaptiveTopHeader(
                             glow = musicGlow ?: GlowTokens.AmbientDefaultAccent,
                             appIcon = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.let { iconProviderForHeader(it.key) },
                             appLabel = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.label,
-                            onTogglePlayPause = onTogglePlayPause
+                            onTogglePlayPause = onTogglePlayPause,
+                            expanded = musicExpanded,
+                            onExpandedChange = { musicExpanded = it }
                         )
                     }
                 }
@@ -1635,7 +1639,9 @@ private fun MusicLine(
     glow: Color,
     appIcon: ImageBitmap?,
     appLabel: String?,
-    onTogglePlayPause: () -> Unit
+    onTogglePlayPause: () -> Unit,
+    expanded: Boolean = true,
+    onExpandedChange: (Boolean) -> Unit = {}
 ) {
     // Styled after Voice Glow's player: art-tinted wash, serif title, artist in the art's
     // color, a thick rounded progress bar, and a pastel play button with a dark glyph.
@@ -1648,13 +1654,115 @@ private fun MusicLine(
     val accent = if (GlowTheme.isDay) deep else pastel
     val sectionShape = RoundedCornerShape(20.dp)
 
+    var nowTick by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(np.isPlaying, np.positionAtMs) {
+        while (np.isPlaying) {
+            nowTick = android.os.SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+        nowTick = android.os.SystemClock.elapsedRealtime()
+    }
+    val pos = if (np.isPlaying) np.positionMs + ((nowTick - np.positionAtMs) * np.speed).toLong() else np.positionMs
+    val fraction = if (np.durationMs > 0L) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+
+    // Swipe down to expand into the full player, up to shrink back.
+    val density = LocalDensity.current
+    val dragModifier = Modifier.pointerInput(expanded) {
+        var total = 0f
+        val threshold = with(density) { 28.dp.toPx() }
+        detectVerticalDragGestures(
+            onDragStart = { total = 0f },
+            onVerticalDrag = { change, amount ->
+                change.consume()
+                total += amount
+                if (!expanded && total > threshold) { onExpandedChange(true); total = 0f }
+                if (expanded && total < -threshold) { onExpandedChange(false); total = 0f }
+            }
+        )
+    }
+
+    if (!expanded) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(sectionShape)
+                .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.26f), glow.copy(alpha = 0.08f))))
+                .border(1.dp, glow.copy(alpha = 0.22f), sectionShape)
+                .then(dragModifier)
+                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f).clickable(interactionSource = noRipple, indication = null, onClick = openPlayer),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .softGlow(glow, corner = 11.dp, blur = 12.dp, alpha = 0.6f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(glow.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            art != null -> androidx.compose.foundation.Image(
+                                bitmap = art, contentDescription = "Album art",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(48.dp)
+                            )
+                            appIcon != null -> androidx.compose.foundation.Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(32.dp))
+                            else -> Text("♪", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            np.title, color = GlowTokens.Ink, fontSize = 16.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            np.artist.ifBlank { appLabel.orEmpty() }, color = accent, fontSize = 13.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .softGlow(glow, corner = 22.dp, blur = 12.dp, alpha = 0.5f)
+                        .clip(CircleShape)
+                        .background(pastel)
+                        .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                        .clickable(onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (np.isPlaying) "❚❚" else "▶", color = deep, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                }
+                GlassMediaButton("⏭", size = 38.dp) { GlowNotificationService.skipNext() }
+            }
+            if (np.durationMs > 0L) {
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 9.dp).height(3.dp).drawBehind {
+                        val y = size.height / 2f
+                        drawLine(glow.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+                        drawLine(glow, Offset(0f, y), Offset((size.width * fraction).coerceAtLeast(size.height), y), size.height, StrokeCap.Round)
+                    }
+                )
+            }
+            ExpandHandle(expanded = false, color = GlowTokens.Ink) { onExpandedChange(true) }
+        }
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(sectionShape)
             .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.30f), glow.copy(alpha = 0.10f), Color.Transparent)))
             .border(1.dp, glow.copy(alpha = 0.22f), sectionShape)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .then(dragModifier)
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -1701,17 +1809,7 @@ private fun MusicLine(
         }
 
         if (np.durationMs > 0L) {
-            var nowTick by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
-            LaunchedEffect(np.isPlaying, np.positionAtMs) {
-                while (np.isPlaying) {
-                    nowTick = android.os.SystemClock.elapsedRealtime()
-                    delay(1_000L)
-                }
-                nowTick = android.os.SystemClock.elapsedRealtime()
-            }
-            val pos = if (np.isPlaying) np.positionMs + ((nowTick - np.positionAtMs) * np.speed).toLong() else np.positionMs
-            val fraction = (pos.toFloat() / np.durationMs).coerceIn(0f, 1f)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1744,10 +1842,10 @@ private fun MusicLine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            GlassMediaButton("⏮", size = 50.dp) { GlowNotificationService.skipPrevious() }
+            GlassMediaButton("⏮", size = 46.dp) { GlowNotificationService.skipPrevious() }
             Box(
                 modifier = Modifier
-                    .size(66.dp)
+                    .size(58.dp)
                     .softGlow(glow, corner = 33.dp, blur = 18.dp, alpha = 0.55f)
                     .clip(CircleShape)
                     .background(pastel)
@@ -1757,8 +1855,23 @@ private fun MusicLine(
             ) {
                 Text(if (np.isPlaying) "❚❚" else "▶", color = deep, fontSize = 22.sp, fontWeight = FontWeight.Black)
             }
-            GlassMediaButton("⏭", size = 50.dp) { GlowNotificationService.skipNext() }
+            GlassMediaButton("⏭", size = 46.dp) { GlowNotificationService.skipNext() }
         }
+        ExpandHandle(expanded = true, color = GlowTokens.Ink) { onExpandedChange(false) }
+    }
+}
+
+/** Small grabber under the music section: shows which way a swipe goes; tap toggles. */
+@Composable
+private fun ExpandHandle(expanded: Boolean, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (expanded) "︿" else "﹀", color = color.copy(alpha = 0.45f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
