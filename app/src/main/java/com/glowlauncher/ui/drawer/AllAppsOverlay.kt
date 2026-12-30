@@ -428,35 +428,64 @@ fun AllAppsOverlay(
                 // to full width once you start typing. Glows in the drawer's live colour.
                 val pillExpanded = isSearching
                 // About two-thirds wide at rest (like the home pill), most of the width while typing.
-                val pillFraction by animateFloatAsState(if (pillExpanded) 0.9f else 0.66f, tween(280), label = "pillWidth")
+                // Gradient glow rim in the drawer's live colour; a little narrower at rest and
+                // easing out to nearly full width once you type.
+                val pillFraction by animateFloatAsState(
+                    if (pillExpanded) 0.96f else 0.84f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 260f),
+                    label = "pillWidth"
+                )
+                val rimAccent = activeSheetGlowProvider()
+                val rimShape = CircleShape
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    GlowFrostedPill(
-                        accentColor = activeSheetGlowProvider(),
-                        glowStrength = 0.45f,
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
-                        modifier = Modifier.fillMaxWidth(pillFraction)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(pillFraction)
+                            .drawBehind {
+                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    maskFilter = android.graphics.BlurMaskFilter(12.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    color = rimAccent.copy(alpha = if (pillExpanded) 0.32f else 0.22f).toArgb()
+                                }
+                                val r = size.height / 2f
+                                drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
+                            }
+                            .clip(rimShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        rimAccent,
+                                        rimAccent.copy(alpha = 0.35f),
+                                        Color.White.copy(alpha = if (GlowTheme.isDay) 0.95f else 0.30f),
+                                        rimAccent.copy(alpha = 0.55f)
+                                    )
+                                )
+                            )
+                            .padding(1.8.dp)
+                            .clip(rimShape)
+                            .background(if (GlowTheme.isDay) Color(0xFFF6F7FB).copy(alpha = 0.94f) else Color(0xFF141826).copy(alpha = 0.92f))
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp, if (pillExpanded) Alignment.Start else Alignment.CenterHorizontally)
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Search apps",
-                                tint = GlowTokens.Ink.copy(alpha = 0.85f),
+                                tint = GlowTokens.accentText(rimAccent),
                                 modifier = Modifier.size(19.dp)
                             )
                             Box(
-                                modifier = if (pillExpanded) Modifier.weight(1f) else Modifier.width(64.dp),
+                                modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (uiState.searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Search",
-                                        color = GlowTokens.Ink.copy(alpha = 0.85f),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = "Search apps, contacts, web",
+                                        color = GlowTokens.Ink.copy(alpha = 0.48f),
+                                        fontSize = 15.sp,
+                                        maxLines = 1
                                     )
                                 }
                                 BasicTextField(
@@ -464,7 +493,7 @@ fun AllAppsOverlay(
                                     onValueChange = onQueryChange,
                                     singleLine = true,
                                     cursorBrush = SolidColor(activeSheetGlowProvider()),
-                                    textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                                    textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                     keyboardActions = KeyboardActions(
                                         onGo = {
