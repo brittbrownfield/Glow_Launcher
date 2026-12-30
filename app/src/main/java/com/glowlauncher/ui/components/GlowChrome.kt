@@ -42,6 +42,8 @@ fun GlowFrostedPill(
     cornerRadius: Dp = 999.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
     onClick: (() -> Unit)? = null,
+    /** Scales the outer glow and inner tint (1 = home pill). */
+    glowStrength: Float = 1f,
     content: @Composable RowScope.() -> Unit
 ) {
     val animatedAccent by animateColorAsState(
@@ -58,7 +60,7 @@ fun GlowFrostedPill(
                 maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
             }
             onDrawBehind {
-                paint.color = animatedAccent.copy(alpha = 0.48f).toArgb()
+                paint.color = animatedAccent.copy(alpha = 0.48f * glowStrength).toArgb()
                 drawIntoCanvas { canvas ->
                     canvas.nativeCanvas.drawRoundRect(
                         0f, 0f, size.width, size.height,
@@ -73,7 +75,7 @@ fun GlowFrostedPill(
             Brush.verticalGradient(
                 colors = listOf(
                     GlowTokens.PillTopTint,
-                    animatedAccent.copy(alpha = 0.16f),
+                    animatedAccent.copy(alpha = 0.16f * glowStrength),
                     GlowTokens.PillBottomTint
                 )
             )

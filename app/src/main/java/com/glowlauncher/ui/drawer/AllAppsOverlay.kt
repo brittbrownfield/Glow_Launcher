@@ -427,17 +427,19 @@ fun AllAppsOverlay(
                 // Search lives in a smart-pill style glass pill: compact and centred, stretching
                 // to full width once you start typing. Glows in the drawer's live colour.
                 val pillExpanded = isSearching
+                // About two-thirds wide at rest (like the home pill), most of the width while typing.
+                val pillFraction by animateFloatAsState(if (pillExpanded) 0.9f else 0.66f, tween(280), label = "pillWidth")
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     GlowFrostedPill(
                         accentColor = activeSheetGlowProvider(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+                        glowStrength = 0.45f,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
+                        modifier = Modifier.fillMaxWidth(pillFraction)
                     ) {
                         Row(
-                            modifier = Modifier
-                                .animateContentSize(tween(280))
-                                .then(if (pillExpanded) Modifier.fillMaxWidth() else Modifier),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            horizontalArrangement = Arrangement.spacedBy(9.dp, if (pillExpanded) Alignment.Start else Alignment.CenterHorizontally)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
