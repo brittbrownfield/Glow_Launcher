@@ -778,14 +778,29 @@ private fun AdaptiveTopHeader(
                 uiState.glowColorsByPackage[np.packageName] ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
             )
         }
-        val expanded = (growStyle && current != null) || pillMusic != null
+        val twoLine = growStyle && current != null && pillMusic == null
+        // Stadium: fully rounded ends in every state (a big radius clamps to half the height);
+        // only the opened music player turns into a rounded card.
+        val pillCorner by androidx.compose.animation.core.animateDpAsState(
+            if (pillMusic != null && musicExpanded) 40.dp else 64.dp, tween(350), label = "pillCorner"
+        )
         GlowFrostedPill(
             accentColor = musicGlow ?: current?.glow ?: weatherAccent,
-            cornerRadius = if (expanded) 24.dp else 999.dp,
-            contentPadding = if (pillMusic != null) PaddingValues(start = 8.dp, end = 8.dp, top = 11.dp, bottom = 8.dp) else PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+            cornerRadius = pillCorner,
+            contentPadding = when {
+                pillMusic != null -> PaddingValues(6.dp)
+                twoLine -> PaddingValues(horizontal = 32.dp, vertical = 12.dp)
+                else -> PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+            },
             modifier = if (pillMusic != null) Modifier.fillMaxWidth() else Modifier
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.animateContentSize()) {
+           // While music plays, the player takes over the whole pill.
+           AnimatedVisibility(
+               visible = pillMusic == null,
+               enter = fadeIn(tween(300)) + expandVertically(tween(350)),
+               exit = fadeOut(tween(200)) + shrinkVertically(tween(300))
+           ) {
            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // Size changes animate inside the pill; animating the pill itself clips its glow
             // into a box.
@@ -808,11 +823,7 @@ private fun AdaptiveTopHeader(
                     ) {
                         var lastItem by remember { mutableStateOf(current) }
                         if (current != null) lastItem = current
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier.padding(vertical = 8.dp).width(120.dp).height(1.dp)
-                                    .background((current?.glow ?: GlowTokens.Ink).copy(alpha = 0.35f))
-                            )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 5.dp)) {
                             AnimatedContent(
                                 targetState = lastItem,
                                 transitionSpec = {
@@ -854,6 +865,7 @@ private fun AdaptiveTopHeader(
                 }
             }
            }
+           }
             AnimatedVisibility(
                 visible = pillMusic != null,
                 enter = fadeIn(tween(300)) + expandVertically(tween(350)),
@@ -863,10 +875,6 @@ private fun AdaptiveTopHeader(
                 if (pillMusic != null) lastMusic = pillMusic
                 lastMusic?.let { np ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.padding(top = 6.dp, bottom = 6.dp).fillMaxWidth(0.5f).height(0.dp)
-                                .background((musicGlow ?: GlowTokens.Ink).copy(alpha = 0.35f))
-                        )
                         MusicLine(
                             np = np,
                             glowIn = musicGlow ?: GlowTokens.AmbientDefaultAccent,
@@ -1800,7 +1808,8 @@ private fun MusicLine(
     val pastel = androidx.compose.ui.graphics.lerp(glow, Color.White, 0.42f)
     val deep = remember(glow) { shadeOf(glow, 0.28f) }
     val accent = if (GlowTheme.isDay) deep else pastel
-    val sectionShape = RoundedCornerShape(20.dp)
+    // Compact player is a stadium to match the pill; the opened one is a rounded card.
+    val sectionShape = if (expanded) RoundedCornerShape(34.dp) else RoundedCornerShape(50)
 
     var nowTick by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(np.isPlaying, np.positionAtMs) {
@@ -1841,12 +1850,12 @@ private fun MusicLine(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
+                .softGlow(glow, corner = 40.dp, blur = 14.dp, alpha = 0.45f)
                 .clip(sectionShape)
                 .background(cardBrush)
                 .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
                 .then(dragModifier)
-                .padding(10.dp)
+                .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -1857,8 +1866,8 @@ private fun MusicLine(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .softGlow(glow, corner = 11.dp, blur = 12.dp, alpha = 0.6f)
-                            .clip(RoundedCornerShape(11.dp))
+                            .softGlow(glow, corner = 24.dp, blur = 12.dp, alpha = 0.6f)
+                            .clip(CircleShape)
                             .background(glow.copy(alpha = 0.35f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1900,7 +1909,7 @@ private fun MusicLine(
             }
             if (np.durationMs > 0L) {
                 Box(
-                    Modifier.fillMaxWidth().padding(top = 9.dp).height(3.dp).drawBehind {
+                    Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 4.dp, bottom = 2.dp).height(3.dp).drawBehind {
                         val y = size.height / 2f
                         drawLine(glow.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
                         drawLine(glow, Offset(0f, y), Offset((size.width * fraction).coerceAtLeast(size.height), y), size.height, StrokeCap.Round)
@@ -1914,7 +1923,7 @@ private fun MusicLine(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
+            .softGlow(glow, corner = 34.dp, blur = 14.dp, alpha = 0.45f)
             .clip(sectionShape)
             .background(cardBrush)
                 .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
