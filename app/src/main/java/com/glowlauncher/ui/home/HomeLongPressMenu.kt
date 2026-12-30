@@ -63,7 +63,7 @@ fun HomeLongPressMenu(
             .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }, onLongPress = { onDismiss() }) }
     ) {
         val menuW = 236.dp
-        val menuH = 3 * 52.dp + 12.dp
+        val menuH = 168.dp
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val mw = with(density) { menuW.toPx() }
