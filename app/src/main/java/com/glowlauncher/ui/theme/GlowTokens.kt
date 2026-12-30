@@ -57,6 +57,19 @@ object GlowTokens {
     /** Text and icon color on glass: white at night, deep slate on day glass. */
     val Ink: Color get() = if (GlowTheme.isDay) Color(0xFF0F172A) else Color.White
 
+    /**
+     * Pastel accent text (sky, mint, rose…) reads on dark glass but vanishes on day glass:
+     * in Day mode keep the hue and darken it.
+     */
+    fun accentText(c: Color): Color {
+        if (!GlowTheme.isDay) return c
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()), hsv)
+        hsv[1] = hsv[1].coerceAtLeast(0.75f)
+        hsv[2] = hsv[2].coerceAtMost(0.52f)
+        return Color(android.graphics.Color.HSVToColor((c.alpha * 255).toInt(), hsv))
+    }
+
     /** Text on a solid Ink-colored chip (selected states). */
     val InkInverse: Color get() = if (GlowTheme.isDay) Color.White else Color(0xFF0A121A)
 

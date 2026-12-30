@@ -300,7 +300,11 @@ class GlowNotificationService : NotificationListenerService() {
             artist = artist,
             isPlaying = isPlaying,
             art = art,
-            artColor = if (sameTrack && previous?.art === art) previous?.artColor else art?.let(::vividColor)
+            artColor = if (sameTrack && previous?.art === art) previous?.artColor else art?.let(::vividColor),
+            durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L,
+            positionMs = controller.playbackState?.position?.coerceAtLeast(0L) ?: 0L,
+            positionAtMs = controller.playbackState?.lastPositionUpdateTime ?: android.os.SystemClock.elapsedRealtime(),
+            speed = controller.playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f
         )
     }
 

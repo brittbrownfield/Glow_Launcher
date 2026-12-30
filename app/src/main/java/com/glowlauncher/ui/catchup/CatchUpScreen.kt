@@ -801,7 +801,7 @@ private fun NewsArticleCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
-                color = Color(0xFF4ADE80),
+                color = GlowTokens.accentText(Color(0xFF4ADE80)),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp

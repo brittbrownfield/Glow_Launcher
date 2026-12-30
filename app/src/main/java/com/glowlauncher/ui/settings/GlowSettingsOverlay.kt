@@ -241,7 +241,7 @@ fun GlowSettingsOverlay(
                         Text("Add Android Widget", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Text("Place live Android widgets on Right Pages", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.sp)
                     }
-                    Text("+ Add", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("+ Add", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
                 HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
@@ -363,9 +363,9 @@ fun GlowSettingsOverlay(
                         checked = settings.hideCatchUpNoise,
                         onCheckedChange = { on -> onUpdateSettings { it.copy(hideCatchUpNoise = on) } }
                     )
-                    Text("NEWS TOPICS", color = Color(0xFFBAE6FD), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                    Text("NEWS TOPICS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                     NewsTopicsSection(settings = settings, onUpdateSettings = onUpdateSettings)
-                    Text("YOUR RSS FEEDS", color = Color(0xFFBAE6FD), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                    Text("YOUR RSS FEEDS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                     settings.rssFeeds.forEach { feed ->
                         Row(
                             modifier = Modifier
@@ -387,7 +387,7 @@ fun GlowSettingsOverlay(
                                 if (feed.id.startsWith("custom_")) {
                                     Text(
                                         text = "✕",
-                                        color = Color(0xFFFCA5A5),
+                                        color = GlowTokens.accentText(Color(0xFFFCA5A5)),
                                         fontSize = 12.sp,
                                         modifier = Modifier
                                             .clickable { onRemoveRssFeed(feed.id) }
@@ -468,7 +468,7 @@ fun GlowSettingsOverlay(
                             )
                             Text(
                                 text = "Add",
-                                color = Color(0xFF4ADE80),
+                                color = GlowTokens.accentText(Color(0xFF4ADE80)),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
@@ -557,7 +557,7 @@ fun GlowSettingsOverlay(
                         }
                         Text(
                             text = if (uiState.isSearchingCity) "…" else "Search",
-                            color = Color(0xFF38BDF8),
+                            color = GlowTokens.accentText(Color(0xFF38BDF8)),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
@@ -569,7 +569,7 @@ fun GlowSettingsOverlay(
                     if (uiState.citySearchError != null) {
                         Text(
                             text = uiState.citySearchError,
-                            color = Color(0xFFFCA5A5),
+                            color = GlowTokens.accentText(Color(0xFFFCA5A5)),
                             fontSize = 11.5.sp
                         )
                     } else if (uiState.citySearchPerformed && !uiState.isSearchingCity && uiState.citySearchResults.isEmpty()) {
@@ -591,7 +591,7 @@ fun GlowSettingsOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(city.displayName, color = GlowTokens.Ink, fontSize = 12.5.sp)
-                            Text("Select", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Select", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -670,7 +670,7 @@ fun GlowSettingsOverlay(
 private fun SectionHeader(title: String) {
     Text(
         text = title,
-        color = Color(0xFFBAE6FD),
+        color = GlowTokens.accentText(Color(0xFFBAE6FD)),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.9.sp

@@ -80,7 +80,7 @@ fun SportsTeamsSection(
                 }
                 Text(
                     "Remove",
-                    color = Color(0xFFFCA5A5),
+                    color = GlowTokens.accentText(Color(0xFFFCA5A5)),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -163,7 +163,7 @@ fun SportsTeamsSection(
 
             when {
                 loading -> Text("Loading teams…", color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp)
-                teams.isEmpty() -> Text("Couldn't load teams. Check your connection.", color = Color(0xFFFCA5A5), fontSize = 12.sp)
+                teams.isEmpty() -> Text("Couldn't load teams. Check your connection.", color = GlowTokens.accentText(Color(0xFFFCA5A5)), fontSize = 12.sp)
                 else -> matches.forEach { team ->
                     Row(
                         modifier = Modifier
@@ -176,7 +176,7 @@ fun SportsTeamsSection(
                     ) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(hexColor(team.colorHex)))
                         Text(team.name, color = GlowTokens.Ink, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        Text("+ Add", color = Color(0xFF7DD3FC), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("+ Add", color = GlowTokens.accentText(Color(0xFF7DD3FC)), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
