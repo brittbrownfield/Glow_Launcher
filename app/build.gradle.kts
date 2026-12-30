@@ -13,8 +13,8 @@ android {
         applicationId = "com.glowlauncher"
         minSdk = 34
         targetSdk = 35
-        versionCode = 52
-        versionName = "1.2.8"
+        versionCode = 53
+        versionName = "1.2.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

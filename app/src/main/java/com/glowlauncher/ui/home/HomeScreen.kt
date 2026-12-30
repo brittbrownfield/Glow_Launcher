@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.animateFloat
@@ -788,7 +789,7 @@ private fun AdaptiveTopHeader(
             accentColor = musicGlow ?: current?.glow ?: weatherAccent,
             cornerRadius = pillCorner,
             contentPadding = when {
-                pillMusic != null -> PaddingValues(6.dp)
+                pillMusic != null -> PaddingValues(0.dp)
                 twoLine -> PaddingValues(horizontal = 32.dp, vertical = 12.dp)
                 else -> PaddingValues(horizontal = 20.dp, vertical = 11.dp)
             },
@@ -1809,7 +1810,7 @@ private fun MusicLine(
     val deep = remember(glow) { shadeOf(glow, 0.28f) }
     val accent = if (GlowTheme.isDay) deep else pastel
     // Compact player is a stadium to match the pill; the opened one is a rounded card.
-    val sectionShape = if (expanded) RoundedCornerShape(34.dp) else RoundedCornerShape(50)
+    val sectionShape = if (expanded) RoundedCornerShape(40.dp) else RoundedCornerShape(50)
 
     var nowTick by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(np.isPlaying, np.positionAtMs) {
@@ -1908,12 +1909,10 @@ private fun MusicLine(
                 GlassMediaButton("⏭", size = 38.dp) { GlowNotificationService.skipNext() }
             }
             if (np.durationMs > 0L) {
-                Box(
-                    Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 4.dp, bottom = 2.dp).height(3.dp).drawBehind {
-                        val y = size.height / 2f
-                        drawLine(glow.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                        drawLine(glow, Offset(0f, y), Offset((size.width * fraction).coerceAtLeast(size.height), y), size.height, StrokeCap.Round)
-                    }
+                WavyProgress(
+                    fraction = fraction, playing = np.isPlaying, color = glow,
+                    stroke = 3.dp, amplitude = 2.dp, wavelength = 18.dp,
+                    modifier = Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 2.dp).height(8.dp)
                 )
             }
         }
@@ -1923,7 +1922,7 @@ private fun MusicLine(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .softGlow(glow, corner = 34.dp, blur = 14.dp, alpha = 0.45f)
+            .softGlow(glow, corner = 40.dp, blur = 14.dp, alpha = 0.45f)
             .clip(sectionShape)
             .background(cardBrush)
                 .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
@@ -1976,26 +1975,10 @@ private fun MusicLine(
 
         if (np.durationMs > 0L) {
             Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(18.dp)
-                    .drawBehind {
-                        val track = 6.dp.toPx()
-                        val y = size.height / 2f
-                        val end = size.width * fraction
-                        drawLine(glow.copy(alpha = 0.28f), Offset(track / 2, y), Offset(size.width - track / 2, y), track, StrokeCap.Round)
-                        if (end > track / 2) drawLine(glow, Offset(track / 2, y), Offset(end, y), track, StrokeCap.Round)
-                        // Upright marker, like Voice Glow's scrubber.
-                        val w = 4.dp.toPx()
-                        val x = end.coerceIn(w / 2, size.width - w / 2)
-                        drawRoundRect(
-                            pastel,
-                            topLeft = Offset(x - w / 2, 0f),
-                            size = androidx.compose.ui.geometry.Size(w, size.height),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
-                        )
-                    }
+            WavyProgress(
+                fraction = fraction, playing = np.isPlaying, color = glow,
+                stroke = 5.dp, amplitude = 3.5.dp, wavelength = 26.dp, marker = pastel,
+                modifier = Modifier.fillMaxWidth().height(18.dp)
             )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTrackTime(pos), color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -2091,4 +2074,56 @@ private fun roundMins(mins: Int): String {
     val q = ((m + 7) / 15) * 15
     val h = q / 60; val r = q % 60
     return if (r == 0) "$h hr" else "$h hr $r min"
+}
+
+
+/**
+ * Progress line whose played part is a travelling wave (like the system media player);
+ * the wave flattens out when paused. The rest of the track stays a flat line.
+ */
+@Composable
+private fun WavyProgress(
+    fraction: Float,
+    playing: Boolean,
+    color: Color,
+    stroke: Dp,
+    amplitude: Dp,
+    wavelength: Dp,
+    modifier: Modifier = Modifier,
+    marker: Color? = null
+) {
+    val amp by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "waveAmp")
+    val shown by animateFloatAsState(fraction, tween(900, easing = LinearEasing), label = "waveFrac")
+    val phase = rememberInfiniteTransition(label = "wave").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "phase"
+    )
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    Box(modifier.drawBehind {
+        val sw = stroke.toPx()
+        val y = size.height / 2f
+        val end = (size.width * shown).coerceIn(sw / 2, size.width - sw / 2)
+        drawLine(color.copy(alpha = 0.28f), Offset(end, y), Offset(size.width - sw / 2, y), sw * 0.8f, StrokeCap.Round)
+        val a = amplitude.toPx() * amp
+        val wl = wavelength.toPx()
+        val ph = phase.value * wl
+        path.reset()
+        var x = sw / 2
+        path.moveTo(x, y + a * kotlin.math.sin((x - ph) / wl * 2f * Math.PI.toFloat()))
+        while (x < end) {
+            x = (x + 2f).coerceAtMost(end)
+            // Taper the wave into the play head so it meets the flat track cleanly.
+            val taper = ((end - x) / (wl / 2)).coerceIn(0f, 1f)
+            path.lineTo(x, y + a * taper * kotlin.math.sin((x - ph) / wl * 2f * Math.PI.toFloat()))
+        }
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+        if (marker != null) {
+            val w = 4.dp.toPx()
+            drawRoundRect(
+                marker,
+                topLeft = Offset(end - w / 2, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+            )
+        }
+    })
 }
