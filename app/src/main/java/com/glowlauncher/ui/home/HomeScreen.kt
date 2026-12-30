@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
@@ -774,6 +776,23 @@ private fun AdaptiveTopHeader(
         // Expanded / compact sticks between launcher restarts.
         val musicPrefs = remember { headerContext.getSharedPreferences("glow_music", android.content.Context.MODE_PRIVATE) }
         var musicExpanded by remember { mutableStateOf(musicPrefs.getBoolean("expanded", false)) }
+        // The first few times the slim player shows up, it "peeks": stretches down a little and
+        // springs back, hinting that it opens. Stops for good once it has been opened.
+        val musicPeek = remember { androidx.compose.animation.core.Animatable(0f) }
+        val hasMusic = nowPlaying != null && uiState.settings.musicInPill
+        LaunchedEffect(hasMusic) {
+            if (!hasMusic || musicExpanded) return@LaunchedEffect
+            if (musicPrefs.getBoolean("hint_done", false)) return@LaunchedEffect
+            val shown = musicPrefs.getInt("hint_count", 0)
+            if (shown >= 3) return@LaunchedEffect
+            musicPrefs.edit().putInt("hint_count", shown + 1).apply()
+            delay(1_200L)
+            repeat(2) {
+                musicPeek.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                musicPeek.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 380f))
+                delay(250L)
+            }
+        }
         val musicGlow = pillMusic?.let { np ->
             np.artColor?.let { Color(it) } ?: Color(
                 uiState.glowColorsByPackage[np.packageName] ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
@@ -883,9 +902,11 @@ private fun AdaptiveTopHeader(
                             appLabel = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.label,
                             onTogglePlayPause = onTogglePlayPause,
                             expanded = musicExpanded,
+                            peek = musicPeek.value,
                             onExpandedChange = {
                                 musicExpanded = it
                                 musicPrefs.edit().putBoolean("expanded", it).apply()
+                                if (it) musicPrefs.edit().putBoolean("hint_done", true).apply()
                             }
                         )
                     }
@@ -1793,6 +1814,7 @@ private fun MusicLine(
     appLabel: String?,
     onTogglePlayPause: () -> Unit,
     expanded: Boolean = true,
+    peek: Float = 0f,
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
     // Styled after Voice Glow's player: art-tinted wash, serif title, artist in the art's
@@ -1856,7 +1878,7 @@ private fun MusicLine(
                 .background(cardBrush)
                 .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
                 .then(dragModifier)
-                .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp)
+                .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp + 16.dp * peek.coerceAtLeast(0f))
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -1913,6 +1935,12 @@ private fun MusicLine(
                     fraction = fraction, playing = np.isPlaying, color = glow,
                     stroke = 3.dp, amplitude = 2.dp, wavelength = 18.dp,
                     modifier = Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 2.dp).height(8.dp)
+                )
+            }
+            if (peek > 0.05f) {
+                Text(
+                    "﹀", color = GlowTokens.Ink.copy(alpha = 0.55f * peek.coerceIn(0f, 1f)), fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally).height(0.dp).wrapContentHeight(unbounded = true, align = Alignment.Top)
                 )
             }
         }
