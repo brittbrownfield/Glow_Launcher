@@ -755,7 +755,9 @@ private fun AdaptiveTopHeader(
         val noRipple2 = remember { MutableInteractionSource() }
         // Music can live inside the pill as its own line (with art and controls).
         val pillMusic = nowPlaying?.takeIf { uiState.settings.musicInPill }
-        var musicExpanded by rememberSaveable { mutableStateOf(false) }
+        // Expanded / compact sticks between launcher restarts.
+        val musicPrefs = remember { headerContext.getSharedPreferences("glow_music", android.content.Context.MODE_PRIVATE) }
+        var musicExpanded by remember { mutableStateOf(musicPrefs.getBoolean("expanded", false)) }
         val musicGlow = pillMusic?.let { np ->
             np.artColor?.let { Color(it) } ?: Color(
                 uiState.glowColorsByPackage[np.packageName] ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
@@ -857,7 +859,10 @@ private fun AdaptiveTopHeader(
                             appLabel = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.label,
                             onTogglePlayPause = onTogglePlayPause,
                             expanded = musicExpanded,
-                            onExpandedChange = { musicExpanded = it }
+                            onExpandedChange = {
+                                musicExpanded = it
+                                musicPrefs.edit().putBoolean("expanded", it).apply()
+                            }
                         )
                     }
                 }
@@ -1699,7 +1704,7 @@ private fun MusicLine(
                 .clip(sectionShape)
                 .background(cardBrush)
                 .then(dragModifier)
-                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
+                .padding(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -1760,7 +1765,6 @@ private fun MusicLine(
                     }
                 )
             }
-            ExpandHandle(expanded = false, color = GlowTokens.Ink) { onExpandedChange(true) }
         }
         return
     }
