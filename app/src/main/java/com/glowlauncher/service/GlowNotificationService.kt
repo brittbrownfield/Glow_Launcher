@@ -20,13 +20,18 @@ import com.glowlauncher.data.catchup.CatchUpDigestStore
 import com.glowlauncher.domain.CatchUpClassifier
 import com.glowlauncher.model.CatchUpCategory
 import com.glowlauncher.model.CatchUpItem
+import com.glowlauncher.model.IncomingAlert
+import com.glowlauncher.model.WaitingAlert
 import com.glowlauncher.model.NowPlayingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -34,6 +39,8 @@ import java.util.concurrent.ConcurrentHashMap
 class GlowNotificationService : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
+    /** Keys in the shade as of the last refresh, to tell new alerts from updates. */
+    @Volatile private var activeKeys: Set<String> = emptySet()
     private val trackedControllers = mutableListOf<Pair<MediaController, MediaController.Callback>>()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -59,6 +66,7 @@ class GlowNotificationService : NotificationListenerService() {
         _isConnectedFlow.value = false
         stopMediaSessionTracking()
         _unreadCountsFlow.value = emptyMap()
+        _waitingFlow.value = emptyList()
         _nowPlayingFlow.value = null
     }
 
@@ -70,9 +78,39 @@ class GlowNotificationService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn != null) {
             ingestStatusBarNotification(sbn)
+            publishIncoming(sbn)
         }
         refreshUnreadCounts()
     }
+
+    /** Tells the island about a new alert, unless it's silent, noise, or just an update. */
+    private fun publishIncoming(sbn: StatusBarNotification) {
+        if (!isEligibleNotification(sbn)) return
+        val notification = sbn.notification ?: return
+        val key = sbn.key ?: return
+        val quietUpdate = key in activeKeys && (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0
+        if (quietUpdate) return
+        val r = NotificationListenerService.Ranking()
+        val ranking = runCatching { currentRanking }.getOrNull()
+        if (ranking != null && ranking.getRanking(key, r)) {
+            if (r.isAmbient || r.importance <= android.app.NotificationManager.IMPORTANCE_LOW) return
+            // Do Not Disturb is holding this one back.
+            if (!r.matchesInterruptionFilter()) return
+        }
+        // Replying from the shade re-posts the chat with your own message last.
+        val style = messagingStyle(notification)
+        if (style != null && style.messages.lastOrNull()?.let { it.person == null } == true) return
+        val item = _catchUpItemsFlow.value.lastOrNull { it.notificationKey == key && it.timestampMs == sbn.postTime } ?: return
+        if (item.isNoise || item.isCaughtUp) return
+        _incomingFlow.tryEmit(IncomingAlert(item, isMessage(notification)))
+    }
+
+    private fun messagingStyle(notification: Notification): NotificationCompat.MessagingStyle? = runCatching {
+        NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+    }.getOrNull()
+
+    private fun isMessage(notification: Notification): Boolean =
+        notification.category == Notification.CATEGORY_MESSAGE || messagingStyle(notification) != null
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         refreshUnreadCounts()
@@ -105,6 +143,8 @@ class GlowNotificationService : NotificationListenerService() {
         val items = _catchUpItemsFlow.value.associateBy { it.id }
         val counts = mutableMapOf<String, Int>()
         val r = NotificationListenerService.Ranking()
+        activeKeys = active.mapNotNull { it.key }.toSet()
+        val waiting = mutableListOf<WaitingAlert>()
         for (sbn in active) {
             if (!isEligibleNotification(sbn)) continue
             val pkg = sbn.packageName ?: continue
@@ -118,8 +158,10 @@ class GlowNotificationService : NotificationListenerService() {
             val item = items[id]
             if (item != null && (item.isCaughtUp || item.isNoise)) continue
             counts[pkg] = (counts[pkg] ?: 0) + 1
+            waiting += WaitingAlert(pkg, sbn.notification?.let(::isMessage) == true, sbn.postTime)
         }
         _unreadCountsFlow.value = counts
+        _waitingFlow.value = waiting
     }
 
     private fun isEligibleNotification(sbn: StatusBarNotification): Boolean {
@@ -384,6 +426,13 @@ class GlowNotificationService : NotificationListenerService() {
 
         private val _unreadCountsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
         val unreadCountsFlow: StateFlow<Map<String, Int>> = _unreadCountsFlow.asStateFlow()
+
+        /** Unread, non-silent alerts, for the always-on light. */
+        private val _waitingFlow = MutableStateFlow<List<WaitingAlert>>(emptyList())
+        val waitingFlow: StateFlow<List<WaitingAlert>> = _waitingFlow.asStateFlow()
+
+        private val _incomingFlow = MutableSharedFlow<IncomingAlert>(extraBufferCapacity = 8)
+        val incomingFlow: SharedFlow<IncomingAlert> = _incomingFlow.asSharedFlow()
 
         private val _nowPlayingFlow = MutableStateFlow<NowPlayingState?>(null)
         val nowPlayingFlow: StateFlow<NowPlayingState?> = _nowPlayingFlow.asStateFlow()

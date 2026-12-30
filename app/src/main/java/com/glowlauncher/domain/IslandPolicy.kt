@@ -1,0 +1,114 @@
+package com.glowlauncher.domain
+
+import com.glowlauncher.model.GameState
+import com.glowlauncher.model.IslandSettings
+import com.glowlauncher.model.IslandWhere
+import com.glowlauncher.model.TeamGame
+import com.glowlauncher.model.WaitingAlert
+
+/** What's on screen right now, as far as the island cares. */
+data class IslandScene(
+    /** The launcher is in front (any page, drawer or panel). */
+    val launcherVisible: Boolean = false,
+    /** The Home page itself is showing, with its pill and dock uncovered. */
+    val homeVisible: Boolean = false,
+    /** The app in front, when known. */
+    val foregroundPackage: String? = null
+)
+
+/**
+ * Decides who shows what, so the same thing is never on Home and the island at once.
+ */
+object IslandPolicy {
+
+    fun showMusic(settings: IslandSettings, scene: IslandScene, playerPackage: String): Boolean =
+        when (settings.musicWhere) {
+            IslandWhere.HOME -> false
+            IslandWhere.ISLAND -> !isInFront(scene, playerPackage)
+            IslandWhere.AUTO -> !scene.homeVisible && !isInFront(scene, playerPackage)
+        }
+
+    /** [homeGlowOn] is the dock's own charging glow; with that off, Home has nothing to compete with. */
+    fun showCharging(settings: IslandSettings, scene: IslandScene, homeGlowOn: Boolean): Boolean =
+        when (settings.chargingWhere) {
+            IslandWhere.HOME -> false
+            IslandWhere.ISLAND -> true
+            IslandWhere.AUTO -> !(scene.homeVisible && homeGlowOn)
+        }
+
+    /** The launcher already has badges and Catch Up, and an open app shows its own messages. */
+    fun showNotification(settings: IslandSettings, scene: IslandScene, packageName: String): Boolean =
+        settings.notifications && packageName !in settings.mutedApps &&
+            !scene.launcherVisible && !isInFront(scene, packageName)
+
+    /** The Home pill flashes scores itself. */
+    fun showScore(settings: IslandSettings, scene: IslandScene): Boolean =
+        settings.scores && !scene.homeVisible
+
+    private fun isInFront(scene: IslandScene, packageName: String): Boolean =
+        !scene.launcherVisible && scene.foregroundPackage == packageName
+
+    /** Home's own player steps aside only when the island is really there to show it. */
+    fun homeShowsMusic(settings: IslandSettings, islandRunning: Boolean): Boolean =
+        !(settings.enabled && islandRunning && settings.musicWhere == IslandWhere.ISLAND)
+
+    fun homeShowsCharging(settings: IslandSettings, islandRunning: Boolean): Boolean =
+        !(settings.enabled && islandRunning && settings.chargingWhere == IslandWhere.ISLAND)
+
+    /** Hand-picked color first, then the one message color, then the app's own glow. */
+    fun alertColor(settings: IslandSettings, packageName: String, isMessage: Boolean, appGlow: Int): Int =
+        settings.appColors[packageName] ?: if (isMessage) settings.messageColorArgb else appGlow
+
+    /**
+     * The alert the always-on light stands for, or null for no light. Only things that arrived
+     * since the phone was last in use count, so old unread mail doesn't keep it lit forever.
+     */
+    fun aodAlert(
+        settings: IslandSettings,
+        waiting: List<WaitingAlert>,
+        awaySinceMs: Long,
+        nowMs: Long,
+        doNotDisturb: Boolean
+    ): WaitingAlert? {
+        if (!settings.enabled || !settings.aodLight || doNotDisturb) return null
+        val fresh = waiting.filter { alert ->
+            alert.packageName !in settings.mutedApps &&
+                (alert.isMessage || settings.aodAllAlerts) &&
+                alert.postedAtMs >= awaySinceMs &&
+                (settings.aodMinutes <= 0 || nowMs - alert.postedAtMs < settings.aodMinutes * 60_000L)
+        }
+        // A message outranks anything else that is waiting.
+        return fresh.filter { it.isMessage }.maxByOrNull { it.postedAtMs } ?: fresh.maxByOrNull { it.postedAtMs }
+    }
+
+    /** True while a favorite team is playing, or should have kicked off by now. */
+    fun shouldPollScores(games: List<TeamGame>, nowMs: Long): Boolean = games.any {
+        it.state == GameState.LIVE ||
+            (it.state == GameState.UPCOMING && nowMs - it.startMs in 0L..5L * 3_600_000L)
+    }
+}
+
+/** Remembers live scores and reports the games where a favorite team just scored. */
+class ScoreWatcher {
+    private data class Seen(val score: Int, val atMs: Long)
+
+    private val last = mutableMapOf<String, Seen>()
+
+    fun update(games: List<TeamGame>, nowMs: Long): List<TeamGame> {
+        val scored = mutableListOf<TeamGame>()
+        for (game in games) {
+            if (game.state != GameState.LIVE) continue
+            val score = game.teamScore.toIntOrNull() ?: continue
+            val key = "${game.eventId}_${game.team.teamId}"
+            val before = last[key]
+            // After a long gap the points are old news, not a play that just happened.
+            if (before != null && score > before.score && nowMs - before.atMs < STALE_MS) scored += game
+            last[key] = Seen(score, nowMs)
+        }
+        return scored
+    }
+
+    private companion object {
+        const val STALE_MS = 5 * 60_000L
+    }
+}

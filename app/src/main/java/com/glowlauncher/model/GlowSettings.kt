@@ -55,5 +55,7 @@ data class GlowSettings(
     /** "auto" (sunrise/sunset), "day" or "night". */
     val themeMode: String = "auto",
     /** Music shows inside the smart pill (true) or as its own card (false). */
-    val musicInPill: Boolean = true
+    val musicInPill: Boolean = true,
+    /** The island around the camera, and its always-on display light. */
+    val island: IslandSettings = IslandSettings()
 )

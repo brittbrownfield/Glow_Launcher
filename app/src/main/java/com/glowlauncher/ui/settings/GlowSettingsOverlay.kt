@@ -281,6 +281,10 @@ fun GlowSettingsOverlay(
                     SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
                 }
 
+                if (page == "island") {
+                    IslandSection(uiState, onUpdateSettings, onOpenAccessibilitySettings, onOpenNotificationAccess)
+                }
+
                 if (page == "pages") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -628,7 +632,7 @@ fun GlowSettingsOverlay(
                     )
                     PermissionRow(
                         title = "Gestures (Accessibility)",
-                        subtitle = "Swipe down for notifications and double-tap to sleep",
+                        subtitle = "Swipe down for notifications, double-tap to sleep and the Glow island",
                         active = uiState.permissions.accessibilityEnabled,
                         onClick = onOpenAccessibilitySettings
                     )
@@ -661,7 +665,7 @@ fun GlowSettingsOverlay(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Tap here to open Glow's App Info → tap ⋮ (top-right) → \"Allow restricted settings\", then return to enable Notification Access or Swipe-Down Shade.",
+                            text = "Tap here to open Glow's App Info → tap ⋮ (top-right) → \"Allow restricted settings\", then return to enable Notification Access or Glow gestures & island.",
                             color = GlowTokens.Ink.copy(alpha = 0.78f),
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
@@ -676,7 +680,7 @@ fun GlowSettingsOverlay(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
+internal fun SectionHeader(title: String) {
     Text(
         text = title,
         color = GlowTokens.accentText(Color(0xFFBAE6FD)),
@@ -687,7 +691,7 @@ private fun SectionHeader(title: String) {
 }
 
 @Composable
-private fun SegmentedChip(
+internal fun SegmentedChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -711,7 +715,7 @@ private fun SegmentedChip(
 }
 
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -740,7 +744,7 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun PermissionRow(
+internal fun PermissionRow(
     title: String,
     subtitle: String,
     active: Boolean,
@@ -810,6 +814,7 @@ private data class SettingsCategory(val key: String, val emoji: String, val titl
 private val CategoryIcons = mapOf(
     "look" to (GlowGlyph.Palette to Color(0xFFFFB86B)),
     "pill" to (GlowGlyph.Pill to Color(0xFF3EE0FF)),
+    "island" to (GlowGlyph.Island to Color(0xFF3B82F6)),
     "pages" to (GlowGlyph.Pages to Color(0xFF8B5CFF)),
     "catchup" to (GlowGlyph.News to Color(0xFFFF3FD0)),
     "calendar" to (GlowGlyph.Calendar to Color(0xFF60A5FA)),
@@ -821,6 +826,7 @@ private val CategoryIcons = mapOf(
 private val SettingsCategories = listOf(
     SettingsCategory("look", "🎨", "Look & feel", "Day and night, halos, glass, dock"),
     SettingsCategory("pill", "✨", "Home pill", "Pill style, music, sports scores"),
+    SettingsCategory("island", "💊", "Glow island", "Camera island and always-on message light"),
     SettingsCategory("pages", "🗂️", "Home pages", "Weather card and widget pages"),
     SettingsCategory("catchup", "📰", "Catch Up & news", "Digest, news topics, RSS feeds"),
     SettingsCategory("calendar", "📅", "Calendar", "Events on the pill and in Catch Up"),

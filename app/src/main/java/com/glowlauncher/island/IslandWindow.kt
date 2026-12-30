@@ -1,0 +1,168 @@
+package com.glowlauncher.island
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import com.glowlauncher.model.IslandSettings
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Two overlay windows: a wide one that only draws and lets every touch through, and a small
+ * one, there only while the island is open, that catches taps on it.
+ */
+class IslandWindow(
+    private val service: AccessibilityService,
+    private val onTap: (IslandButton) -> Unit,
+    private val onSwipeUp: () -> Unit,
+    private val onSwipeDown: () -> Unit
+) {
+    private val windowManager = service.getSystemService(WindowManager::class.java)
+    private val display: Display? = service.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+    private val dp = service.resources.displayMetrics.density
+
+    private val view = IslandView(service)
+    private val touch = TouchView()
+    private var viewAdded = false
+    private var touchAdded = false
+
+    init {
+        view.onEmpty = { removeView() }
+    }
+
+    val isPortrait: Boolean get() = display?.rotation == null || display.rotation == Surface.ROTATION_0
+
+    val displayState: Int get() = display?.state ?: Display.STATE_UNKNOWN
+
+    fun show(visual: IslandVisual?, settings: IslandSettings) {
+        val geometry = geometry(settings)
+        if (visual != null && !viewAdded) {
+            viewAdded = runCatching { windowManager.addView(view, drawParams()) }.isSuccess
+            if (!viewAdded) return
+        }
+        view.show(visual, geometry)
+        val touchable = visual != null && visual !is IslandVisual.Light && visual !is IslandVisual.Outline
+        if (touchable) placeTouch(view.targetBounds()) else removeTouch()
+    }
+
+    fun destroy() {
+        removeTouch()
+        removeView()
+    }
+
+    private fun removeView() {
+        if (!viewAdded) return
+        viewAdded = false
+        // Called from the view's own drawing callbacks, so let those finish first.
+        runCatching { windowManager.removeView(view) }
+    }
+
+    private fun placeTouch(bounds: RectF) {
+        val params = baseParams(0).apply {
+            x = bounds.left.roundToInt()
+            y = bounds.top.roundToInt()
+            width = bounds.width().roundToInt()
+            height = bounds.height().roundToInt()
+        }
+        touchAdded = runCatching {
+            if (touchAdded) windowManager.updateViewLayout(touch, params) else windowManager.addView(touch, params)
+        }.isSuccess
+    }
+
+    private fun removeTouch() {
+        if (!touchAdded) return
+        touchAdded = false
+        runCatching { windowManager.removeView(touch) }
+    }
+
+    private fun drawParams() = baseParams(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+        width = WindowManager.LayoutParams.MATCH_PARENT
+        height = (300 * dp).roundToInt()
+    }
+
+    private fun baseParams(extraFlags: Int) = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            extraFlags,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        fitInsetsTypes = 0
+        title = "GlowIsland"
+    }
+
+    /** The camera hole as the phone reports it, nudged by the position settings. */
+    private fun geometry(settings: IslandSettings): IslandGeometry {
+        val bounds = windowManager.maximumWindowMetrics.bounds
+        val cutout = display?.cutout
+        val hole = RectF()
+        // The path is the real hole; the bounding rect often reaches up to the screen's edge.
+        cutout?.cutoutPath?.computeBounds(hole, true)
+        val usable = !hole.isEmpty && hole.width() < bounds.width() * 0.5f && hole.top < bounds.height() * 0.1f
+        if (!usable) {
+            val rect = cutout?.boundingRectTop
+            if (rect != null && !rect.isEmpty) hole.set(rect)
+            else hole.set(bounds.width() / 2f - 14 * dp, 12 * dp, bounds.width() / 2f + 14 * dp, 40 * dp)
+        }
+        hole.offset(settings.offsetXDp * dp, settings.offsetYDp * dp)
+        return IslandGeometry(
+            screenWidth = bounds.width(),
+            camera = hole,
+            compactHeight = (hole.height() + 10 * dp).coerceIn(32 * dp, 52 * dp) + settings.heightAdjustDp * dp,
+            maxWidth = bounds.width() * settings.maxWidthPercent.coerceIn(50, 100) / 100f,
+            density = dp
+        )
+    }
+
+    private inner class TouchView : View(service) {
+        private var downX = 0f
+        private var downY = 0f
+        private var velocity: VelocityTracker? = null
+        private val slop = ViewConfiguration.get(service).scaledTouchSlop
+
+        @Suppress("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    velocity = VelocityTracker.obtain()
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    velocity?.addMovement(event)
+                    velocity?.computeCurrentVelocity(1000)
+                    val vy = velocity?.yVelocity ?: 0f
+                    when {
+                        abs(dx) < slop && abs(dy) < slop -> onTap(view.buttonAt(event.rawX, event.rawY))
+                        abs(dy) > abs(dx) && (dy < -12 * dp || vy < -400 * dp) -> onSwipeUp()
+                        abs(dy) > abs(dx) && dy > 0 -> onSwipeDown()
+                    }
+                }
+            }
+            velocity?.addMovement(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                velocity?.recycle()
+                velocity = null
+            }
+            return true
+        }
+    }
+}

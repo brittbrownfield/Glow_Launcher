@@ -150,7 +150,7 @@ private fun MenuItem(glyph: GlowGlyph, glow: Color, label: String, onClick: () -
     }
 }
 
-enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock }
+enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock, Island }
 
 /** Glow-style line icon: thin rounded strokes over a soft colored glow. Dark strokes by day. */
 @Composable
@@ -229,6 +229,10 @@ fun GlowLineIcon(glyph: GlowGlyph, glow: Color, modifier: Modifier = Modifier) {
                 drawCircle(c, u * 0.08f, center)
                 drawCircle(c, u * 0.20f, center, style = st)
                 drawArc(c, 200f, 140f, false, Offset(u * 0.14f, u * 0.14f), Size(u * 0.72f, u * 0.72f), style = st)
+            }
+            GlowGlyph.Island -> {
+                rr(0.14f, 0.34f, 0.72f, 0.32f, 0.16f)
+                drawCircle(c, u * 0.07f, center)
             }
             GlowGlyph.Lock -> {
                 rr(0.22f, 0.44f, 0.56f, 0.40f, 0.10f)

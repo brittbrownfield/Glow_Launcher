@@ -293,8 +293,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** Keeps the island from repeating what Home is showing. */
+    private var launcherResumed = false
+    private var homeUncovered = true
+
+    private fun publishScene() =
+        com.glowlauncher.island.IslandHost.setLauncher(visible = launcherResumed, homeVisible = homeUncovered)
+
+    override fun onPause() {
+        launcherResumed = false
+        publishScene()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        launcherResumed = true
+        publishScene()
         viewModel.onResume(
             currentPage = currentLogicalPage,
             permissions = readPermissionStatus()
@@ -585,6 +600,23 @@ class MainActivity : ComponentActivity() {
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
         val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
         val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val homeShowing = !blurNeeded && pagerState.currentPage == homePagerIndex
+        SideEffect {
+            homeUncovered = homeShowing
+            publishScene()
+        }
+        // Anything set to "Island only" leaves Home, as long as the island is really running.
+        val islandRunning by GlowAccessibilityService.isEnabledFlow.collectAsState()
+        val homeUiState = remember(uiState, islandRunning) {
+            val island = uiState.settings.island
+            uiState.copy(
+                nowPlaying = uiState.nowPlaying.takeIf { com.glowlauncher.domain.IslandPolicy.homeShowsMusic(island, islandRunning) },
+                settings = uiState.settings.copy(
+                    chargingGlow = uiState.settings.chargingGlow &&
+                        com.glowlauncher.domain.IslandPolicy.homeShowsCharging(island, islandRunning)
+                )
+            )
+        }
         val blurEnabled = remember(blurNeeded) { isCrossWindowBlurAvailable() }
         LaunchedEffect(blurNeeded) {
             applyOverlayBlur(blurNeeded)
@@ -616,7 +648,7 @@ class MainActivity : ComponentActivity() {
                 }
         ) {
             HomeScreen(
-                uiState = uiState,
+                uiState = homeUiState,
                 iconProvider = viewModel::getIconBitmap,
                 pagerState = pagerState,
                 widgetHostManager = widgetHostManager,
@@ -633,7 +665,7 @@ class MainActivity : ComponentActivity() {
                     if (!expanded) {
                         Toast.makeText(
                             this@MainActivity,
-                            "Enable Swipe-Down Shade in Glow Settings (long-press wallpaper)",
+                            "Enable Glow gestures & island in Glow Settings (long-press wallpaper)",
                             Toast.LENGTH_SHORT
                         ).show()
                     }

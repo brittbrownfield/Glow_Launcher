@@ -1262,7 +1262,7 @@ private fun TickerItemRow(item: TickerItem, textSize: androidx.compose.ui.unit.T
  * A team's color, brightened enough to glow: ESPN's colors are often near-black (Cowboys navy),
  * so dark ones keep their hue and get lifted. Grays and blacks fall back to soft white.
  */
-private fun teamColor(hex: String): Color = runCatching {
+internal fun teamColor(hex: String): Color = runCatching {
     val argb = android.graphics.Color.parseColor("#" + hex.removePrefix("#"))
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(argb, hsv)

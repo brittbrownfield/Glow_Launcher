@@ -1,0 +1,35 @@
+package com.glowlauncher.island
+
+import android.graphics.Bitmap
+import android.graphics.RectF
+import com.glowlauncher.model.NowPlayingState
+
+/** What the island is drawing. Always black inside; [glow] colors the light around it. */
+sealed interface IslandVisual {
+    val glow: Int
+
+    data class Music(val np: NowPlayingState, val expanded: Boolean, override val glow: Int) : IslandVisual
+    data class Charging(val percent: Int, override val glow: Int) : IslandVisual
+    data class Message(val title: String, val body: String, val icon: Bitmap?, override val glow: Int) : IslandVisual
+    data class Score(val left: String, val right: String, override val glow: Int) : IslandVisual
+
+    /** Outline used while the position sliders move. */
+    data class Outline(override val glow: Int) : IslandVisual
+
+    /** The solid always-on display light. Never animates. */
+    data class Light(override val glow: Int, val brightness: Int, val shiftX: Float, val shiftY: Float) : IslandVisual
+}
+
+/** Where the camera is and how big the island may get, in screen pixels. */
+data class IslandGeometry(
+    val screenWidth: Int,
+    val camera: RectF,
+    val compactHeight: Float,
+    val maxWidth: Float,
+    val density: Float
+) {
+    val centerX: Float get() = camera.centerX()
+    val top: Float get() = (camera.centerY() - compactHeight / 2f).coerceAtLeast(0f)
+}
+
+enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, BODY }

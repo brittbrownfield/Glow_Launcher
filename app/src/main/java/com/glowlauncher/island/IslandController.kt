@@ -1,0 +1,491 @@
+package com.glowlauncher.island
+
+import android.accessibilityservice.AccessibilityService
+import android.app.AlarmManager
+import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import com.glowlauncher.data.prefs.GlowPreferencesRepository
+import com.glowlauncher.data.sports.EspnScores
+import com.glowlauncher.domain.BrandGlowColors
+import com.glowlauncher.domain.IslandPolicy
+import com.glowlauncher.domain.IslandScene
+import com.glowlauncher.domain.ScoreWatcher
+import com.glowlauncher.model.GlowSettings
+import com.glowlauncher.model.IncomingAlert
+import com.glowlauncher.model.NowPlayingState
+import com.glowlauncher.model.TeamGame
+import com.glowlauncher.model.WaitingAlert
+import com.glowlauncher.service.GlowAccessibilityService
+import com.glowlauncher.service.GlowNotificationService
+import com.glowlauncher.ui.components.chargeColor
+import com.glowlauncher.ui.home.teamColor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Runs the island for as long as the accessibility service is on: listens for news, asks
+ * [IslandPolicy] whether Home is already showing it, and hands [IslandWindow] one thing to draw.
+ * Everything here runs on the main thread.
+ */
+class IslandController(private val service: AccessibilityService) {
+
+    /** A short-lived item: shown for [durationMs], then gone. */
+    private class Moment(
+        val visual: IslandVisual,
+        val durationMs: Long,
+        /** Checked again on every scene change, so going Home mid-peek hides it. */
+        val allowed: (IslandScene) -> Boolean,
+        val onTap: () -> Unit = {}
+    )
+
+    private data class AppLook(val icon: Bitmap?, val glow: Int)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val power = service.getSystemService(PowerManager::class.java)
+    private val keyguard = service.getSystemService(KeyguardManager::class.java)
+    private val notifications = service.getSystemService(NotificationManager::class.java)
+    private val alarms = service.getSystemService(AlarmManager::class.java)
+    private val window = IslandWindow(service, ::onTap, ::onSwipeUp, ::onSwipeDown)
+    private val scores = ScoreWatcher()
+    private val looks = mutableMapOf<String, AppLook>()
+
+    private var settings = GlowSettings()
+    private var loaded = false
+    private var scene = IslandScene()
+    private var waiting: List<WaitingAlert> = emptyList()
+
+    private var interactive = power.isInteractive
+    private var locked = keyguard.isKeyguardLocked
+    private var usedSinceScreenOff = !locked
+    private var awaySinceMs = System.currentTimeMillis()
+
+    private val queue = ArrayDeque<Moment>()
+    private var current: Moment? = null
+    private var currentShownAt = 0L
+    private var momentJob: Job? = null
+
+    private var music: NowPlayingState? = null
+    private var pausedAt = 0L
+    private var musicExpanded = false
+    private var musicDismissed: String? = null
+    private var collapseJob: Job? = null
+    private var pauseJob: Job? = null
+
+    private var shiftStep = 0
+    private var lightAlarmAt = 0L
+    private val lightAlarm = AlarmManager.OnAlarmListener { lightAlarmAt = 0L; render() }
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    interactive = false
+                    // Glancing at the lock screen isn't reading: keep counting from the last real use.
+                    if (usedSinceScreenOff) awaySinceMs = System.currentTimeMillis()
+                    usedSinceScreenOff = false
+                    locked = true
+                    clearMoments()
+                    musicExpanded = false
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    interactive = true
+                    locked = keyguard.isKeyguardLocked
+                    if (!locked) usedSinceScreenOff = true
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    interactive = true
+                    locked = false
+                    usedSinceScreenOff = true
+                }
+                Intent.ACTION_TIME_TICK -> shiftStep++
+                Intent.ACTION_POWER_CONNECTED -> onPlugged()
+            }
+            render()
+        }
+    }
+
+    fun start() {
+        service.registerReceiver(
+            receiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            },
+            Context.RECEIVER_NOT_EXPORTED
+        )
+        scope.launch { GlowPreferencesRepository(service).settingsFlow.collect(::onSettings) }
+        scope.launch { IslandHost.scene.collect { scene = it; render() } }
+        scope.launch { IslandHost.previews.collect(::onPreview) }
+        scope.launch { GlowNotificationService.nowPlayingFlow.collect(::onMusic) }
+        scope.launch { GlowNotificationService.incomingFlow.collect(::onIncoming) }
+        scope.launch {
+            GlowNotificationService.waitingFlow.collect {
+                waiting = it
+                it.forEach { alert -> look(alert.packageName) }
+                // The phone may be about to doze again: stay awake long enough to draw the light.
+                if (!interactive && settings.island.enabled && settings.island.aodLight) holdAwakeBriefly()
+                render()
+            }
+        }
+        scope.launch { EspnScores.gamesFlow.collect(::onGames) }
+        scope.launch { pollScores() }
+    }
+
+    fun stop() {
+        runCatching { service.unregisterReceiver(receiver) }
+        alarms.cancel(lightAlarm)
+        scope.cancel()
+        window.destroy()
+    }
+
+    fun onConfigurationChanged() = render()
+
+    /** Notes which app is in front. Dialogs, keyboards and popups aren't activities, so they're skipped. */
+    fun onWindowChanged(packageName: String, className: String) {
+        if (!settings.island.enabled) return
+        val isActivity = runCatching {
+            service.packageManager.getActivityInfo(ComponentName(packageName, className), 0)
+        }.isSuccess
+        if (isActivity) IslandHost.setForeground(packageName)
+    }
+
+    // ---------- news ----------
+
+    private fun onSettings(next: GlowSettings) {
+        val before = settings.island
+        val after = next.island
+        settings = next
+        val moved = before.offsetXDp != after.offsetXDp || before.offsetYDp != after.offsetYDp ||
+            before.heightAdjustDp != after.heightAdjustDp || before.maxWidthPercent != after.maxWidthPercent
+        val switchedOn = !before.enabled && after.enabled
+        if (!after.enabled) clearMoments()
+        else if (loaded && (moved || switchedOn)) {
+            clearMoments()
+            push(Moment(IslandVisual.Outline(after.messageColorArgb), 2_500L, { true }))
+        }
+        loaded = true
+        render()
+    }
+
+    private suspend fun onIncoming(alert: IncomingAlert) {
+        val pkg = alert.item.packageName
+        if (!canPeek() || !IslandPolicy.showNotification(settings.island, scene, pkg)) return
+        val look = look(pkg)
+        val island = settings.island
+        push(
+            Moment(
+                visual = IslandVisual.Message(
+                    title = alert.item.title,
+                    body = if (island.showMessageText) alert.item.body else "New from ${alert.item.appLabel}",
+                    icon = look.icon,
+                    glow = IslandPolicy.alertColor(island, pkg, alert.isMessage, look.glow)
+                ),
+                durationMs = 4_500L,
+                allowed = { IslandPolicy.showNotification(settings.island, it, pkg) },
+                onTap = {
+                    val opened = GlowNotificationService.openItemOrFallback(service, alert.item, ::launchPackage)
+                    if (opened) GlowNotificationService.markCaughtUp(alert.item.id)
+                }
+            )
+        )
+    }
+
+    private fun onPlugged() {
+        val homeGlow = settings.chargingGlow
+        if (!canPeek() || !IslandPolicy.showCharging(settings.island, scene, homeGlow)) return
+        push(
+            Moment(chargingVisual(), 4_000L, { IslandPolicy.showCharging(settings.island, it, homeGlow) })
+        )
+    }
+
+    private fun chargingVisual(): IslandVisual.Charging {
+        val percent = service.getSystemService(BatteryManager::class.java)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.coerceIn(0, 100) ?: 0
+        return IslandVisual.Charging(percent, chargeColor(percent / 100f).toArgb())
+    }
+
+    private fun onGames(games: List<TeamGame>) {
+        val scored = scores.update(games, System.currentTimeMillis())
+        if (!canPeek() || !IslandPolicy.showScore(settings.island, scene)) return
+        scored.forEach { game ->
+            push(
+                Moment(
+                    visual = IslandVisual.Score(
+                        left = "${game.team.abbreviation.ifEmpty { game.team.name }} ${game.teamScore}",
+                        right = "${game.opponentScore} ${game.opponentAbbreviation}",
+                        glow = teamColor(game.team.colorHex).toArgb()
+                    ),
+                    durationMs = 7_000L,
+                    allowed = { IslandPolicy.showScore(settings.island, it) },
+                    onTap = { openUrl(game.linkUrl.ifEmpty { "https://www.espn.com/" }) }
+                )
+            )
+        }
+    }
+
+    /**
+     * The launcher refreshes scores while it's open. Behind other apps this takes over, every
+     * minute during a favorite team's game and otherwise just often enough to know when one starts.
+     */
+    private suspend fun pollScores() {
+        var lastRefresh = 0L
+        while (true) {
+            val island = settings.island
+            if (island.enabled && island.scores && settings.favoriteTeams.isNotEmpty() && interactive && !locked) {
+                val gap = if (IslandPolicy.shouldPollScores(EspnScores.gamesFlow.value, System.currentTimeMillis())) 60_000L
+                else 45 * 60_000L
+                val now = SystemClock.elapsedRealtime()
+                if (!scene.launcherVisible && (lastRefresh == 0L || now - lastRefresh >= gap)) {
+                    lastRefresh = now
+                    runCatching { EspnScores.refresh(settings.favoriteTeams) }
+                }
+                onGames(EspnScores.gamesFlow.value)
+            }
+            delay(30_000L)
+        }
+    }
+
+    private fun onMusic(next: NowPlayingState?) {
+        val before = music
+        music = next
+        if (next?.title != before?.title) musicDismissed = null
+        if (next == null) musicExpanded = false
+        if (next != null && !next.isPlaying && before?.isPlaying == true) {
+            // Leave a moment to press play again before it slips away.
+            pausedAt = SystemClock.elapsedRealtime()
+            pauseJob?.cancel()
+            pauseJob = scope.launch { delay(PAUSED_LINGER_MS + 100L); render() }
+        }
+        render()
+    }
+
+    private fun onPreview(kind: IslandPreview) {
+        if (!settings.island.enabled) return
+        val island = settings.island
+        val visual = when (kind) {
+            IslandPreview.MESSAGE -> IslandVisual.Message("Alex", if (island.showMessageText) "On my way, see you in ten!" else "New from Messages", null, island.messageColorArgb)
+            IslandPreview.SCORE -> {
+                val team = settings.favoriteTeams.firstOrNull()
+                IslandVisual.Score("${team?.abbreviation?.ifEmpty { null } ?: "HOME"} 21", "17 AWAY", teamColor(team?.colorHex ?: "2563EB").toArgb())
+            }
+            IslandPreview.CHARGING -> chargingVisual()
+            IslandPreview.MUSIC -> {
+                val np = music ?: NowPlayingState("", "Song title", "Artist", isPlaying = true, positionAtMs = SystemClock.elapsedRealtime())
+                IslandVisual.Music(np, expanded = false, glow = np.artColor ?: 0xFF8B5CFF.toInt())
+            }
+            IslandPreview.LIGHT -> light(island.messageColorArgb)
+        }
+        clearMoments()
+        push(Moment(visual, 4_500L, { true }))
+    }
+
+    // ---------- queue ----------
+
+    private fun canPeek() = settings.island.enabled && interactive && !locked
+
+    private fun push(moment: Moment) {
+        queue.addLast(moment)
+        while (queue.size > 3) queue.removeFirst()
+        val showing = current
+        if (showing == null) next()
+        else {
+            // Give what's up a fair look before the next one takes over.
+            val left = currentShownAt + 1_800L - SystemClock.elapsedRealtime()
+            scheduleNext(left.coerceIn(0L, showing.durationMs))
+        }
+    }
+
+    private fun next() {
+        momentJob?.cancel()
+        current = queue.removeFirstOrNull()
+        currentShownAt = SystemClock.elapsedRealtime()
+        current?.let { scheduleNext(if (queue.isEmpty()) it.durationMs else 1_800L) }
+        render()
+    }
+
+    private fun scheduleNext(delayMs: Long) {
+        momentJob?.cancel()
+        momentJob = scope.launch { delay(delayMs); momentJob = null; next() }
+    }
+
+    private fun clearMoments() {
+        momentJob?.cancel()
+        momentJob = null
+        queue.clear()
+        current = null
+    }
+
+    // ---------- touch ----------
+
+    private fun onTap(button: IslandButton) {
+        val moment = current?.takeIf { it.allowed(scene) }
+        if (moment != null) {
+            clearMoments()
+            render()
+            moment.onTap()
+            return
+        }
+        val np = music ?: return
+        if (!musicExpanded) {
+            expandMusic()
+            return
+        }
+        when (button) {
+            IslandButton.PREVIOUS -> GlowNotificationService.skipPrevious()
+            IslandButton.NEXT -> GlowNotificationService.skipNext()
+            IslandButton.PLAY_PAUSE -> GlowNotificationService.togglePlayPause()
+            IslandButton.BODY -> {
+                musicExpanded = false
+                render()
+                GlowNotificationService.openPlayer(service, np.packageName)
+                return
+            }
+        }
+        expandMusic()
+    }
+
+    private fun expandMusic() {
+        musicExpanded = true
+        collapseJob?.cancel()
+        collapseJob = scope.launch { delay(6_000L); musicExpanded = false; render() }
+        render()
+    }
+
+    private fun onSwipeUp() {
+        when {
+            current != null -> next()
+            musicExpanded -> { musicExpanded = false; render() }
+            else -> { musicDismissed = music?.title; render() }
+        }
+    }
+
+    private fun onSwipeDown() {
+        if (current == null && music != null && !musicExpanded) expandMusic()
+        else GlowAccessibilityService.expandNotificationShade()
+    }
+
+    // ---------- drawing ----------
+
+    private fun render() {
+        val visual = pickVisual()
+        scheduleLightTimeout(visual)
+        window.show(visual, settings.island)
+    }
+
+    private fun pickVisual(): IslandVisual? {
+        val island = settings.island
+        if (!island.enabled) return null
+        // Asleep or locked, the phone shows its own alerts and player; the island is only a light.
+        if (!interactive || locked) {
+            val alert = IslandPolicy.aodAlert(island, waiting, awaySinceMs, System.currentTimeMillis(), doNotDisturb()) ?: return null
+            val glow = looks[alert.packageName]?.glow ?: BrandGlowColors.selectGlowColor(alert.packageName, emptyList())
+            return light(IslandPolicy.alertColor(island, alert.packageName, alert.isMessage, glow))
+        }
+        if (!window.isPortrait) return null
+        current?.takeIf { it.allowed(scene) }?.let { return it.visual }
+
+        val np = music ?: return null
+        val lingering = np.isPlaying || musicExpanded || SystemClock.elapsedRealtime() - pausedAt < PAUSED_LINGER_MS
+        if (!lingering || musicDismissed == np.title) return null
+        if (!IslandPolicy.showMusic(island, scene, np.packageName)) return null
+        val glow = np.artColor ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
+        return IslandVisual.Music(np, musicExpanded, glow)
+    }
+
+    private fun light(glow: Int): IslandVisual.Light {
+        // Creep a pixel or two around a small square each minute so the ring can't burn in.
+        val step = 1.5f * service.resources.displayMetrics.density
+        val phase = shiftStep % 4
+        return IslandVisual.Light(
+            glow = glow,
+            brightness = settings.island.aodBrightness,
+            shiftX = if (phase == 1 || phase == 2) step else 0f,
+            shiftY = if (phase >= 2) step else 0f
+        )
+    }
+
+    private fun doNotDisturb(): Boolean = when (notifications.currentInterruptionFilter) {
+        NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> false
+        else -> true
+    }
+
+    /** Wakes just long enough to switch the light off when it has a time limit. */
+    private fun scheduleLightTimeout(visual: IslandVisual?) {
+        val minutes = settings.island.aodMinutes
+        val newest = waiting.maxOfOrNull { it.postedAtMs }
+        val at = if (visual is IslandVisual.Light && !interactive && minutes > 0 && newest != null)
+            newest + minutes * 60_000L + 1_000L else 0L
+        if (at == lightAlarmAt) return
+        alarms.cancel(lightAlarm)
+        lightAlarmAt = at
+        if (at > System.currentTimeMillis()) {
+            alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 60_000L, "GlowIslandLight", lightAlarm, null)
+        }
+    }
+
+    private fun holdAwakeBriefly() {
+        runCatching {
+            power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GlowLauncher:island").acquire(2_000L)
+        }
+    }
+
+    // ---------- apps ----------
+
+    private suspend fun look(packageName: String): AppLook = looks[packageName] ?: withContext(Dispatchers.Default) {
+        val icon = runCatching {
+            service.packageManager.getApplicationIcon(packageName).toBitmap(120, 120)
+        }.getOrNull()
+        val swatches = icon?.let { bitmap ->
+            runCatching {
+                val palette = Palette.from(bitmap).maximumColorCount(12).generate()
+                listOfNotNull(
+                    palette.vibrantSwatch?.rgb,
+                    palette.lightVibrantSwatch?.rgb,
+                    palette.dominantSwatch?.rgb,
+                    palette.darkVibrantSwatch?.rgb,
+                    palette.mutedSwatch?.rgb
+                )
+            }.getOrNull()
+        }.orEmpty()
+        AppLook(icon, BrandGlowColors.selectGlowColor(packageName, swatches))
+    }.also { looks[packageName] = it }
+
+    private fun launchPackage(packageName: String): Boolean = runCatching {
+        val intent = service.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+
+    private fun openUrl(url: String) {
+        runCatching {
+            service.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private companion object {
+        const val PAUSED_LINGER_MS = 8_000L
+    }
+}
