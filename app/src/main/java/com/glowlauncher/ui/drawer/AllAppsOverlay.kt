@@ -510,7 +510,6 @@ fun AllAppsOverlay(
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(end = if (showScrubber) 30.dp else 0.dp)
                         // Rows scrolling up under the search bar fade out instead of leaving
                         // bare labels behind.
                         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -528,7 +527,9 @@ fun AllAppsOverlay(
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 72.dp)
+                    // The grid runs under the A-Z rail (padding, not a narrower grid) so the
+                    // right-hand column's glow isn't cut off at the edge.
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 72.dp, end = if (showScrubber) 30.dp else 0.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(
