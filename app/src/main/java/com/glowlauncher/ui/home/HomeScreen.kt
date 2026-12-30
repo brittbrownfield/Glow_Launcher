@@ -1691,8 +1691,10 @@ private fun MusicLine(
     }
 
     // A solid, art-tinted card (like Voice Glow's player) instead of glass-on-glass.
-    val cardBrush = if (GlowTheme.isDay)
-        Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(glow, Color.White, 0.78f), androidx.compose.ui.graphics.lerp(glow, Color.White, 0.88f)))
+    // Day: white frosted glass with a colored glow edge; Night: solid deep art tint.
+    val isDay = GlowTheme.isDay
+    val cardBrush = if (isDay)
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.62f)))
     else
         Brush.verticalGradient(listOf(shadeOf(glow, 0.30f), shadeOf(glow, 0.16f)))
 
@@ -1703,6 +1705,7 @@ private fun MusicLine(
                 .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
                 .clip(sectionShape)
                 .background(cardBrush)
+                .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
                 .then(dragModifier)
                 .padding(10.dp)
         ) {
@@ -1747,12 +1750,12 @@ private fun MusicLine(
                         .size(44.dp)
                         .softGlow(glow, corner = 22.dp, blur = 12.dp, alpha = 0.5f)
                         .clip(CircleShape)
-                        .background(pastel)
+                        .background(if (isDay) glow else pastel)
                         .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape)
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (np.isPlaying) "❚❚" else "▶", color = deep, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                    Text(if (np.isPlaying) "❚❚" else "▶", color = if (isDay) Color.White else deep, fontSize = 15.sp, fontWeight = FontWeight.Black)
                 }
                 GlassMediaButton("⏭", size = 38.dp) { GlowNotificationService.skipNext() }
             }
@@ -1775,6 +1778,7 @@ private fun MusicLine(
             .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
             .clip(sectionShape)
             .background(cardBrush)
+                .then(if (isDay) Modifier.border(1.5.dp, glow.copy(alpha = 0.75f), sectionShape) else Modifier)
             .then(dragModifier)
             .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1862,12 +1866,12 @@ private fun MusicLine(
                     .size(58.dp)
                     .softGlow(glow, corner = 33.dp, blur = 18.dp, alpha = 0.55f)
                     .clip(CircleShape)
-                    .background(pastel)
+                    .background(if (isDay) glow else pastel)
                     .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
                     .clickable(onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (np.isPlaying) "❚❚" else "▶", color = deep, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text(if (np.isPlaying) "❚❚" else "▶", color = if (isDay) Color.White else deep, fontSize = 22.sp, fontWeight = FontWeight.Black)
             }
             GlassMediaButton("⏭", size = 46.dp) { GlowNotificationService.skipNext() }
         }
