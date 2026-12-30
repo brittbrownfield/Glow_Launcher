@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glowlauncher.ui.theme.GlowTokens
+import com.glowlauncher.ui.theme.GlowTheme
 
 /**
  * Pixel-style menu for a long press on empty Home space: Wallpaper & style, Widgets, Glow settings.
@@ -87,6 +88,7 @@ fun HomeLongPressMenu(
             .coerceIn(margin, hPx - mh - margin)
         val shape = RoundedCornerShape(24.dp)
         val rimGlow = Color(0xFF8B5CFF)
+        val day = GlowTheme.isDay
         Column(
             modifier = Modifier
                 .offset { IntOffset(x.toInt(), y.toInt()) }
@@ -96,7 +98,7 @@ fun HomeLongPressMenu(
                     // Soft outer glow, like the pill and dock.
                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         maskFilter = android.graphics.BlurMaskFilter(18.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        color = rimGlow.copy(alpha = 0.45f).toArgb()
+                        color = rimGlow.copy(alpha = if (day) 0.35f else 0.45f).toArgb()
                     }
                     val r = 24.dp.toPx()
                     drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
@@ -104,28 +106,29 @@ fun HomeLongPressMenu(
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF1B2547).copy(alpha = 0.90f), Color(0xFF0A0F24).copy(alpha = 0.94f))
+                        if (day) listOf(Color.White.copy(alpha = 0.86f), Color.White.copy(alpha = 0.70f))
+                        else listOf(Color(0xFF1B2547).copy(alpha = 0.90f), Color(0xFF0A0F24).copy(alpha = 0.94f))
                     )
                 )
                 .border(
-                    1.2.dp,
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.14f))),
+                    if (day) 1.5.dp else 1.2.dp,
+                    if (day) Brush.verticalGradient(listOf(rimGlow.copy(alpha = 0.75f), Color(0xFF3EE0FF).copy(alpha = 0.55f)))
+                    else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.14f))),
                     shape
                 )
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(vertical = 6.dp)
         ) {
-            MenuItem(MenuGlyph.Wallpaper, Color(0xFF3EE0FF), "Wallpaper & style") { onDismiss(); onWallpaper() }
-            MenuItem(MenuGlyph.Widgets, Color(0xFFFF3FD0), "Widgets") { onDismiss(); onWidgets() }
-            MenuItem(MenuGlyph.Settings, Color(0xFFA78BFA), "Glow settings") { onDismiss(); onSettings() }
+            MenuItem(GlowGlyph.Wallpaper, Color(0xFF3EE0FF), "Wallpaper & style") { onDismiss(); onWallpaper() }
+            MenuItem(GlowGlyph.Widgets, Color(0xFFFF3FD0), "Widgets") { onDismiss(); onWidgets() }
+            MenuItem(GlowGlyph.Sparkle, Color(0xFFA78BFA), "Glow settings") { onDismiss(); onSettings() }
         }
     }
 }
 
-private enum class MenuGlyph { Wallpaper, Widgets, Settings }
-
 @Composable
-private fun MenuItem(glyph: MenuGlyph, glow: Color, label: String, onClick: () -> Unit) {
+private fun MenuItem(glyph: GlowGlyph, glow: Color, label: String, onClick: () -> Unit) {
+    val day = GlowTheme.isDay
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -134,53 +137,105 @@ private fun MenuItem(glyph: MenuGlyph, glow: Color, label: String, onClick: () -
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Canvas(Modifier.size(30.dp)) {
-            val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                maskFilter = android.graphics.BlurMaskFilter(7.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                color = glow.copy(alpha = 0.55f).toArgb()
-            }
-            drawIntoCanvas { it.nativeCanvas.drawCircle(center.x, center.y, size.minDimension * 0.34f, glowPaint) }
-            val w = 1.8.dp.toPx()
-            val st = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val c = Color.White
-            val u = size.minDimension
-            when (glyph) {
-                MenuGlyph.Wallpaper -> {
-                    drawRoundRect(c, Offset(u * 0.16f, u * 0.20f), Size(u * 0.68f, u * 0.60f), CornerRadius(u * 0.12f), style = st)
-                    val path = Path().apply {
-                        moveTo(u * 0.24f, u * 0.70f); lineTo(u * 0.42f, u * 0.48f); lineTo(u * 0.54f, u * 0.60f)
-                        lineTo(u * 0.62f, u * 0.52f); lineTo(u * 0.76f, u * 0.70f)
-                    }
-                    drawPath(path, c, style = st)
-                    drawCircle(c, u * 0.05f, Offset(u * 0.64f, u * 0.34f))
-                }
-                MenuGlyph.Widgets -> {
-                    val s2 = u * 0.27f; val g = u * 0.10f; val o = (u - 2 * s2 - g) / 2f
-                    for (ix in 0..1) for (iy in 0..1) {
-                        drawRoundRect(c, Offset(o + ix * (s2 + g), o + iy * (s2 + g)), Size(s2, s2), CornerRadius(u * 0.07f), style = st)
-                    }
-                }
-                MenuGlyph.Settings -> {
-                    // Sparkle: the Glow mark.
-                    val cx = u / 2f; val cy = u / 2f; val r = u * 0.34f; val k = u * 0.07f
-                    val path = Path().apply {
-                        moveTo(cx, cy - r); quadraticBezierTo(cx + k, cy - k, cx + r, cy)
-                        quadraticBezierTo(cx + k, cy + k, cx, cy + r)
-                        quadraticBezierTo(cx - k, cy + k, cx - r, cy)
-                        quadraticBezierTo(cx - k, cy - k, cx, cy - r); close()
-                    }
-                    drawPath(path, c, style = st)
-                }
-            }
-        }
+        GlowLineIcon(glyph, glow, Modifier.size(30.dp))
         Text(
             label,
-            color = Color.White.copy(alpha = 0.95f),
+            color = if (day) Color(0xFF0F172A) else Color.White.copy(alpha = 0.95f),
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             style = androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(glow.copy(alpha = 0.6f), Offset.Zero, 14f)
+                shadow = if (day) null else androidx.compose.ui.graphics.Shadow(glow.copy(alpha = 0.6f), Offset.Zero, 14f)
             )
         )
+    }
+}
+
+enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock }
+
+/** Glow-style line icon: thin rounded strokes over a soft colored glow. Dark strokes by day. */
+@Composable
+fun GlowLineIcon(glyph: GlowGlyph, glow: Color, modifier: Modifier = Modifier) {
+    val day = GlowTheme.isDay
+    Canvas(modifier) {
+        val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            maskFilter = android.graphics.BlurMaskFilter(size.minDimension * 0.24f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            color = glow.copy(alpha = if (day) 0.50f else 0.55f).toArgb()
+        }
+        drawIntoCanvas { it.nativeCanvas.drawCircle(center.x, center.y, size.minDimension * 0.34f, glowPaint) }
+        val u = size.minDimension
+        val st = Stroke(width = u * 0.06f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val c = if (day) Color(0xFF1E293B) else Color.White
+        fun rr(x: Float, y: Float, w: Float, h: Float, r: Float) =
+            drawRoundRect(c, Offset(u * x, u * y), Size(u * w, u * h), CornerRadius(u * r), style = st)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(c, Offset(u * x1, u * y1), Offset(u * x2, u * y2), strokeWidth = st.width, cap = StrokeCap.Round)
+        when (glyph) {
+            GlowGlyph.Wallpaper -> {
+                rr(0.16f, 0.20f, 0.68f, 0.60f, 0.12f)
+                drawPath(Path().apply {
+                    moveTo(u * 0.24f, u * 0.70f); lineTo(u * 0.42f, u * 0.48f); lineTo(u * 0.54f, u * 0.60f)
+                    lineTo(u * 0.62f, u * 0.52f); lineTo(u * 0.76f, u * 0.70f)
+                }, c, style = st)
+                drawCircle(c, u * 0.05f, Offset(u * 0.64f, u * 0.34f))
+            }
+            GlowGlyph.Widgets -> {
+                val s2 = 0.27f; val g = 0.10f; val o = (1f - 2 * s2 - g) / 2f
+                for (ix in 0..1) for (iy in 0..1) rr(o + ix * (s2 + g), o + iy * (s2 + g), s2, s2, 0.07f)
+            }
+            GlowGlyph.Sparkle -> {
+                val cx = u / 2f; val cy = u / 2f; val r = u * 0.34f; val k = u * 0.07f
+                drawPath(Path().apply {
+                    moveTo(cx, cy - r); quadraticBezierTo(cx + k, cy - k, cx + r, cy)
+                    quadraticBezierTo(cx + k, cy + k, cx, cy + r)
+                    quadraticBezierTo(cx - k, cy + k, cx - r, cy)
+                    quadraticBezierTo(cx - k, cy - k, cx, cy - r); close()
+                }, c, style = st)
+            }
+            GlowGlyph.Palette -> {
+                // Half sun, half moon: day & night.
+                drawCircle(c, u * 0.28f, center, style = st)
+                drawArc(c, 90f, 180f, true, Offset(u * 0.22f, u * 0.22f), Size(u * 0.56f, u * 0.56f))
+            }
+            GlowGlyph.Pill -> {
+                rr(0.12f, 0.34f, 0.76f, 0.32f, 0.16f)
+                line(0.30f, 0.50f, 0.56f, 0.50f)
+                drawCircle(c, u * 0.035f, Offset(u * 0.68f, u * 0.50f))
+            }
+            GlowGlyph.Pages -> {
+                rr(0.28f, 0.16f, 0.50f, 0.58f, 0.10f)
+                drawPath(Path().apply {
+                    moveTo(u * 0.20f, u * 0.32f); lineTo(u * 0.20f, u * 0.76f)
+                    quadraticBezierTo(u * 0.20f, u * 0.84f, u * 0.28f, u * 0.84f); lineTo(u * 0.62f, u * 0.84f)
+                }, c, style = st)
+            }
+            GlowGlyph.News -> {
+                rr(0.16f, 0.20f, 0.68f, 0.60f, 0.10f)
+                line(0.28f, 0.36f, 0.72f, 0.36f); line(0.28f, 0.50f, 0.72f, 0.50f); line(0.28f, 0.64f, 0.56f, 0.64f)
+            }
+            GlowGlyph.Calendar -> {
+                rr(0.16f, 0.22f, 0.68f, 0.60f, 0.12f)
+                line(0.16f, 0.40f, 0.84f, 0.40f); line(0.36f, 0.14f, 0.36f, 0.28f); line(0.64f, 0.14f, 0.64f, 0.28f)
+                drawCircle(c, u * 0.045f, Offset(u * 0.62f, u * 0.62f))
+            }
+            GlowGlyph.Weather -> {
+                drawPath(Path().apply {
+                    moveTo(u * 0.30f, u * 0.72f); lineTo(u * 0.72f, u * 0.72f)
+                    cubicTo(u * 0.90f, u * 0.72f, u * 0.90f, u * 0.46f, u * 0.72f, u * 0.48f)
+                    cubicTo(u * 0.70f, u * 0.26f, u * 0.40f, u * 0.24f, u * 0.36f, u * 0.46f)
+                    cubicTo(u * 0.14f, u * 0.44f, u * 0.12f, u * 0.72f, u * 0.30f, u * 0.72f); close()
+                }, c, style = st)
+            }
+            GlowGlyph.Gesture -> {
+                drawCircle(c, u * 0.08f, center)
+                drawCircle(c, u * 0.20f, center, style = st)
+                drawArc(c, 200f, 140f, false, Offset(u * 0.14f, u * 0.14f), Size(u * 0.72f, u * 0.72f), style = st)
+            }
+            GlowGlyph.Lock -> {
+                rr(0.22f, 0.44f, 0.56f, 0.40f, 0.10f)
+                drawArc(c, 180f, 180f, false, Offset(u * 0.32f, u * 0.18f), Size(u * 0.36f, u * 0.48f), style = st)
+                line(0.32f, 0.42f, 0.32f, 0.44f); line(0.68f, 0.42f, 0.68f, 0.44f)
+                line(0.50f, 0.58f, 0.50f, 0.68f)
+            }
+        }
     }
 }

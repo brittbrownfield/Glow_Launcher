@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.settings
 
+import com.glowlauncher.ui.home.GlowGlyph
+import com.glowlauncher.ui.home.GlowLineIcon
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -805,6 +807,17 @@ private fun RuntimePermissionRow(title: String, subtitle: String, permission: St
 
 private data class SettingsCategory(val key: String, val emoji: String, val title: String, val summary: String)
 
+private val CategoryIcons = mapOf(
+    "look" to (GlowGlyph.Palette to Color(0xFFFFB86B)),
+    "pill" to (GlowGlyph.Pill to Color(0xFF3EE0FF)),
+    "pages" to (GlowGlyph.Pages to Color(0xFF8B5CFF)),
+    "catchup" to (GlowGlyph.News to Color(0xFFFF3FD0)),
+    "calendar" to (GlowGlyph.Calendar to Color(0xFF60A5FA)),
+    "weather" to (GlowGlyph.Weather to Color(0xFF7DD3FC)),
+    "gestures" to (GlowGlyph.Gesture to Color(0xFF34D399)),
+    "perms" to (GlowGlyph.Lock to Color(0xFFA78BFA))
+)
+
 private val SettingsCategories = listOf(
     SettingsCategory("look", "🎨", "Look & feel", "Day and night, halos, glass, dock"),
     SettingsCategory("pill", "✨", "Home pill", "Pill style, music, sports scores"),
@@ -829,10 +842,8 @@ private fun CategoryRow(cat: SettingsCategory, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
-            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(GlowTokens.Ink.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center
-        ) { Text(cat.emoji, fontSize = 18.sp) }
+        val (glyph, glow) = CategoryIcons[cat.key] ?: (GlowGlyph.Sparkle to Color(0xFFA78BFA))
+        GlowLineIcon(glyph, glow, Modifier.size(34.dp))
         Column(Modifier.weight(1f)) {
             Text(cat.title, color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(cat.summary, color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
