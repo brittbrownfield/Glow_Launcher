@@ -1912,7 +1912,8 @@ private fun GlassMediaButton(glyph: String, size: Dp, onClick: () -> Unit) {
 private fun shadeOf(c: Color, value: Float): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(c.toArgb(), hsv)
-    hsv[1] = hsv[1].coerceAtLeast(0.7f)
+    // Neutral (black-and-white art) stays neutral: charcoal, not a tinted hue.
+    if (hsv[1] >= 0.2f) hsv[1] = hsv[1].coerceAtLeast(0.7f) else hsv[1] = hsv[1] * 0.5f
     hsv[2] = value
     return Color(android.graphics.Color.HSVToColor(hsv))
 }

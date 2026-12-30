@@ -335,25 +335,40 @@ class GlowNotificationService : NotificationListenerService() {
         }.getOrNull()
     }
 
-    /** The most saturated, reasonably bright color in the art (weighted), lifted to glow. */
+    /**
+     * The art's dominant color: hues are bucketed and weighted by how much of the cover they
+     * fill (and how vivid they are), so a tiny bright spot can't win. Mostly black-and-white
+     * covers get a neutral silver instead of borrowing the player app's color.
+     */
     private fun vividColor(bitmap: Bitmap): Int? = runCatching {
-        val small = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+        val small = Bitmap.createScaledBitmap(bitmap, 32, 32, true)
         val hsv = FloatArray(3)
-        var bestScore = 0f
-        var best: FloatArray? = null
+        val weights = FloatArray(24)
+        val satSum = FloatArray(24)
+        val valSum = FloatArray(24)
+        var colorful = 0
+        val total = small.width * small.height
         for (x in 0 until small.width) for (y in 0 until small.height) {
             android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
-            val score = hsv[1] * (0.3f + hsv[2])
-            if (hsv[2] > 0.25f && score > bestScore) { bestScore = score; best = hsv.copyOf() }
+            if (hsv[1] < 0.22f || hsv[2] < 0.18f) continue
+            colorful++
+            val bucket = ((hsv[0] / 15f).toInt()).coerceIn(0, 23)
+            val w = hsv[1] * (0.4f + hsv[2])
+            weights[bucket] += w
+            satSum[bucket] += hsv[1] * w
+            valSum[bucket] += hsv[2] * w
         }
-        val pick = best ?: return@runCatching null
-        if (pick[1] < 0.2f) return@runCatching null
-        pick[1] = pick[1].coerceAtLeast(0.6f)
-        pick[2] = pick[2].coerceAtLeast(0.9f)
-        android.graphics.Color.HSVToColor(pick)
+        if (colorful < total * 0.08f) return@runCatching NEUTRAL_ART_GLOW
+        val best = weights.indices.maxBy { weights[it] }
+        val w = weights[best].coerceAtLeast(0.0001f)
+        val out = floatArrayOf(best * 15f + 7.5f, (satSum[best] / w).coerceAtLeast(0.6f), (valSum[best] / w).coerceAtLeast(0.88f))
+        android.graphics.Color.HSVToColor(out)
     }.getOrNull()
 
     companion object {
+        /** Glow for black-and-white album art. */
+        const val NEUTRAL_ART_GLOW: Int = 0xFFCBD5E1.toInt()
+
         private val _unreadCountsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
         val unreadCountsFlow: StateFlow<Map<String, Int>> = _unreadCountsFlow.asStateFlow()
 
