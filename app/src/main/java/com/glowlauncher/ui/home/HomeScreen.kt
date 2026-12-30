@@ -165,7 +165,7 @@ fun HomeScreen(
     onSwipeDownShade: () -> Unit,
     onDoubleTapSleep: () -> Unit = {},
     onUpdateSettings: ((GlowSettings) -> GlowSettings) -> Unit = {},
-    onLongPressWallpaper: () -> Unit,
+    onLongPressWallpaper: (Offset) -> Unit,
     games: List<TeamGame> = emptyList(),
     onOpenGame: (TeamGame) -> Unit = {},
     onTogglePlayPause: () -> Unit,
@@ -330,12 +330,13 @@ fun HomeScreen(
                         } else {
                             null
                         },
-                        onLongPress = {
+                        onLongPress = { pos ->
                             if (isOnRightPage) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 widgetEditMode = !widgetEditMode
                             } else {
-                                onLongPressWallpaper()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressWallpaper(pos)
                             }
                         }
                     )

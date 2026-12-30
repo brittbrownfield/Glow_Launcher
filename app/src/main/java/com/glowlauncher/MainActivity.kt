@@ -363,6 +363,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Pixel's "Wallpaper & style" when it's there, otherwise any wallpaper picker. */
+    private fun openWallpaperPicker() {
+        val base = Intent(Intent.ACTION_SET_WALLPAPER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pixel = Intent(base).setPackage("com.google.android.apps.wallpaper")
+        val ok = runCatching { startActivity(pixel) }.isSuccess
+        if (!ok) runCatching { startActivity(Intent.createChooser(base, "Wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
     private fun openOwnAppInfo() {
         runCatching {
             startActivity(
@@ -583,8 +591,10 @@ class MainActivity : ComponentActivity() {
             applyOverlayBlur(blurNeeded)
         }
 
+        var homeMenuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
         BackHandler(enabled = true) {
             when {
+                homeMenuAt != null -> homeMenuAt = null
                 actionTarget != null -> actionTarget = null
                 widgetPickerTargetPage != null -> widgetPickerTargetPage = null
                 openFolder != null -> openFolderId = null
@@ -639,7 +649,7 @@ class MainActivity : ComponentActivity() {
                         ).show()
                     }
                 },
-                onLongPressWallpaper = viewModel::openSettings,
+                onLongPressWallpaper = { pos -> homeMenuAt = pos },
                 onTogglePlayPause = { GlowNotificationService.togglePlayPause() },
                 onWeatherClick = {
                     if (uiState.weather.snapshot == null) viewModel.openSettings() else openWeatherApp()
@@ -692,6 +702,20 @@ class MainActivity : ComponentActivity() {
                         alpha = if (uiState.showSettings) 0f else (1f - progress * 0.45f).coerceIn(0f, 1f)
                     }
             )
+            homeMenuAt?.let { at ->
+                com.glowlauncher.ui.home.HomeLongPressMenu(
+                    anchor = at,
+                    onWallpaper = ::openWallpaperPicker,
+                    onWidgets = {
+                        if (uiState.settings.rightPageCount == 0) {
+                            viewModel.updateSettings { it.copy(rightPageCount = 1) }
+                        }
+                        widgetPickerTargetPage = currentLogicalPage.coerceAtLeast(1)
+                    },
+                    onSettings = viewModel::openSettings,
+                    onDismiss = { homeMenuAt = null }
+                )
+            }
 
             // Full-screen stationary darkening scrim (no harsh horizontal seam above the sheet!)
             if (progress > 0.005f) {
