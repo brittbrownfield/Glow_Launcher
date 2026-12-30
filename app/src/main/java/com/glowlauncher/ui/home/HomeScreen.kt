@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.drawBehind
 import com.glowlauncher.ui.theme.GlowTheme
@@ -636,12 +637,14 @@ private fun HomePrimaryPage(
     val timeText = remember(now) { now.format(DateTimeFormatter.ofPattern("h:mm", Locale.getDefault())) }
     val dateText = remember(now) { now.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())) }
 
-    Column(
+    // The header floats over the page instead of taking layout space, so a growing pill
+    // (music, timely items) never squeezes the app grid; it only covers empty space.
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 16.dp)
     ) {
+      Box(Modifier.align(Alignment.TopCenter).zIndex(1f)) {
         AdaptiveTopHeader(
             uiState = uiState,
             timeText = timeText,
@@ -653,8 +656,7 @@ private fun HomePrimaryPage(
             onOpenGame = onOpenGame,
             iconProviderForHeader = iconProvider
         )
-
-        Spacer(modifier = Modifier.weight(1f))
+      }
 
         val gridContent: @Composable () -> Unit = {
             GridMatrix(
@@ -679,6 +681,7 @@ private fun HomePrimaryPage(
         if (uiState.settings.frostedGridTray) {
             GlowFrostedTray(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = bottomPadding)
             ) {
@@ -687,6 +690,7 @@ private fun HomePrimaryPage(
         } else {
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = bottomPadding)
             ) {
@@ -761,7 +765,7 @@ private fun AdaptiveTopHeader(
         GlowFrostedPill(
             accentColor = musicGlow ?: current?.glow ?: weatherAccent,
             cornerRadius = if (expanded) 24.dp else 999.dp,
-            contentPadding = PaddingValues(horizontal = if (pillMusic != null) 18.dp else 20.dp, vertical = if (pillMusic != null) 14.dp else 11.dp),
+            contentPadding = if (pillMusic != null) PaddingValues(start = 8.dp, end = 8.dp, top = 11.dp, bottom = 8.dp) else PaddingValues(horizontal = 20.dp, vertical = 11.dp),
             modifier = if (pillMusic != null) Modifier.fillMaxWidth() else Modifier
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.animateContentSize()) {
@@ -1681,13 +1685,19 @@ private fun MusicLine(
         )
     }
 
+    // A solid, art-tinted card (like Voice Glow's player) instead of glass-on-glass.
+    val cardBrush = if (GlowTheme.isDay)
+        Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(glow, Color.White, 0.78f), androidx.compose.ui.graphics.lerp(glow, Color.White, 0.88f)))
+    else
+        Brush.verticalGradient(listOf(shadeOf(glow, 0.30f), shadeOf(glow, 0.16f)))
+
     if (!expanded) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
                 .clip(sectionShape)
-                .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.26f), glow.copy(alpha = 0.08f))))
-                .border(1.dp, glow.copy(alpha = 0.22f), sectionShape)
+                .background(cardBrush)
                 .then(dragModifier)
                 .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
         ) {
@@ -1758,9 +1768,9 @@ private fun MusicLine(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .softGlow(glow, corner = 20.dp, blur = 14.dp, alpha = 0.45f)
             .clip(sectionShape)
-            .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.30f), glow.copy(alpha = 0.10f), Color.Transparent)))
-            .border(1.dp, glow.copy(alpha = 0.22f), sectionShape)
+            .background(cardBrush)
             .then(dragModifier)
             .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1774,7 +1784,7 @@ private fun MusicLine(
         ) {
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(56.dp)
                     .softGlow(glow, corner = 14.dp, blur = 18.dp, alpha = 0.7f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(glow.copy(alpha = 0.35f)),
@@ -1783,7 +1793,7 @@ private fun MusicLine(
                 when {
                     art != null -> androidx.compose.foundation.Image(
                         bitmap = art, contentDescription = "Album art",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(68.dp)
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(56.dp)
                     )
                     appIcon != null -> androidx.compose.foundation.Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(44.dp))
                     else -> Text("♪", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -1791,7 +1801,7 @@ private fun MusicLine(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    np.title, color = GlowTokens.Ink, fontSize = 20.sp,
+                    np.title, color = GlowTokens.Ink, fontSize = 18.sp,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -1809,7 +1819,7 @@ private fun MusicLine(
         }
 
         if (np.durationMs > 0L) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1838,7 +1848,7 @@ private fun MusicLine(
         }
 
         Row(
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
