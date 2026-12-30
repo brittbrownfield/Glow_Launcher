@@ -306,6 +306,9 @@ object LayoutStateReducer {
     fun setFolderGlow(state: LauncherLayoutState, folderId: String, argb: Int?): LauncherLayoutState =
         state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(glowColor = argb) else it })
 
+    fun setFolderShape(state: LauncherLayoutState, folderId: String, shape: String): LauncherLayoutState =
+        state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(shape = shape) else it })
+
     fun renameFolder(
         state: LauncherLayoutState,
         folderId: String,

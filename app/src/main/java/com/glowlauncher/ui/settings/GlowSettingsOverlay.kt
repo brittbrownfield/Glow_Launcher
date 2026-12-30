@@ -1,5 +1,9 @@
 package com.glowlauncher.ui.settings
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,6 +81,9 @@ fun GlowSettingsOverlay(
     var customFeedName by remember { mutableStateOf("") }
     var customFeedUrl by remember { mutableStateOf("") }
     val scrimAlpha = if (blurEnabled) 0.42f else 0.76f
+    // null = category list; otherwise the open category.
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = page != null) { page = null }
 
     Box(
         modifier = modifier
@@ -99,18 +106,22 @@ fun GlowSettingsOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (page != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                                .clickable { page = null },
+                            contentAlignment = Alignment.Center
+                        ) { Text("‹", color = GlowTokens.Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                    }
                     Text(
-                        text = "Glow Settings",
+                        text = SettingsCategories.firstOrNull { it.key == page }?.title ?: "Settings",
                         color = GlowTokens.Ink,
-                        fontSize = 18.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "PIXEL 10 PRO · WAVE 2",
-                        color = GlowTokens.Ink.copy(alpha = 0.6f),
-                        fontSize = 10.sp,
-                        letterSpacing = 0.8.sp
                     )
                 }
                 Box(
@@ -130,327 +141,263 @@ fun GlowSettingsOverlay(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(key(page) { rememberScrollState() })
                     .padding(top = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                SectionHeader("APPEARANCE & HALOS")
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Halo intensity", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            HaloIntensity.SUBTLE to "Subtle",
-                            HaloIntensity.MEDIUM to "Medium",
-                            HaloIntensity.VIVID to "Vivid"
-                        ).forEach { (preset, label) ->
-                            SegmentedChip(
-                                label = label,
-                                selected = settings.haloIntensity == preset,
-                                onClick = { onUpdateSettings { it.copy(haloIntensity = preset) } },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                if (page == null) {
+                    SettingsCategories.forEach { cat ->
+                        CategoryRow(cat) { page = cat.key }
                     }
                 }
 
-                ToggleRow(
-                    title = "Unread notification boost",
-                    subtitle = "Brighter halo + count badge on apps with unread alerts",
-                    checked = settings.unreadBoostEnabled,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(unreadBoostEnabled = enabled) } }
-                )
-                ToggleRow(
-                    title = "Frosted dock pill",
-                    subtitle = "Wrap the bottom dock in matching frosted glass",
-                    checked = settings.frostedDockPill,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(frostedDockPill = enabled) } }
-                )
-                ToggleRow(
-                    title = "Frosted Home grid tray",
-                    subtitle = "Add a subtle glass container behind the 4×4 Home icons",
-                    checked = settings.frostedGridTray,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(frostedGridTray = enabled) } }
-                )
-                ToggleRow(
-                    title = "Show dock app labels",
-                    subtitle = "Display app names underneath dock icons",
-                    checked = settings.showDockLabels,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockLabels = enabled) } }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Dock slots", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(4, 5).forEach { count ->
-                            SegmentedChip(
-                                label = "$count icons",
-                                selected = settings.dockSlotCount == count,
-                                onClick = { onUpdateSettings { it.copy(dockSlotCount = count) } }
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("RIGHT PAGES")
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Extra pages to the right", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0, 1, 2, 3).forEach { count ->
-                            SegmentedChip(
-                                label = "$count",
-                                selected = settings.rightPageCount == count,
-                                onClick = { onUpdateSettings { it.copy(rightPageCount = count) } }
-                            )
-                        }
-                    }
-                }
-
-                ToggleRow(
-                    title = "Page 2 Glow Weather card",
-                    subtitle = "Show built-in frosted weather card on first right page",
-                    checked = settings.showPage2WeatherCard,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showPage2WeatherCard = enabled) } }
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(GlowTokens.Ink.copy(alpha = 0.09f))
-                        .clickable(onClick = onOpenWidgetPicker)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Add Android Widget", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("Place live Android widgets on Right Pages", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.sp)
-                    }
-                    Text("+ Add", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("APPEARANCE")
-                Text(
-                    "Day uses lighter glass with dark text. Auto switches at sunrise and sunset.",
-                    color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("auto" to "Auto", "day" to "Day", "night" to "Night").forEach { (value, label) ->
-                        val selected = settings.themeMode == value
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
-                                .clickable { onUpdateSettings { it.copy(themeMode = value) } }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("HOME PILL")
-                Text(
-                    "When a meeting is close, a game is live or messages are waiting, the pill shows it and glows in its color.",
-                    color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("swap" to "Swap date", "grow" to "Grow a line").forEach { (value, label) ->
-                        val selected = settings.smartPillStyle == value
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
-                                .clickable { onUpdateSettings { it.copy(smartPillStyle = value) } }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                ToggleRow(
-                    title = "Music in the pill",
-                    subtitle = "Song, album art and controls inside the pill instead of a separate card",
-                    checked = settings.musicInPill,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(musicInPill = v) } }
-                )
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("GESTURES & CHARGING")
-
-                ToggleRow(
-                    title = "Double-tap to sleep",
-                    subtitle = if (uiState.permissions.accessibilityEnabled) "Double-tap empty Home space to turn the screen off"
-                    else "Needs Glow's accessibility service (Permissions below)",
-                    checked = settings.doubleTapToSleep,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(doubleTapToSleep = on) } }
-                )
-                ToggleRow(
-                    title = "Swipe down for notifications",
-                    subtitle = "Always on: swipe down anywhere on empty Home space",
-                    checked = uiState.permissions.accessibilityEnabled,
-                    onCheckedChange = { onOpenAccessibilitySettings() }
-                )
-                ToggleRow(
-                    title = "Keyboard opens with app drawer",
-                    subtitle = "Start typing right away. Pull down at the top of the list to put the keyboard away",
-                    checked = settings.drawerAutoKeyboard,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(drawerAutoKeyboard = on) } }
-                )
-                ToggleRow(
-                    title = "Charging glow",
-                    subtitle = "Dock glows and fills with your battery level while plugged in",
-                    checked = settings.chargingGlow,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(chargingGlow = on) } }
-                )
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("CALENDAR")
-
-                ToggleRow(
-                    title = "Show my calendar",
-                    subtitle = "Up next on the home pill (\"Standup in 15 min\") and today's events at the top of Catch Up",
-                    checked = settings.showCalendar,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(showCalendar = on) } }
-                )
-                RuntimePermissionRow(
-                    title = "Calendar access",
-                    subtitle = "Reads events from Google Calendar and accounts synced to it (like Outlook)",
-                    permission = android.Manifest.permission.READ_CALENDAR
-                )
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("CATCH UP & NEWS (LEFT SWIPE)")
-
-                ToggleRow(
-                    title = "Left-swipe Catch Up panel",
-                    subtitle = "Rolling 24h digest for Teams, Email, Social + RSS News",
-                    checked = settings.catchUpEnabled,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(catchUpEnabled = enabled) } }
-                )
-
-                if (settings.catchUpEnabled) {
-                    ToggleRow(
-                        title = "Hide promos, deals & weather",
-                        subtitle = "Skips ads, point boosts, shopping deals and status alerts. Order and delivery updates still show.",
-                        checked = settings.hideCatchUpNoise,
-                        onCheckedChange = { on -> onUpdateSettings { it.copy(hideCatchUpNoise = on) } }
+                if (page == "look") {
+                    SectionHeader("APPEARANCE")
+                    Text(
+                        "Day uses lighter glass with dark text. Auto switches at sunrise and sunset.",
+                        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
                     )
-                    Text("NEWS TOPICS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
-                    NewsTopicsSection(settings = settings, onUpdateSettings = onUpdateSettings)
-                    Text("YOUR RSS FEEDS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
-                    settings.rssFeeds.forEach { feed ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GlowTokens.Ink.copy(alpha = 0.07f))
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(feed.name, color = GlowTokens.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                Text(feed.url, color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 10.5.sp, maxLines = 1)
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("auto" to "Auto", "day" to "Day", "night" to "Night").forEach { (value, label) ->
+                            val selected = settings.themeMode == value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
+                                    .clickable { onUpdateSettings { it.copy(themeMode = value) } }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (feed.id.startsWith("custom_")) {
-                                    Text(
-                                        text = "✕",
-                                        color = GlowTokens.accentText(Color(0xFFFCA5A5)),
-                                        fontSize = 12.sp,
-                                        modifier = Modifier
-                                            .clickable { onRemoveRssFeed(feed.id) }
-                                            .padding(4.dp)
-                                    )
-                                }
-                                Switch(
-                                    checked = feed.enabled,
-                                    onCheckedChange = { onToggleRssFeed(feed.id) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = GlowTokens.Ink,
-                                        checkedTrackColor = Color(0xFF22C55E),
-                                        uncheckedThumbColor = GlowTokens.Ink.copy(alpha = 0.8f),
-                                        uncheckedTrackColor = GlowTokens.Ink.copy(alpha = 0.2f)
-                                    )
+                                Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
+
+                    SectionHeader("APPEARANCE & HALOS")
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Halo intensity", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                HaloIntensity.SUBTLE to "Subtle",
+                                HaloIntensity.MEDIUM to "Medium",
+                                HaloIntensity.VIVID to "Vivid"
+                            ).forEach { (preset, label) ->
+                                SegmentedChip(
+                                    label = label,
+                                    selected = settings.haloIntensity == preset,
+                                    onClick = { onUpdateSettings { it.copy(haloIntensity = preset) } },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
 
-                    Column(
+                    ToggleRow(
+                        title = "Unread notification boost",
+                        subtitle = "Brighter halo + count badge on apps with unread alerts",
+                        checked = settings.unreadBoostEnabled,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(unreadBoostEnabled = enabled) } }
+                    )
+                    ToggleRow(
+                        title = "Frosted dock pill",
+                        subtitle = "Wrap the bottom dock in matching frosted glass",
+                        checked = settings.frostedDockPill,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(frostedDockPill = enabled) } }
+                    )
+                    ToggleRow(
+                        title = "Frosted Home grid tray",
+                        subtitle = "Add a subtle glass container behind the 4×4 Home icons",
+                        checked = settings.frostedGridTray,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(frostedGridTray = enabled) } }
+                    )
+                    ToggleRow(
+                        title = "Show dock app labels",
+                        subtitle = "Display app names underneath dock icons",
+                        checked = settings.showDockLabels,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockLabels = enabled) } }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Dock slots", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(4, 5).forEach { count ->
+                                SegmentedChip(
+                                    label = "$count icons",
+                                    selected = settings.dockSlotCount == count,
+                                    onClick = { onUpdateSettings { it.copy(dockSlotCount = count) } }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (page == "pill") {
+                    SectionHeader("HOME PILL")
+                    Text(
+                        "When a meeting is close, a game is live or messages are waiting, the pill shows it and glows in its color.",
+                        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("swap" to "Swap date", "grow" to "Grow a line").forEach { (value, label) ->
+                            val selected = settings.smartPillStyle == value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.10f))
+                                    .clickable { onUpdateSettings { it.copy(smartPillStyle = value) } }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (selected) GlowTokens.InkInverse else GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    ToggleRow(
+                        title = "Music in the pill",
+                        subtitle = "Song, album art and controls inside the pill instead of a separate card",
+                        checked = settings.musicInPill,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(musicInPill = v) } }
+                    )
+
+                    HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
+
+                    SectionHeader("SPORTS SCORES (HOME PILL)")
+
+                    SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
+                }
+
+                if (page == "pages") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Extra pages to the right", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0, 1, 2, 3).forEach { count ->
+                                SegmentedChip(
+                                    label = "$count",
+                                    selected = settings.rightPageCount == count,
+                                    onClick = { onUpdateSettings { it.copy(rightPageCount = count) } }
+                                )
+                            }
+                        }
+                    }
+
+                    ToggleRow(
+                        title = "Page 2 Glow Weather card",
+                        subtitle = "Show built-in frosted weather card on first right page",
+                        checked = settings.showPage2WeatherCard,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showPage2WeatherCard = enabled) } }
+                    )
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(GlowTokens.Ink.copy(alpha = 0.07f))
-                            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .background(GlowTokens.Ink.copy(alpha = 0.09f))
+                            .clickable(onClick = onOpenWidgetPicker)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Add custom RSS / Atom feed", color = GlowTokens.Ink.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        BasicTextField(
-                            value = customFeedName,
-                            onValueChange = { customFeedName = it },
-                            singleLine = true,
-                            cursorBrush = SolidColor(Color(0xFF22C55E)),
-                            textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
-                            decorationBox = { inner ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(GlowTokens.Ink.copy(alpha = 0.08f))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Add Android Widget", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("Place live Android widgets on Right Pages", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.sp)
+                        }
+                        Text("+ Add", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (page == "catchup") {
+                    ToggleRow(
+                        title = "Left-swipe Catch Up panel",
+                        subtitle = "Rolling 24h digest for Teams, Email, Social + RSS News",
+                        checked = settings.catchUpEnabled,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(catchUpEnabled = enabled) } }
+                    )
+
+                    if (settings.catchUpEnabled) {
+                        ToggleRow(
+                            title = "Hide promos, deals & weather",
+                            subtitle = "Skips ads, point boosts, shopping deals and status alerts. Order and delivery updates still show.",
+                            checked = settings.hideCatchUpNoise,
+                            onCheckedChange = { on -> onUpdateSettings { it.copy(hideCatchUpNoise = on) } }
+                        )
+                        Text("NEWS TOPICS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                        NewsTopicsSection(settings = settings, onUpdateSettings = onUpdateSettings)
+                        Text("YOUR RSS FEEDS", color = GlowTokens.accentText(Color(0xFFBAE6FD)), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                        settings.rssFeeds.forEach { feed ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlowTokens.Ink.copy(alpha = 0.07f))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(feed.name, color = GlowTokens.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                    Text(feed.url, color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 10.5.sp, maxLines = 1)
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (customFeedName.isEmpty()) {
-                                        Text("Feed name (optional)", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                    if (feed.id.startsWith("custom_")) {
+                                        Text(
+                                            text = "✕",
+                                            color = GlowTokens.accentText(Color(0xFFFCA5A5)),
+                                            fontSize = 12.sp,
+                                            modifier = Modifier
+                                                .clickable { onRemoveRssFeed(feed.id) }
+                                                .padding(4.dp)
+                                        )
                                     }
-                                    inner()
+                                    Switch(
+                                        checked = feed.enabled,
+                                        onCheckedChange = { onToggleRssFeed(feed.id) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = GlowTokens.Ink,
+                                            checkedTrackColor = Color(0xFF22C55E),
+                                            uncheckedThumbColor = GlowTokens.Ink.copy(alpha = 0.8f),
+                                            uncheckedTrackColor = GlowTokens.Ink.copy(alpha = 0.2f)
+                                        )
+                                    )
                                 }
                             }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GlowTokens.Ink.copy(alpha = 0.07f))
+                                .border(1.dp, GlowTokens.Ink.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Text("Add custom RSS / Atom feed", color = GlowTokens.Ink.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             BasicTextField(
-                                value = customFeedUrl,
-                                onValueChange = { customFeedUrl = it },
+                                value = customFeedName,
+                                onValueChange = { customFeedName = it },
                                 singleLine = true,
                                 cursorBrush = SolidColor(Color(0xFF22C55E)),
                                 textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
-                                modifier = Modifier.weight(1f),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier
@@ -459,205 +406,265 @@ fun GlowSettingsOverlay(
                                             .background(GlowTokens.Ink.copy(alpha = 0.08f))
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
-                                        if (customFeedUrl.isEmpty()) {
-                                            Text("https://example.com/rss.xml", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                        if (customFeedName.isEmpty()) {
+                                            Text("Feed name (optional)", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
                                         }
                                         inner()
                                     }
                                 }
                             )
-                            Text(
-                                text = "Add",
-                                color = GlowTokens.accentText(Color(0xFF4ADE80)),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF22C55E).copy(alpha = 0.22f))
-                                    .clickable {
-                                        if (customFeedUrl.isNotBlank()) {
-                                            onAddCustomRssFeed(customFeedName, customFeedUrl)
-                                            customFeedName = ""
-                                            customFeedUrl = ""
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BasicTextField(
+                                    value = customFeedUrl,
+                                    onValueChange = { customFeedUrl = it },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(Color(0xFF22C55E)),
+                                    textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 12.5.sp),
+                                    modifier = Modifier.weight(1f),
+                                    decorationBox = { inner ->
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(GlowTokens.Ink.copy(alpha = 0.08f))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            if (customFeedUrl.isEmpty()) {
+                                                Text("https://example.com/rss.xml", color = GlowTokens.Ink.copy(alpha = 0.45f), fontSize = 12.5.sp)
+                                            }
+                                            inner()
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
+                                )
+                                Text(
+                                    text = "Add",
+                                    color = GlowTokens.accentText(Color(0xFF4ADE80)),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E).copy(alpha = 0.22f))
+                                        .clickable {
+                                            if (customFeedUrl.isNotBlank()) {
+                                                onAddCustomRssFeed(customFeedName, customFeedUrl)
+                                                customFeedName = ""
+                                                customFeedUrl = ""
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("SPORTS SCORES (HOME PILL)")
-
-                SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
-
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("WEATHER (OPEN-METEO)")
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Temperature unit", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SegmentedChip(
-                            label = "°F",
-                            selected = settings.tempUnit == TempUnit.FAHRENHEIT,
-                            onClick = { onUpdateSettings { it.copy(tempUnit = TempUnit.FAHRENHEIT) } }
-                        )
-                        SegmentedChip(
-                            label = "°C",
-                            selected = settings.tempUnit == TempUnit.CELSIUS,
-                            onClick = { onUpdateSettings { it.copy(tempUnit = TempUnit.CELSIUS) } }
-                        )
-                    }
+                if (page == "calendar") {
+                    ToggleRow(
+                        title = "Show my calendar",
+                        subtitle = "Up next on the home pill (\"Standup in 15 min\") and today's events at the top of Catch Up",
+                        checked = settings.showCalendar,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(showCalendar = on) } }
+                    )
+                    RuntimePermissionRow(
+                        title = "Calendar access",
+                        subtitle = "Reads events from Google Calendar and accounts synced to it (like Outlook)",
+                        permission = android.Manifest.permission.READ_CALENDAR
+                    )
                 }
 
-                ToggleRow(
-                    title = "Auto location",
-                    subtitle = "Use device coarse location; turn off to pick a city",
-                    checked = settings.useAutoLocation,
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings { it.copy(useAutoLocation = enabled) }
-                        if (enabled && !uiState.permissions.locationGranted) {
-                            onRequestLocationPermission()
-                        }
-                    }
-                )
-
-                if (!settings.useAutoLocation) {
+                if (page == "weather") {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(GlowTokens.Ink.copy(alpha = 0.12f))
-                            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (cityInput.isEmpty()) {
-                                Text("Type city name (e.g. Seattle)…", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 13.sp)
-                            }
-                            BasicTextField(
-                                value = cityInput,
-                                onValueChange = { cityInput = it },
-                                singleLine = true,
-                                cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                                textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 13.sp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { onSearchCity(cityInput) }),
-                                modifier = Modifier.fillMaxWidth()
+                        Text("Temperature unit", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SegmentedChip(
+                                label = "°F",
+                                selected = settings.tempUnit == TempUnit.FAHRENHEIT,
+                                onClick = { onUpdateSettings { it.copy(tempUnit = TempUnit.FAHRENHEIT) } }
+                            )
+                            SegmentedChip(
+                                label = "°C",
+                                selected = settings.tempUnit == TempUnit.CELSIUS,
+                                onClick = { onUpdateSettings { it.copy(tempUnit = TempUnit.CELSIUS) } }
                             )
                         }
-                        Text(
-                            text = if (uiState.isSearchingCity) "…" else "Search",
-                            color = GlowTokens.accentText(Color(0xFF38BDF8)),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clickable(enabled = !uiState.isSearchingCity) { onSearchCity(cityInput) }
-                                .padding(start = 10.dp)
-                        )
                     }
 
-                    if (uiState.citySearchError != null) {
-                        Text(
-                            text = uiState.citySearchError,
-                            color = GlowTokens.accentText(Color(0xFFFCA5A5)),
-                            fontSize = 11.5.sp
-                        )
-                    } else if (uiState.citySearchPerformed && !uiState.isSearchingCity && uiState.citySearchResults.isEmpty()) {
-                        Text(
-                            text = "No matching cities found.",
-                            color = GlowTokens.Ink.copy(alpha = 0.65f),
-                            fontSize = 11.5.sp
-                        )
-                    }
+                    ToggleRow(
+                        title = "Auto location",
+                        subtitle = "Use device coarse location; turn off to pick a city",
+                        checked = settings.useAutoLocation,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(useAutoLocation = enabled) }
+                            if (enabled && !uiState.permissions.locationGranted) {
+                                onRequestLocationPermission()
+                            }
+                        }
+                    )
 
-                    uiState.citySearchResults.forEach { city ->
+                    if (!settings.useAutoLocation) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GlowTokens.Ink.copy(alpha = 0.09f))
-                                .clickable { onSelectCity(city) }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                                .border(1.dp, GlowTokens.Ink.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(city.displayName, color = GlowTokens.Ink, fontSize = 12.5.sp)
-                            Text("Select", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (cityInput.isEmpty()) {
+                                    Text("Type city name (e.g. Seattle)…", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 13.sp)
+                                }
+                                BasicTextField(
+                                    value = cityInput,
+                                    onValueChange = { cityInput = it },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                                    textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 13.sp),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { onSearchCity(cityInput) }),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text(
+                                text = if (uiState.isSearchingCity) "…" else "Search",
+                                color = GlowTokens.accentText(Color(0xFF38BDF8)),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable(enabled = !uiState.isSearchingCity) { onSearchCity(cityInput) }
+                                    .padding(start = 10.dp)
+                            )
+                        }
+
+                        if (uiState.citySearchError != null) {
+                            Text(
+                                text = uiState.citySearchError,
+                                color = GlowTokens.accentText(Color(0xFFFCA5A5)),
+                                fontSize = 11.5.sp
+                            )
+                        } else if (uiState.citySearchPerformed && !uiState.isSearchingCity && uiState.citySearchResults.isEmpty()) {
+                            Text(
+                                text = "No matching cities found.",
+                                color = GlowTokens.Ink.copy(alpha = 0.65f),
+                                fontSize = 11.5.sp
+                            )
+                        }
+
+                        uiState.citySearchResults.forEach { city ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlowTokens.Ink.copy(alpha = 0.09f))
+                                    .clickable { onSelectCity(city) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(city.displayName, color = GlowTokens.Ink, fontSize = 12.5.sp)
+                                Text("Select", color = GlowTokens.accentText(Color(0xFF38BDF8)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.14f))
-
-                SectionHeader("PIXEL 10 PRO PERMISSIONS & SETUP")
-
-                PermissionRow(
-                    title = "Default Home app",
-                    subtitle = "Make Glow Launcher your system home screen",
-                    active = uiState.permissions.isDefaultHome,
-                    onClick = onOpenDefaultHomeSettings
-                )
-                PermissionRow(
-                    title = "Location (Coarse)",
-                    subtitle = "For automatic local weather in the frosted pill",
-                    active = uiState.permissions.locationGranted,
-                    onClick = onRequestLocationPermission
-                )
-                PermissionRow(
-                    title = "Notification Access",
-                    subtitle = "Powers Unread Boost halos and Now Playing pill",
-                    active = uiState.permissions.notificationAccessEnabled,
-                    onClick = onOpenNotificationAccess
-                )
-                PermissionRow(
-                    title = "Gestures (Accessibility)",
-                    subtitle = "Swipe down for notifications and double-tap to sleep",
-                    active = uiState.permissions.accessibilityEnabled,
-                    onClick = onOpenAccessibilitySettings
-                )
-                RuntimePermissionRow(
-                    title = "Contacts (Search)",
-                    subtitle = "Find, call and text people from the app drawer search",
-                    permission = android.Manifest.permission.READ_CONTACTS
-                )
-                PermissionRow(
-                    title = "Usage Access (Optional)",
-                    subtitle = "Improves 8 Suggested apps & cross-app Return-Home Flare",
-                    active = uiState.permissions.usageAccessEnabled,
-                    onClick = onOpenUsageAccess
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF38BDF8).copy(alpha = 0.14f))
-                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenOwnAppInfo)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Sideloaded APK? Restricted setting blocked?",
-                        color = GlowTokens.Ink,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                if (page == "gestures") {
+                    ToggleRow(
+                        title = "Double-tap to sleep",
+                        subtitle = if (uiState.permissions.accessibilityEnabled) "Double-tap empty Home space to turn the screen off"
+                        else "Needs Glow's accessibility service (Permissions below)",
+                        checked = settings.doubleTapToSleep,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(doubleTapToSleep = on) } }
                     )
-                    Text(
-                        text = "Tap here to open Glow's App Info → tap ⋮ (top-right) → \"Allow restricted settings\", then return to enable Notification Access or Swipe-Down Shade.",
-                        color = GlowTokens.Ink.copy(alpha = 0.78f),
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
+                    ToggleRow(
+                        title = "Swipe down for notifications",
+                        subtitle = "Always on: swipe down anywhere on empty Home space",
+                        checked = uiState.permissions.accessibilityEnabled,
+                        onCheckedChange = { onOpenAccessibilitySettings() }
                     )
+                    ToggleRow(
+                        title = "Keyboard opens with app drawer",
+                        subtitle = "Start typing right away. Pull down at the top of the list to put the keyboard away",
+                        checked = settings.drawerAutoKeyboard,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(drawerAutoKeyboard = on) } }
+                    )
+                    ToggleRow(
+                        title = "Charging glow",
+                        subtitle = "Dock glows and fills with your battery level while plugged in",
+                        checked = settings.chargingGlow,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(chargingGlow = on) } }
+                    )
+                }
+
+                if (page == "perms") {
+                    PermissionRow(
+                        title = "Default Home app",
+                        subtitle = "Make Glow Launcher your system home screen",
+                        active = uiState.permissions.isDefaultHome,
+                        onClick = onOpenDefaultHomeSettings
+                    )
+                    PermissionRow(
+                        title = "Location (Coarse)",
+                        subtitle = "For automatic local weather in the frosted pill",
+                        active = uiState.permissions.locationGranted,
+                        onClick = onRequestLocationPermission
+                    )
+                    PermissionRow(
+                        title = "Notification Access",
+                        subtitle = "Powers Unread Boost halos and Now Playing pill",
+                        active = uiState.permissions.notificationAccessEnabled,
+                        onClick = onOpenNotificationAccess
+                    )
+                    PermissionRow(
+                        title = "Gestures (Accessibility)",
+                        subtitle = "Swipe down for notifications and double-tap to sleep",
+                        active = uiState.permissions.accessibilityEnabled,
+                        onClick = onOpenAccessibilitySettings
+                    )
+                    RuntimePermissionRow(
+                        title = "Contacts (Search)",
+                        subtitle = "Find, call and text people from the app drawer search",
+                        permission = android.Manifest.permission.READ_CONTACTS
+                    )
+                    PermissionRow(
+                        title = "Usage Access (Optional)",
+                        subtitle = "Improves 8 Suggested apps & cross-app Return-Home Flare",
+                        active = uiState.permissions.usageAccessEnabled,
+                        onClick = onOpenUsageAccess
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF38BDF8).copy(alpha = 0.14f))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenOwnAppInfo)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Sideloaded APK? Restricted setting blocked?",
+                            color = GlowTokens.Ink,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Tap here to open Glow's App Info → tap ⋮ (top-right) → \"Allow restricted settings\", then return to enable Notification Access or Swipe-Down Shade.",
+                            color = GlowTokens.Ink.copy(alpha = 0.78f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -794,4 +801,42 @@ private fun RuntimePermissionRow(title: String, subtitle: String, permission: St
         active = granted,
         onClick = { if (!granted) launcher.launch(permission) }
     )
+}
+
+private data class SettingsCategory(val key: String, val emoji: String, val title: String, val summary: String)
+
+private val SettingsCategories = listOf(
+    SettingsCategory("look", "🎨", "Look & feel", "Day and night, halos, glass, dock"),
+    SettingsCategory("pill", "✨", "Home pill", "Pill style, music, sports scores"),
+    SettingsCategory("pages", "🗂️", "Home pages", "Weather card and widget pages"),
+    SettingsCategory("catchup", "📰", "Catch Up & news", "Digest, news topics, RSS feeds"),
+    SettingsCategory("calendar", "📅", "Calendar", "Events on the pill and in Catch Up"),
+    SettingsCategory("weather", "🌤️", "Weather", "Location, city and units"),
+    SettingsCategory("gestures", "👆", "Gestures & charging", "Double-tap, swipe down, keyboard, charging glow"),
+    SettingsCategory("perms", "🔐", "Permissions & setup", "Default home, notifications, access")
+)
+
+@Composable
+private fun CategoryRow(cat: SettingsCategory, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(GlowTokens.Ink.copy(alpha = 0.06f))
+            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(GlowTokens.Ink.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center
+        ) { Text(cat.emoji, fontSize = 18.sp) }
+        Column(Modifier.weight(1f)) {
+            Text(cat.title, color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(cat.summary, color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text("›", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 22.sp)
+    }
 }

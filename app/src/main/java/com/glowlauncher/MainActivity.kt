@@ -805,6 +805,7 @@ class MainActivity : ComponentActivity() {
                         onLaunchApp = viewModel::launchApp,
                         onRenameFolder = { newName -> viewModel.renameFolder(folder.id, newName) },
                         onSetGlow = { argb -> viewModel.setFolderGlow(folder.id, argb) },
+                        onSetShape = { shape -> viewModel.setFolderShape(folder.id, shape) },
                         onRemoveAppFromFolder = { appKey, moveToGrid ->
                             viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
                         },

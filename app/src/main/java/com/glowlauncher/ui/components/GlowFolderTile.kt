@@ -1,5 +1,6 @@
 package com.glowlauncher.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
 import com.glowlauncher.ui.theme.GlowTokens
 import com.glowlauncher.ui.theme.LocalOnGlass
 import androidx.compose.ui.graphics.toArgb
@@ -57,7 +58,11 @@ fun GlowFolderTile(
         HaloIntensity.MEDIUM -> 0.62f
         HaloIntensity.VIVID -> 0.84f
     }
-    val folderShape = RoundedCornerShape(18.dp)
+    val cornerFraction = folderCornerFraction(folder.shape)
+    val folderShape = RoundedCornerShape(percent = (cornerFraction * 100).toInt())
+    // App icon images carry a little transparent margin and sit slightly high, so the folder
+    // is drawn ~5% smaller and 2dp up to line up with the icons beside it.
+    val inset = iconSize * 0.025f
 
     Column(
         modifier = modifier.padding(vertical = 2.dp),
@@ -67,6 +72,8 @@ fun GlowFolderTile(
         Box(
             modifier = Modifier
                 .size(iconSize)
+                .offset(y = (-2).dp)
+                .padding(inset)
                 .drawWithCache {
                     // Same blurred halo as app icons, shaped like the folder (a plain gradient
                     // was hidden under the folder's own glass).
@@ -81,7 +88,7 @@ fun GlowFolderTile(
                         color = glowColor.copy(alpha = (haloAlpha + 0.2f).coerceAtMost(1f)).toArgb()
                     }
                     val spread = 4.dp.toPx()
-                    val corner = 18.dp.toPx()
+                    val corner = size.minDimension * cornerFraction
                     onDrawBehind {
                         drawIntoCanvas { canvas ->
                             canvas.nativeCanvas.drawRoundRect(-spread, -spread, size.width + spread, size.height + spread, corner + spread, corner + spread, outerPaint)
@@ -93,7 +100,7 @@ fun GlowFolderTile(
         ) {
             Box(
                 modifier = Modifier
-                    .size(iconSize)
+                    .fillMaxSize()
                     .clip(folderShape)
                     .background(
                         Brush.verticalGradient(
@@ -186,4 +193,12 @@ fun GlowFolderTile(
             )
         )
     }
+}
+
+/** Corner radius as a fraction of the folder's size, per shape. */
+fun folderCornerFraction(shape: String): Float = when (shape) {
+    "circle" -> 0.5f
+    "squircle" -> 0.40f
+    "square" -> 0.16f
+    else -> 0.32f
 }

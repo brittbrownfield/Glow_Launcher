@@ -27,7 +27,9 @@ data class AppFolder(
     val row: Int,
     val appKeys: List<String>,
     /** Custom glow color (ARGB); null means follow the first app's color. */
-    val glowColor: Int? = null
+    val glowColor: Int? = null,
+    /** "rounded", "squircle", "circle" or "square". */
+    val shape: String = "rounded"
 )
 
 @Serializable

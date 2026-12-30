@@ -56,6 +56,7 @@ fun GlowFolderModal(
     onLaunchApp: (String) -> Unit,
     onRenameFolder: (String) -> Unit,
     onSetGlow: (Int?) -> Unit = {},
+    onSetShape: (String) -> Unit = {},
     onRemoveAppFromFolder: (String, Boolean) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onDismiss: () -> Unit
@@ -157,6 +158,27 @@ fun GlowFolderModal(
                             .background(Color(argb))
                             .border(if (selected) 2.dp else 0.dp, GlowTokens.Ink, CircleShape)
                             .clickable { onSetGlow(argb) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            // Folder shape
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("rounded", "squircle", "circle", "square").forEach { shape ->
+                    val selected = folder.shape == shape
+                    val sShape = RoundedCornerShape(percent = (folderCornerFraction(shape) * 100).toInt())
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(sShape)
+                            .background(if (selected) glowColor.copy(alpha = 0.45f) else GlowTokens.Ink.copy(alpha = 0.10f))
+                            .border(if (selected) 2.dp else 1.dp, if (selected) GlowTokens.Ink else GlowTokens.Ink.copy(alpha = 0.3f), sShape)
+                            .clickable { onSetShape(shape) }
                     )
                 }
             }

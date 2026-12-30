@@ -496,6 +496,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setFolderShape(folderId: String, shape: String) {
+        viewModelScope.launch {
+            prefsStore.updateLayout { current -> LayoutStateReducer.setFolderShape(current, folderId, shape) }
+        }
+    }
+
     fun renameFolder(folderId: String, newName: String) {
         viewModelScope.launch {
             prefsStore.updateLayout { current ->
