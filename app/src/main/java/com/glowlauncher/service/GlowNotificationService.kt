@@ -49,6 +49,7 @@ class GlowNotificationService : NotificationListenerService() {
         super.onListenerConnected()
         ensureStoreInitialized(applicationContext)
         _isConnectedFlow.value = true
+        serviceRef = java.lang.ref.WeakReference(this)
         refreshActiveNotifications()
         startMediaSessionTracking()
     }
@@ -67,10 +68,10 @@ class GlowNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        refreshUnreadCounts()
         if (sbn != null) {
             ingestStatusBarNotification(sbn)
         }
+        refreshUnreadCounts()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -91,19 +92,31 @@ class GlowNotificationService : NotificationListenerService() {
     }
 
     private fun refreshActiveNotifications() {
-        refreshUnreadCounts()
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         for (sbn in active) {
             ingestStatusBarNotification(sbn)
         }
+        refreshUnreadCounts()
     }
 
-    private fun refreshUnreadCounts() {
+    internal fun refreshUnreadCounts() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val ranking = runCatching { currentRanking }.getOrNull()
+        val items = _catchUpItemsFlow.value.associateBy { it.id }
         val counts = mutableMapOf<String, Int>()
+        val r = NotificationListenerService.Ranking()
         for (sbn in active) {
             if (!isEligibleNotification(sbn)) continue
             val pkg = sbn.packageName ?: continue
+            // Badges match Catch Up: skip silent/minimized notifications, apps with dots
+            // turned off, and anything read, dismissed or treated as noise in Catch Up.
+            if (ranking != null && ranking.getRanking(sbn.key, r)) {
+                if (!r.canShowBadge() || r.isAmbient || r.importance <= android.app.NotificationManager.IMPORTANCE_LOW) continue
+            }
+            val id = "${sbn.key ?: "${pkg}_${sbn.id}"}_${sbn.postTime}"
+            if (isDismissed(id)) continue
+            val item = items[id]
+            if (item != null && (item.isCaughtUp || item.isNoise)) continue
             counts[pkg] = (counts[pkg] ?: 0) + 1
         }
         _unreadCountsFlow.value = counts
@@ -391,6 +404,7 @@ class GlowNotificationService : NotificationListenerService() {
 
         @Volatile
         private var currentControllerRef: MediaController? = null
+        private var serviceRef: java.lang.ref.WeakReference<GlowNotificationService>? = null
 
         @Volatile
         private var digestStoreRef: CatchUpDigestStore? = null
@@ -410,6 +424,8 @@ class GlowNotificationService : NotificationListenerService() {
 
         private fun requestPersist() {
             persistTrigger.trySend(Unit)
+            // Read / dismissed changes clear the matching badges right away.
+            serviceRef?.get()?.let { svc -> runCatching { svc.refreshUnreadCounts() } }
         }
 
         // Items removed from Catch Up, so re-reading the shade doesn't bring them back.
