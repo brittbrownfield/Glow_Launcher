@@ -1,5 +1,16 @@
 package com.glowlauncher.ui.drawer
 
+import com.glowlauncher.ui.theme.GlowTheme
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.rememberUpdatedState
@@ -410,29 +421,50 @@ fun AllAppsOverlay(
                     )
                 }
 
-                // Sleek Frosted Search Pill
+                // Frosted search pill: bright glass that lights up in the drawer's glow while typing.
+                var searchFocused by remember { mutableStateOf(false) }
+                val searchLit by animateFloatAsState(if (searchFocused || isSearching) 1f else 0f, tween(260), label = "searchLit")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .drawBehind {
+                            if (searchLit > 0.01f) {
+                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    maskFilter = android.graphics.BlurMaskFilter(16.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    color = baseBorderGlow.copy(alpha = 0.45f * searchLit).toArgb()
+                                }
+                                val r = size.height / 2f
+                                drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
+                            }
+                        }
                         .clip(CircleShape)
-                        .background(GlowTokens.Ink.copy(alpha = 0.12f))
-                        .border(1.dp, GlowTokens.Ink.copy(alpha = 0.28f), CircleShape)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .background(if (GlowTheme.isDay) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.12f))
+                        .border(
+                            1.5.dp,
+                            Brush.horizontalGradient(
+                                listOf(
+                                    baseBorderGlow.copy(alpha = 0.15f + 0.6f * searchLit),
+                                    Color.White.copy(alpha = if (GlowTheme.isDay) 0.9f else 0.35f)
+                                )
+                            ),
+                            CircleShape
+                        )
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search apps",
-                        tint = GlowTokens.Ink.copy(alpha = 0.72f),
-                        modifier = Modifier.size(19.dp)
+                        tint = androidx.compose.ui.graphics.lerp(GlowTokens.Ink.copy(alpha = 0.6f), GlowTokens.accentText(baseBorderGlow), searchLit),
+                        modifier = Modifier.size(20.dp)
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
-                                text = "Search",
-                                color = GlowTokens.Ink.copy(alpha = 0.56f),
-                                fontSize = 15.sp
+                                text = "Search apps, contacts, web",
+                                color = GlowTokens.Ink.copy(alpha = 0.48f),
+                                fontSize = 15.5.sp
                             )
                         }
                         BasicTextField(
@@ -456,6 +488,7 @@ fun AllAppsOverlay(
                             // pops up over the home screen.
                             enabled = isOpen,
                             modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                                .onFocusChanged { searchFocused = it.isFocused }
                         )
                     }
                     if (isSearching) {
@@ -485,7 +518,21 @@ fun AllAppsOverlay(
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(end = if (showScrubber) 26.dp else 0.dp)
+                        .padding(end = if (showScrubber) 30.dp else 0.dp)
+                        // Rows scrolling up under the search bar fade out instead of leaving
+                        // bare labels behind.
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    (28.dp.toPx() / size.height).coerceIn(0f, 1f) to Color.Black,
+                                    startY = 0f, endY = size.height
+                                ),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                            )
+                        }
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -521,7 +568,7 @@ fun AllAppsOverlay(
                                 glowColor = glowColor,
                                 unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
                                 unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                                showPinDot = app.key in uiState.pinnedKeys,
+                                showPinDot = false,
                                 isHighlighted = false,
                                 iconSize = 64.dp,
                                 labelFontSize = 12.sp,
@@ -606,7 +653,7 @@ fun AllAppsOverlay(
                                 glowColor = glowColor,
                                 unreadCount = uiState.unreadCountsByPackage[app.packageName] ?: 0,
                                 unreadBoostEnabled = uiState.settings.unreadBoostEnabled,
-                                showPinDot = app.key in uiState.pinnedKeys,
+                                showPinDot = false,
                                 isHighlighted = topMatchKey == app.key,
                                 iconSize = 54.dp,
                                 labelFontSize = 11.5.sp,
@@ -850,7 +897,7 @@ private fun AlphabetScrubberRail(
         // Floating glowing letter bubble while scrubbing along the alphabet rail
         if (activeScrub != null) {
             val activeIdx = letters.indexOf(activeScrub).coerceAtLeast(0)
-            val bubbleSizeDp = 50.dp
+            val bubbleSizeDp = 56.dp
             val bubbleSizePx = with(density) { bubbleSizeDp.roundToPx() }
             val rightMarginPx = with(density) { 34.dp.roundToPx() }
             val centerY = ((activeIdx + 0.5f) / letters.size.coerceAtLeast(1)) * railHeightPx
@@ -863,15 +910,22 @@ private fun AlphabetScrubberRail(
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(-rightMarginPx, topYPx) }
                     .size(bubbleSizeDp)
+                    .drawBehind {
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            maskFilter = android.graphics.BlurMaskFilter(16.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                            color = accentColorProvider().copy(alpha = 0.7f).toArgb()
+                        }
+                        drawIntoCanvas { it.nativeCanvas.drawCircle(center.x, center.y, size.minDimension / 2f, paint) }
+                    }
                     .clip(CircleShape)
-                    .background(GlowTokens.SheetMid)
-                    .border(1.5.dp, accentColorProvider().copy(alpha = 0.92f), CircleShape),
+                    .background(Brush.verticalGradient(listOf(accentColorProvider(), accentColorProvider().copy(alpha = 0.75f))))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = activeScrub.toString(),
-                    color = GlowTokens.Ink,
-                    fontSize = 22.sp,
+                    color = Color.White,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -881,9 +935,13 @@ private fun AlphabetScrubberRail(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .width(24.dp)
+                .width(26.dp)
                 .fillMaxHeight()
                 .padding(bottom = 12.dp)
+                // Slim glass capsule behind the letters.
+                .clip(CircleShape)
+                .background(if (GlowTheme.isDay) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f))
+                .padding(vertical = 8.dp)
                 .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
                 .pointerInput(letters, letterIndexMap, alphaStartOffset) {
                     awaitEachGesture {
@@ -914,20 +972,40 @@ private fun AlphabetScrubberRail(
         ) {
             letters.forEach { letter ->
                 val isSelected = highlightedLetter == letter
+                val accent = accentColorProvider()
+                // While scrubbing, letters near the finger swell a little.
+                val dist = activeScrub?.let { kotlin.math.abs(letters.indexOf(it) - letters.indexOf(letter)) } ?: 99
+                val swell by animateFloatAsState(
+                    when { activeScrub == null -> 1f; dist == 0 -> 1.35f; dist == 1 -> 1.18f; dist == 2 -> 1.07f; else -> 1f },
+                    tween(120), label = "swell"
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) GlowTokens.Ink else Color.Transparent),
+                        .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
+                    if (isSelected) {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .drawBehind {
+                                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                        maskFilter = android.graphics.BlurMaskFilter(7.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                        color = accent.copy(alpha = 0.85f).toArgb()
+                                    }
+                                    drawIntoCanvas { it.nativeCanvas.drawCircle(center.x, center.y, size.minDimension / 2f, paint) }
+                                }
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                    }
                     Text(
                         text = letter.toString(),
-                        color = if (isSelected) GlowTokens.InkInverse else GlowTokens.Ink.copy(alpha = 0.56f),
-                        fontSize = if (isSelected) 10.sp else 9.sp,
-                        fontWeight = FontWeight.Bold
+                        color = if (isSelected) Color.White else GlowTokens.Ink.copy(alpha = if (dist <= 2) 0.85f else 0.5f),
+                        fontSize = 9.5.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        modifier = Modifier.graphicsLayer { scaleX = swell; scaleY = swell }
                     )
                 }
             }

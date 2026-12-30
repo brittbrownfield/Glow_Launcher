@@ -458,15 +458,14 @@ class MainActivity : ComponentActivity() {
                 themeTick++
             }
         }
-        val themeIsDay = remember(uiState.settings.themeMode, uiState.weather.snapshot, themeTick) {
+        val systemDark = (androidx.compose.ui.platform.LocalConfiguration.current.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val themeIsDay = remember(uiState.settings.themeMode, systemDark, themeTick) {
             when (uiState.settings.themeMode) {
                 "day" -> true
                 "night" -> false
-                else -> {
-                    val snap = uiState.weather.snapshot
-                    if (snap != null && System.currentTimeMillis() - snap.fetchedAtMs < 75L * 60_000L) !snap.isNight
-                    else java.time.LocalTime.now().hour in 7..18
-                }
+                // Auto follows the phone's own dark theme (including its sunset schedule).
+                else -> !systemDark
             }
         }
         SideEffect { com.glowlauncher.ui.theme.GlowTheme.isDay = themeIsDay }

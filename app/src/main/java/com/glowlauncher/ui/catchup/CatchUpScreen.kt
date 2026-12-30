@@ -388,7 +388,7 @@ fun CatchUpScreen(
                 }
 
                 if (visibleNotifications.isNotEmpty()) {
-                    item(key = "section_messages") {
+                    if (notificationGroups.isNotEmpty()) item(key = "section_messages") {
                         Text(
                             text = when (selectedCategory) {
                                 CatchUpCategory.WORK -> "WORK & EMAIL"
@@ -875,7 +875,7 @@ private fun buildSummaryLine(work: Int, social: Int, other: Int): String {
         if (social > 0) add("$social Social")
         if (other > 0) add("$other Other")
     }
-    return if (parts.isEmpty()) "All caught up · Live news ready" else parts.joinToString(" · ")
+    return if (parts.isEmpty()) "All caught up" else parts.joinToString(" · ")
 }
 
 /** Two slim card edges peeking out under the top card, so a group reads as a stack. */

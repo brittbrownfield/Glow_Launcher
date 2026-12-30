@@ -156,11 +156,11 @@ fun GlowSettingsOverlay(
                 if (page == "look") {
                     SectionHeader("APPEARANCE")
                     Text(
-                        "Day uses lighter glass with dark text. Auto switches at sunrise and sunset.",
+                        "Day uses lighter glass with dark text. Match phone follows your phone's Dark theme, including its sunset schedule.",
                         color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("auto" to "Auto", "day" to "Day", "night" to "Night").forEach { (value, label) ->
+                        listOf("auto" to "Match phone", "day" to "Day", "night" to "Night").forEach { (value, label) ->
                             val selected = settings.themeMode == value
                             Box(
                                 modifier = Modifier
