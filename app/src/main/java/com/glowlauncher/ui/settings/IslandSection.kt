@@ -77,6 +77,13 @@ internal fun IslandSection(
         )
     }
 
+    ToggleRow(
+        title = "Keep island visible",
+        subtitle = "Plain black island when nothing is going on. Turn off to hide it until something happens",
+        checked = island.keepVisible,
+        onCheckedChange = { on -> update { it.copy(keepVisible = on) } }
+    )
+
     Divider()
     SectionHeader("TRY IT")
     @OptIn(ExperimentalLayoutApi::class)

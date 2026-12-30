@@ -14,6 +14,8 @@ enum class IslandWhere {
 @Serializable
 data class IslandSettings(
     val enabled: Boolean = false,
+    /** Keep a plain black island around the camera even when there's nothing to show. */
+    val keepVisible: Boolean = true,
     val musicWhere: IslandWhere = IslandWhere.AUTO,
     val chargingWhere: IslandWhere = IslandWhere.AUTO,
     val notifications: Boolean = true,

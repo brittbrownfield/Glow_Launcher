@@ -25,6 +25,7 @@ import com.glowlauncher.domain.IslandScene
 import com.glowlauncher.domain.ScoreWatcher
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.IncomingAlert
+import com.glowlauncher.model.IslandSettings
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.model.TeamGame
 import com.glowlauncher.model.WaitingAlert
@@ -405,6 +406,10 @@ class IslandController(private val service: AccessibilityService) {
             return light(IslandPolicy.alertColor(island, alert.packageName, alert.isMessage, glow))
         }
         if (!window.isPortrait) return null
+        return activeVisual(island) ?: if (island.keepVisible) IslandVisual.Resting else null
+    }
+
+    private fun activeVisual(island: IslandSettings): IslandVisual? {
         current?.takeIf { it.allowed(scene) }?.let { return it.visual }
 
         val np = music ?: return null

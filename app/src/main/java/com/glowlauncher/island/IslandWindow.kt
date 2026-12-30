@@ -50,7 +50,8 @@ class IslandWindow(
             if (!viewAdded) return
         }
         view.show(visual, geometry)
-        val touchable = visual != null && visual !is IslandVisual.Light && visual !is IslandVisual.Outline
+        val touchable = visual != null && visual !is IslandVisual.Light &&
+            visual !is IslandVisual.Outline && visual !is IslandVisual.Resting
         if (touchable) placeTouch(view.targetBounds()) else removeTouch()
     }
 

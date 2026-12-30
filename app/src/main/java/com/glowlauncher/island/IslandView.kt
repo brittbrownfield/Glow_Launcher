@@ -40,6 +40,8 @@ class IslandView(context: Context) : View(context) {
     private var contentAlpha = 0f
     private var shapeAlpha = 0f
     private var glowLevel = 0f
+    /** Kept while the island settles back to resting, so its light fades out in its own color. */
+    private var lastGlow = 0
     private var shapeAnimator: ValueAnimator? = null
     private var glowAnimator: ValueAnimator? = null
     private var isClosing = false
@@ -116,6 +118,7 @@ class IslandView(context: Context) : View(context) {
             contentAlpha = 0f
         }
         visual = next
+        if (next !is IslandVisual.Resting) lastGlow = next.glow
         layoutFor(next, geo, target)
         // A new playback position redraws in place; only a real change of shape animates.
         val settled = sameKind && rect == target && contentAlpha >= 1f
@@ -196,6 +199,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Charging -> floatArrayOf(glowLevel, 0.9f, 0.4f)
             is IslandVisual.Music -> floatArrayOf(glowLevel, 0.3f)
             is IslandVisual.Outline -> floatArrayOf(glowLevel, 0.8f)
+            is IslandVisual.Resting -> floatArrayOf(glowLevel, 0f)
             is IslandVisual.Light -> return
         }
         glowAnimator = ValueAnimator.ofFloat(*steps).apply {
@@ -224,7 +228,9 @@ class IslandView(context: Context) : View(context) {
         val h = g.compactHeight
         val cam = g.camera.width()
         when (v) {
-            is IslandVisual.Light -> place(g, h * 2.3f, h, out).also { out.offset(v.shiftX, v.shiftY) }
+            // Narrow enough to stay clear of the status bar icons on either side.
+            is IslandVisual.Resting -> place(g, h * 2.1f, h, out)
+            is IslandVisual.Light -> place(g, h * 2.1f, h, out).also { out.offset(v.shiftX, v.shiftY) }
             is IslandVisual.Outline -> place(g, cam + 2 * (h + 8 * dp), h, out)
             is IslandVisual.Charging -> {
                 bold.textSize = 13f * dp
@@ -262,13 +268,13 @@ class IslandView(context: Context) : View(context) {
         if (glowLevel > 0.01f) {
             glowPaint.maskFilter = glowBlur
             glowPaint.strokeWidth = (5f + 7f * glowLevel) * dp
-            glowPaint.color = withAlpha(v.glow, glowLevel * 0.95f * shapeAlpha)
+            glowPaint.color = withAlpha(lastGlow, glowLevel * 0.95f * shapeAlpha)
             canvas.drawRoundRect(rect, radius, radius, glowPaint)
         }
         fill.alpha = (255 * shapeAlpha).toInt()
         canvas.drawRoundRect(rect, radius, radius, fill)
         rim.strokeWidth = 1.4f * dp
-        rim.color = withAlpha(v.glow, (0.25f + 0.7f * glowLevel).coerceAtMost(1f) * shapeAlpha * min(1f, glowLevel * 4f))
+        rim.color = withAlpha(lastGlow, (0.25f + 0.7f * glowLevel).coerceAtMost(1f) * shapeAlpha * min(1f, glowLevel * 4f))
         canvas.drawRoundRect(rect, radius, radius, rim)
 
         if (contentAlpha <= 0.01f) return
@@ -281,7 +287,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Score -> drawScore(canvas, v, g)
             is IslandVisual.Message -> drawMessage(canvas, v, g)
             is IslandVisual.Music -> if (v.expanded) drawPlayer(canvas, v, g) else drawMiniPlayer(canvas, v, g)
-            is IslandVisual.Outline, is IslandVisual.Light -> Unit
+            is IslandVisual.Resting, is IslandVisual.Outline, is IslandVisual.Light -> Unit
         }
         canvas.restore()
     }

@@ -13,6 +13,11 @@ sealed interface IslandVisual {
     data class Message(val title: String, val body: String, val icon: Bitmap?, override val glow: Int) : IslandVisual
     data class Score(val left: String, val right: String, override val glow: Int) : IslandVisual
 
+    /** Nothing to say: a small, plain black island with no glow. */
+    data object Resting : IslandVisual {
+        override val glow: Int = 0
+    }
+
     /** Outline used while the position sliders move. */
     data class Outline(override val glow: Int) : IslandVisual
 
