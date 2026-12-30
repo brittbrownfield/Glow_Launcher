@@ -362,9 +362,28 @@ fun AllAppsOverlay(
         }
     }
 
+    // While the "Suggested for you" rows are still on top, the drawer takes the first
+    // suggestion's colour (so it changes with your habits); once "All apps" scrolls up to the
+    // focus line it hands over to the letter glows.
+    val inSuggestionsState = remember(isSearching, uiState.suggestedApps, alphaStartOffset, gridState) {
+        derivedStateOf {
+            if (isSearching || uiState.suggestedApps.isEmpty()) return@derivedStateOf false
+            val info = gridState.layoutInfo
+            val header = info.visibleItemsInfo.firstOrNull { it.index == alphaStartOffset - 1 }
+            val viewport = info.viewportEndOffset - info.viewportStartOffset
+            when {
+                header != null -> header.offset.y > (viewport * 0.24f)
+                else -> gridState.firstVisibleItemIndex < alphaStartOffset - 1
+            }
+        }
+    }
+
     val activeSheetGlowProvider: () -> Color = {
         if (isSearching) {
             baseBorderGlow
+        } else if (inSuggestionsState.value) {
+            val first = uiState.suggestedApps.first()
+            Color(uiState.glowColorsByKey[first.key] ?: uiState.allAppsBorderColorArgb)
         } else {
             val anchorKey = activeAnchorKeyState.value
             val argb = anchorKey?.let { uiState.glowColorsByKey[it] } ?: uiState.allAppsBorderColorArgb
