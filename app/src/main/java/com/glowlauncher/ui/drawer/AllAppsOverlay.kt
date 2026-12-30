@@ -104,6 +104,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -454,15 +455,15 @@ fun AllAppsOverlay(
                                 Brush.horizontalGradient(
                                     listOf(
                                         rimAccent,
-                                        rimAccent.copy(alpha = 0.35f),
-                                        Color.White.copy(alpha = if (GlowTheme.isDay) 0.95f else 0.30f),
-                                        rimAccent.copy(alpha = 0.55f)
+                                        rimAccent.copy(alpha = 0.55f),
+                                        rimAccent.copy(alpha = 0.40f),
+                                        rimAccent.copy(alpha = 0.85f)
                                     )
                                 )
                             )
                             .padding(1.8.dp)
                             .clip(rimShape)
-                            .background(if (GlowTheme.isDay) Color(0xFFF6F7FB).copy(alpha = 0.94f) else Color(0xFF141826).copy(alpha = 0.92f))
+                            .background(if (GlowTheme.isDay) Color.White.copy(alpha = 0.72f) else Color(0xFF141826).copy(alpha = 0.62f))
                             .padding(horizontal = 16.dp, vertical = 11.dp)
                     ) {
                         Row(
@@ -541,6 +542,14 @@ fun AllAppsOverlay(
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
+                        // Reach out over the sheet's left padding (content padded back in) so the
+                        // left column's glow isn't cut off either.
+                        .layout { measurable, constraints ->
+                            val extra = 12.dp.roundToPx()
+                            val w = constraints.maxWidth + extra
+                            val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+                        }
                         // Rows scrolling up under the search bar fade out instead of leaving
                         // bare labels behind.
                         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -560,7 +569,7 @@ fun AllAppsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     // The grid runs under the A-Z rail (padding, not a narrower grid) so the
                     // right-hand column's glow isn't cut off at the edge.
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 72.dp, end = if (showScrubber) 30.dp else 0.dp)
+                    contentPadding = PaddingValues(start = 12.dp, top = 14.dp, bottom = 72.dp, end = if (showScrubber) 30.dp else 0.dp)
                 ) {
                     if (!isSearching && uiState.suggestedApps.isNotEmpty()) {
                         item(
