@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
@@ -33,6 +34,7 @@ import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.ui.components.chargeColor
 import com.glowlauncher.ui.home.teamColor
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,7 +62,12 @@ class IslandController(private val service: AccessibilityService) {
 
     private data class AppLook(val icon: Bitmap?, val glow: Int)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** A fault in one alert shouldn't take the launcher and this service down with it. */
+    private val onFault = CoroutineExceptionHandler { _, e ->
+        Log.e("GlowIsland", "Island fault", e)
+        IslandHost.setStatus("Problem: ${e.javaClass.simpleName} ${e.message.orEmpty()}".take(140))
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + onFault)
     private val power = service.getSystemService(PowerManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val notifications = service.getSystemService(NotificationManager::class.java)
@@ -77,6 +84,7 @@ class IslandController(private val service: AccessibilityService) {
     private var interactive = power.isInteractive
     private var locked = keyguard.isKeyguardLocked
     private var usedSinceScreenOff = !locked
+    private var unlockWatch: Job? = null
     private var awaySinceMs = System.currentTimeMillis()
 
     private val queue = ArrayDeque<Moment>()
@@ -99,23 +107,11 @@ class IslandController(private val service: AccessibilityService) {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    interactive = false
                     // Glancing at the lock screen isn't reading: keep counting from the last real use.
                     if (usedSinceScreenOff) awaySinceMs = System.currentTimeMillis()
                     usedSinceScreenOff = false
-                    locked = true
                     clearMoments()
                     musicExpanded = false
-                }
-                Intent.ACTION_SCREEN_ON -> {
-                    interactive = true
-                    locked = keyguard.isKeyguardLocked
-                    if (!locked) usedSinceScreenOff = true
-                }
-                Intent.ACTION_USER_PRESENT -> {
-                    interactive = true
-                    locked = false
-                    usedSinceScreenOff = true
                 }
                 Intent.ACTION_TIME_TICK -> shiftStep++
                 Intent.ACTION_POWER_CONNECTED -> onPlugged()
@@ -182,6 +178,7 @@ class IslandController(private val service: AccessibilityService) {
         val moved = before.offsetXDp != after.offsetXDp || before.offsetYDp != after.offsetYDp ||
             before.heightAdjustDp != after.heightAdjustDp || before.maxWidthPercent != after.maxWidthPercent
         val switchedOn = !before.enabled && after.enabled
+        if (switchedOn) window.reset()
         if (!after.enabled) clearMoments()
         else if (loaded && (moved || switchedOn)) {
             clearMoments()
@@ -305,7 +302,31 @@ class IslandController(private val service: AccessibilityService) {
 
     // ---------- queue ----------
 
-    private fun canPeek() = settings.island.enabled && interactive && !locked
+    private fun canPeek(): Boolean {
+        readPhoneState()
+        return settings.island.enabled && interactive && !locked
+    }
+
+    /**
+     * Asks the phone directly instead of trusting broadcasts: with a fingerprint unlock,
+     * "unlocked" can arrive before "screen on" and while the lock screen is still going away.
+     */
+    private fun readPhoneState() {
+        interactive = power.isInteractive
+        locked = keyguard.isKeyguardLocked
+        if (interactive && !locked) usedSinceScreenOff = true
+        if (interactive && locked && unlockWatch?.isActive != true) {
+            unlockWatch = scope.launch {
+                while (interactive && locked) {
+                    delay(500L)
+                    interactive = power.isInteractive
+                    locked = keyguard.isKeyguardLocked
+                }
+                unlockWatch = null
+                render()
+            }
+        }
+    }
 
     private fun push(moment: Moment) {
         queue.addLast(moment)
@@ -391,9 +412,21 @@ class IslandController(private val service: AccessibilityService) {
     // ---------- drawing ----------
 
     private fun render() {
+        readPhoneState()
         val visual = pickVisual()
         scheduleLightTimeout(visual)
         window.show(visual, settings.island)
+        IslandHost.setStatus(
+            when {
+                !settings.island.enabled -> "Off"
+                !window.isShowing && visual != null -> "Android wouldn't let the island draw"
+                !interactive || locked -> "Phone is locked"
+                !window.isPortrait -> "Hidden while the phone is sideways"
+                visual == null -> "Hidden until something happens"
+                visual is IslandVisual.Resting -> "Running"
+                else -> "Showing something now"
+            }
+        )
     }
 
     private fun pickVisual(): IslandVisual? {

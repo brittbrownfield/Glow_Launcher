@@ -41,7 +41,7 @@ class IslandWindow(
 
     val isPortrait: Boolean get() = display?.rotation == null || display.rotation == Surface.ROTATION_0
 
-    val displayState: Int get() = display?.state ?: Display.STATE_UNKNOWN
+    val isShowing: Boolean get() = viewAdded
 
     fun show(visual: IslandVisual?, settings: IslandSettings) {
         val geometry = geometry(settings)
@@ -53,6 +53,13 @@ class IslandWindow(
         val touchable = visual != null && visual !is IslandVisual.Light &&
             visual !is IslandVisual.Outline && visual !is IslandVisual.Resting
         if (touchable) placeTouch(view.targetBounds()) else removeTouch()
+    }
+
+    /** Starts over with fresh windows on the next [show]. */
+    fun reset() {
+        removeTouch()
+        view.clear()
+        removeView()
     }
 
     fun destroy() {

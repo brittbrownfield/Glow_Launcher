@@ -16,6 +16,14 @@ object IslandHost {
     private val _scene = MutableStateFlow(IslandScene())
     val scene: StateFlow<IslandScene> = _scene.asStateFlow()
 
+    /** Why the island looks the way it does right now, for its settings page. */
+    private val _status = MutableStateFlow("")
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    fun setStatus(status: String) {
+        _status.value = status
+    }
+
     private val _previews = MutableSharedFlow<IslandPreview>(extraBufferCapacity = 4)
     val previews: SharedFlow<IslandPreview> = _previews.asSharedFlow()
 

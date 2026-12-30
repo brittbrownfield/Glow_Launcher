@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import com.glowlauncher.island.IslandPreview
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.IslandSettings
 import com.glowlauncher.model.IslandWhere
+import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.ui.home.LauncherUiState
 import com.glowlauncher.ui.theme.GlowTokens
 
@@ -67,6 +69,19 @@ internal fun IslandSection(
             active = false,
             onClick = onOpenAccessibilitySettings
         )
+    }
+    val running by GlowAccessibilityService.isEnabledFlow.collectAsState()
+    val status by IslandHost.status.collectAsState()
+    if (uiState.permissions.accessibilityEnabled && !running) {
+        // Android leaves an accessibility service stopped after a crash until it's switched again.
+        PermissionRow(
+            title = "The island has stopped",
+            subtitle = "Tap, then turn \"Glow gestures & island\" off and on again to restart it",
+            active = false,
+            onClick = onOpenAccessibilitySettings
+        )
+    } else if (running && status.isNotEmpty()) {
+        Text("Status: $status", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp)
     }
     if (!uiState.permissions.notificationAccessEnabled) {
         PermissionRow(

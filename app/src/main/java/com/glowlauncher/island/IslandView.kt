@@ -128,7 +128,8 @@ class IslandView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun clear() {
+    /** Drops everything on screen at once, without a closing animation. */
+    fun clear() {
         stopAnimators()
         isClosing = false
         visual = null
