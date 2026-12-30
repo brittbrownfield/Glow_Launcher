@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.home
 
+import androidx.compose.ui.draw.drawBehind
+import com.glowlauncher.ui.theme.GlowTheme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import com.glowlauncher.ui.widgets.CardEditOverlay
@@ -755,7 +757,7 @@ private fun AdaptiveTopHeader(
         }
         val expanded = (growStyle && current != null) || pillMusic != null
         GlowFrostedPill(
-            accentColor = current?.glow ?: musicGlow ?: weatherAccent,
+            accentColor = musicGlow ?: current?.glow ?: weatherAccent,
             cornerRadius = if (expanded) 24.dp else 999.dp,
             contentPadding = PaddingValues(horizontal = if (pillMusic != null) 18.dp else 20.dp, vertical = if (pillMusic != null) 14.dp else 11.dp),
             modifier = if (pillMusic != null) Modifier.fillMaxWidth() else Modifier
@@ -839,7 +841,7 @@ private fun AdaptiveTopHeader(
                 lastMusic?.let { np ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.padding(top = 10.dp, bottom = 12.dp).fillMaxWidth(0.5f).height(1.dp)
+                            Modifier.padding(top = 6.dp, bottom = 6.dp).fillMaxWidth(0.5f).height(0.dp)
                                 .background((musicGlow ?: GlowTokens.Ink).copy(alpha = 0.35f))
                         )
                         MusicLine(
@@ -1635,12 +1637,26 @@ private fun MusicLine(
     appLabel: String?,
     onTogglePlayPause: () -> Unit
 ) {
+    // Styled after Voice Glow's player: art-tinted wash, serif title, artist in the art's
+    // color, a thick rounded progress bar, and a pastel play button with a dark glyph.
     val context = LocalContext.current
     val art = remember(np.art) { np.art?.asImageBitmap() }
     val noRipple = remember { MutableInteractionSource() }
     val openPlayer = { GlowNotificationService.openPlayer(context, np.packageName) }
+    val pastel = androidx.compose.ui.graphics.lerp(glow, Color.White, 0.42f)
+    val deep = remember(glow) { shadeOf(glow, 0.28f) }
+    val accent = if (GlowTheme.isDay) deep else pastel
+    val sectionShape = RoundedCornerShape(20.dp)
 
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(sectionShape)
+            .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.30f), glow.copy(alpha = 0.10f), Color.Transparent)))
+            .border(1.dp, glow.copy(alpha = 0.22f), sectionShape)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1650,30 +1666,36 @@ private fun MusicLine(
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .softGlow(glow, corner = 14.dp, blur = 16.dp, alpha = 0.75f)
+                    .size(68.dp)
+                    .softGlow(glow, corner = 14.dp, blur = 18.dp, alpha = 0.7f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(glow.copy(alpha = 0.35f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    .background(glow.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
                 when {
                     art != null -> androidx.compose.foundation.Image(
                         bitmap = art, contentDescription = "Album art",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(64.dp)
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(68.dp)
                     )
-                    appIcon != null -> androidx.compose.foundation.Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(42.dp))
+                    appIcon != null -> androidx.compose.foundation.Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(44.dp))
                     else -> Text("♪", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(np.title, color = GlowTokens.Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    np.artist.ifBlank { appLabel.orEmpty() },
-                    color = GlowTokens.Ink.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    np.title, color = GlowTokens.Ink, fontSize = 20.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                if (appLabel != null && np.artist.isNotBlank()) {
-                    Text(appLabel.uppercase(), color = GlowTokens.accentText(glow), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, maxLines = 1)
+                if (np.artist.isNotBlank()) {
+                    Text(
+                        np.artist, color = accent, fontSize = 15.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (appLabel != null) {
+                    Text(appLabel, color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 11.sp, maxLines = 1)
                 }
             }
         }
@@ -1689,71 +1711,79 @@ private fun MusicLine(
             }
             val pos = if (np.isPlaying) np.positionMs + ((nowTick - np.positionAtMs) * np.speed).toLong() else np.positionMs
             val fraction = (pos.toFloat() / np.durationMs).coerceIn(0f, 1f)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .drawWithCache {
-                        val track = 4.dp.toPx()
+                    .height(18.dp)
+                    .drawBehind {
+                        val track = 6.dp.toPx()
                         val y = size.height / 2f
-                        val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                            strokeWidth = track
-                            strokeCap = android.graphics.Paint.Cap.ROUND
-                            maskFilter = android.graphics.BlurMaskFilter(6.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                            color = glow.copy(alpha = 0.9f).toArgb()
-                        }
-                        onDrawBehind {
-                            drawLine(GlowTokens.Ink.copy(alpha = 0.15f), Offset(0f, y), Offset(size.width, y), track, StrokeCap.Round)
-                            val end = (size.width * fraction).coerceAtLeast(track)
-                            drawIntoCanvas { it.nativeCanvas.drawLine(0f, y, end, y, glowPaint) }
-                            drawLine(glow, Offset(0f, y), Offset(end, y), track, StrokeCap.Round)
-                            drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(end, y))
-                        }
+                        val end = size.width * fraction
+                        drawLine(glow.copy(alpha = 0.28f), Offset(track / 2, y), Offset(size.width - track / 2, y), track, StrokeCap.Round)
+                        if (end > track / 2) drawLine(glow, Offset(track / 2, y), Offset(end, y), track, StrokeCap.Round)
+                        // Upright marker, like Voice Glow's scrubber.
+                        val w = 4.dp.toPx()
+                        val x = end.coerceIn(w / 2, size.width - w / 2)
+                        drawRoundRect(
+                            pastel,
+                            topLeft = Offset(x - w / 2, 0f),
+                            size = androidx.compose.ui.geometry.Size(w, size.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+                        )
                     }
             )
-            Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTrackTime(pos), color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 10.5.sp)
-                Text(formatTrackTime(np.durationMs), color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 10.5.sp)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTrackTime(pos), color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("−" + formatTrackTime((np.durationMs - pos).coerceAtLeast(0L)), color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
-        } else {
-            Spacer(Modifier.height(10.dp))
         }
 
         Row(
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(26.dp)
+            horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            GlowMediaButton("⏮", glow, size = 42.dp, filled = false) { GlowNotificationService.skipPrevious() }
-            GlowMediaButton(if (np.isPlaying) "❚❚" else "▶", glow, size = 56.dp, filled = true, onClick = onTogglePlayPause)
-            GlowMediaButton("⏭", glow, size = 42.dp, filled = false) { GlowNotificationService.skipNext() }
+            GlassMediaButton("⏮", size = 50.dp) { GlowNotificationService.skipPrevious() }
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .softGlow(glow, corner = 33.dp, blur = 18.dp, alpha = 0.55f)
+                    .clip(CircleShape)
+                    .background(pastel)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                    .clickable(onClick = onTogglePlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (np.isPlaying) "❚❚" else "▶", color = deep, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            }
+            GlassMediaButton("⏭", size = 50.dp) { GlowNotificationService.skipNext() }
         }
     }
 }
 
 @Composable
-private fun GlowMediaButton(glyph: String, glow: Color, size: Dp, filled: Boolean, onClick: () -> Unit) {
+private fun GlassMediaButton(glyph: String, size: Dp, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(size)
-            .softGlow(glow, corner = size / 2, blur = if (filled) 16.dp else 10.dp, alpha = if (filled) 0.85f else 0.45f)
             .clip(CircleShape)
-            .background(
-                if (filled) Brush.verticalGradient(listOf(glow.copy(alpha = 0.95f), glow.copy(alpha = 0.7f)))
-                else Brush.verticalGradient(listOf(GlowTokens.Ink.copy(alpha = 0.14f), GlowTokens.Ink.copy(alpha = 0.08f)))
-            )
-            .border(1.dp, if (filled) Color.White.copy(alpha = 0.6f) else glow.copy(alpha = 0.55f), CircleShape)
+            .background(GlowTokens.Ink.copy(alpha = 0.10f))
+            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.22f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            glyph,
-            color = if (filled) Color.White else GlowTokens.Ink,
-            fontSize = if (filled) 18.sp else 14.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Text(glyph, color = GlowTokens.Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** The same hue, much darker: glyphs on the pastel play button and day-mode accents. */
+private fun shadeOf(c: Color, value: Float): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[1] = hsv[1].coerceAtLeast(0.7f)
+    hsv[2] = value
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 /** A blurred glow behind a rounded shape, in [color]. */

@@ -41,8 +41,19 @@ class GlowWidgetHostManager private constructor(context: Context) {
     val appWidgetHost: AppWidgetHost = AppWidgetHost(appContext, HOST_ID)
     private val cachedViews = ConcurrentHashMap<Int, AppWidgetHostView>()
 
+    /** Last size each widget was told about, so it can be re-sent on return. */
+    private val lastSizes = ConcurrentHashMap<Int, android.util.SizeF>()
+
+    fun rememberSize(appWidgetId: Int, size: android.util.SizeF) { lastSizes[appWidgetId] = size }
+
     fun startListening() {
         runCatching { appWidgetHost.startListening() }
+        // An update sent while we weren't listening can be lost, leaving a widget blank until
+        // it's resized. Re-sending its size asks the app to redraw it, same as a resize does.
+        cachedViews.forEach { (id, view) ->
+            val size = lastSizes[id] ?: return@forEach
+            runCatching { view.updateAppWidgetSize(android.os.Bundle.EMPTY, listOf(size)) }
+        }
     }
 
     fun stopListening() {

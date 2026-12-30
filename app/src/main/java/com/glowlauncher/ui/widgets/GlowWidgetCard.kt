@@ -75,7 +75,9 @@ fun GlowWidgetCard(
     LaunchedEffect(widget.appWidgetId, hostView, measuredWidthDp, cardHeight) {
         if (hostView != null && measuredWidthDp > 0f) {
             runCatching {
-                hostView.updateAppWidgetSize(Bundle.EMPTY, listOf(SizeF(measuredWidthDp, cardHeight.value)))
+                val size = SizeF(measuredWidthDp, cardHeight.value)
+                hostView.updateAppWidgetSize(Bundle.EMPTY, listOf(size))
+                hostManager.rememberSize(widget.appWidgetId, size)
             }
         }
     }
