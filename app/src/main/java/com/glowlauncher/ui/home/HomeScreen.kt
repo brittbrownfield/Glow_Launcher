@@ -854,7 +854,7 @@ private fun AdaptiveTopHeader(
                         )
                         MusicLine(
                             np = np,
-                            glow = musicGlow ?: GlowTokens.AmbientDefaultAccent,
+                            glowIn = musicGlow ?: GlowTokens.AmbientDefaultAccent,
                             appIcon = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.let { iconProviderForHeader(it.key) },
                             appLabel = uiState.allApps.firstOrNull { it.packageName == np.packageName }?.label,
                             onTogglePlayPause = onTogglePlayPause,
@@ -1645,7 +1645,7 @@ private fun MediaButton(glyph: String, small: Boolean, onClick: () -> Unit) {
 @Composable
 private fun MusicLine(
     np: NowPlayingState,
-    glow: Color,
+    glowIn: Color,
     appIcon: ImageBitmap?,
     appLabel: String?,
     onTogglePlayPause: () -> Unit,
@@ -1658,6 +1658,11 @@ private fun MusicLine(
     val art = remember(np.art) { np.art?.asImageBitmap() }
     val noRipple = remember { MutableInteractionSource() }
     val openPlayer = { GlowNotificationService.openPlayer(context, np.packageName) }
+    // Black-and-white art on day glass: silver would vanish, so controls go dark slate.
+    val neutralOnDay = GlowTheme.isDay && run {
+        val hsv = FloatArray(3); android.graphics.Color.colorToHSV(glowIn.toArgb(), hsv); hsv[1] < 0.2f
+    }
+    val glow = if (neutralOnDay) Color(0xFF334155) else glowIn
     val pastel = androidx.compose.ui.graphics.lerp(glow, Color.White, 0.42f)
     val deep = remember(glow) { shadeOf(glow, 0.28f) }
     val accent = if (GlowTheme.isDay) deep else pastel
