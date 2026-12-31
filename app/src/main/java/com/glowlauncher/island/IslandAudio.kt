@@ -29,6 +29,7 @@ class IslandAudio(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onVolume: (VolumeStream, Int) -> Unit,
+    private val onRinger: () -> Unit,
     private val onDevice: (name: String, connected: Boolean, battery: Int?) -> Unit
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -44,6 +45,10 @@ class IslandAudio(
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.RINGER_MODE_CHANGED_ACTION) {
+                onRinger()
+                return
+            }
             val stream = when (intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)) {
                 AudioManager.STREAM_MUSIC -> VolumeStream.MEDIA
                 AudioManager.STREAM_RING -> VolumeStream.RING
@@ -71,7 +76,8 @@ class IslandAudio(
         deviceNames = currentNames()
         audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         context.registerReceiver(
-            volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_NOT_EXPORTED
+            volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION").apply { addAction(AudioManager.RINGER_MODE_CHANGED_ACTION) },
+            Context.RECEIVER_NOT_EXPORTED
         )
     }
 
@@ -141,6 +147,7 @@ class IslandAudio(
             val system = systemStream(stream)
             VolumeLevel(
                 stream, percent(system, audio.getStreamVolume(system)),
+                silent = audio.getStreamVolume(system) == 0,
                 locked = stream == VolumeStream.NOTIFICATION && ringMuted
             )
         }
@@ -161,6 +168,7 @@ class IslandAudio(
 
     /** Down to nothing, or back to where it was. */
     fun toggleMute(stream: VolumeStream) {
+        if (!stream.canMute) return
         val system = systemStream(stream)
         val now = audio.getStreamVolume(system)
         val min = audio.getStreamMinVolume(system)
@@ -169,6 +177,25 @@ class IslandAudio(
             min
         } else beforeMute[stream] ?: ((min + audio.getStreamMaxVolume(system)) / 2)
         runCatching { audio.setStreamVolume(system, to, 0) }
+    }
+
+    fun ringer(): Ringer = when (audio.ringerMode) {
+        AudioManager.RINGER_MODE_SILENT -> Ringer.SILENT
+        AudioManager.RINGER_MODE_VIBRATE -> Ringer.VIBRATE
+        else -> Ringer.RING
+    }
+
+    /** Switches between ringing and vibrating; false if Android wouldn't have it. */
+    fun setRinger(to: Ringer): Boolean = runCatching {
+        audio.ringerMode = if (to == Ringer.VIBRATE) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
+    }.isSuccess
+
+    /**
+     * Android's own slider, with its bell button. An app that asks for silent gets Do Not Disturb
+     * switched on instead, which would hold back alerts and the message light.
+     */
+    fun showSystemSlider() {
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
     }
 
     fun openSoundSettings() {

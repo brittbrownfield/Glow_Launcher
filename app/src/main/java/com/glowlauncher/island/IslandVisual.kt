@@ -16,7 +16,7 @@ sealed interface IslandVisual {
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
 
     /** The volume bar opened up: a slider for every kind of sound. */
-    data class Mixer(val levels: List<VolumeLevel>, override val glow: Int) : IslandVisual
+    data class Mixer(val levels: List<VolumeLevel>, val ringer: Ringer, override val glow: Int) : IslandVisual
 
     /** A Bluetooth speaker, headset or car coming or going. */
     data class Device(val name: String, val detail: String, override val glow: Int) : IslandVisual
@@ -45,11 +45,20 @@ data class IslandGeometry(
     val top: Float get() = (camera.centerY() - compactHeight / 2f).coerceAtLeast(0f)
 }
 
-enum class VolumeStream(val label: String) {
-    MEDIA("Media"), RING("Ring"), NOTIFICATION("Notifications"), ALARM("Alarm"), CALL("Calls")
+/** [canMute] is off where a stray tap could cost someone a wake-up or a call. */
+enum class VolumeStream(val label: String, val color: Int, val canMute: Boolean = true) {
+    MEDIA("Media", 0xFF38BDF8.toInt()),
+    RING("Ring", 0xFFF59E0B.toInt()),
+    NOTIFICATION("Notifications", 0xFF8B5CF6.toInt()),
+    ALARM("Alarm", 0xFF2DD4BF.toInt(), canMute = false),
+    CALL("Calls", 0xFF22C55E.toInt(), canMute = false)
 }
 
-/** [locked] when Android won't let it change right now, like notifications while the ringer is muted. */
-data class VolumeLevel(val stream: VolumeStream, val percent: Int, val locked: Boolean = false)
+/** [silent] when it makes no sound at all; some streams only go down to quiet. [locked] when Android won't let it change right now, like notifications while the ringer is muted. */
+data class VolumeLevel(val stream: VolumeStream, val percent: Int, val locked: Boolean = false, val silent: Boolean = false)
 
-enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, BODY }
+enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, RING, VIBRATE, SILENT, BODY }
+
+enum class Ringer(val label: String, val button: IslandButton) {
+    RING("Ring", IslandButton.RING), VIBRATE("Vibrate", IslandButton.VIBRATE), SILENT("Silent", IslandButton.SILENT)
+}

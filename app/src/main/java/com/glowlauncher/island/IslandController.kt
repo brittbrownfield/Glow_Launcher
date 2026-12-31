@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
@@ -76,7 +77,7 @@ class IslandController(private val service: AccessibilityService) {
     private val alarms = service.getSystemService(AlarmManager::class.java)
     private val window = IslandWindow(service, ::onTap, ::onSwipeUp, ::onSwipeDown, ::onSlide, ::onMute, ::onTouchOutside)
     private val scores = ScoreWatcher()
-    private val audio = IslandAudio(service, scope, ::onVolume, ::onDevice)
+    private val audio = IslandAudio(service, scope, ::onVolume, ::onRinger, ::onDevice)
     private val looks = mutableMapOf<String, AppLook>()
 
     private var settings = GlowSettings()
@@ -280,7 +281,7 @@ class IslandController(private val service: AccessibilityService) {
         // Notifications follow the ringer around; only the open card needs to know.
         if (stream == VolumeStream.NOTIFICATION || !canPeek() || !settings.island.volume) return
         // The bar moves in place while it's up, and cuts in front of anything else.
-        pushNow(Moment(IslandVisual.Volume(stream, percent, VOLUME_GLOW), 2_500L, { settings.island.volume }))
+        pushNow(Moment(IslandVisual.Volume(stream, percent, if (stream == VolumeStream.MEDIA) volumeGlow() else VOLUME_GLOW), 2_500L, { settings.island.volume }))
     }
 
     private fun onDevice(name: String, connected: Boolean, battery: Int?) {
@@ -355,7 +356,7 @@ class IslandController(private val service: AccessibilityService) {
                 val np = music ?: NowPlayingState("", "Song title", "Artist", isPlaying = true, positionAtMs = SystemClock.elapsedRealtime())
                 IslandVisual.Music(np, expanded = false, glow = np.artColor ?: 0xFF8B5CFF.toInt())
             }
-            IslandPreview.VOLUME -> IslandVisual.Volume(VolumeStream.MEDIA, audio.mediaPercent(), VOLUME_GLOW)
+            IslandPreview.VOLUME -> IslandVisual.Volume(VolumeStream.MEDIA, audio.mediaPercent(), volumeGlow())
             IslandPreview.BLUETOOTH -> IslandVisual.Device("Headphones", "Connected · 80% battery", BLUETOOTH_GLOW)
             IslandPreview.LIGHT -> light(island.messageColorArgb)
         }
@@ -444,10 +445,16 @@ class IslandController(private val service: AccessibilityService) {
         }
         if (moment?.visual is IslandVisual.Mixer) {
             // A near miss between sliders shouldn't shut the card; tapping outside it does.
-            if (button == IslandButton.SETTINGS) {
-                next()
-                audio.openSoundSettings()
-            } else refreshMixer()
+            when (button) {
+                IslandButton.SETTINGS -> {
+                    next()
+                    audio.openSoundSettings()
+                }
+                IslandButton.RING -> onRingerPicked(Ringer.RING)
+                IslandButton.VIBRATE -> onRingerPicked(Ringer.VIBRATE)
+                IslandButton.SILENT -> onRingerPicked(Ringer.SILENT)
+                else -> refreshMixer()
+            }
             return
         }
         if (moment != null) {
@@ -465,7 +472,7 @@ class IslandController(private val service: AccessibilityService) {
             IslandButton.PREVIOUS -> GlowNotificationService.skipPrevious()
             IslandButton.NEXT -> GlowNotificationService.skipNext()
             IslandButton.PLAY_PAUSE -> GlowNotificationService.togglePlayPause()
-            IslandButton.SETTINGS, IslandButton.BODY -> {
+            else -> {
                 musicExpanded = false
                 render()
                 GlowNotificationService.openPlayer(service, np.packageName)
@@ -483,7 +490,10 @@ class IslandController(private val service: AccessibilityService) {
 
     /** Shows the levels as they really are, and keeps the card up a while longer. */
     private fun refreshMixer() =
-        pushNow(Moment(IslandVisual.Mixer(audio.levels(), VOLUME_GLOW), 6_000L, { true }))
+        pushNow(Moment(IslandVisual.Mixer(audio.levels(), audio.ringer(), volumeGlow()), 6_000L, { true }))
+
+    /** The album's color while something plays, like the player; the launcher's blue otherwise. */
+    private fun volumeGlow(): Int = music?.takeIf { it.isPlaying }?.artColor ?: VOLUME_GLOW
 
     private fun onSlide(stream: VolumeStream, fraction: Float, finished: Boolean) {
         if (current?.visual !is IslandVisual.Mixer) return
@@ -495,6 +505,20 @@ class IslandController(private val service: AccessibilityService) {
         if (current?.visual !is IslandVisual.Mixer) return
         audio.toggleMute(stream)
         refreshMixer()
+    }
+
+    private fun onRinger() {
+        if (current?.visual is IslandVisual.Mixer) refreshMixer()
+    }
+
+    private fun onRingerPicked(to: Ringer) {
+        if (to == audio.ringer() || (to != Ringer.SILENT && audio.setRinger(to))) {
+            refreshMixer()
+            return
+        }
+        next()
+        audio.showSystemSlider()
+        Toast.makeText(service, "Tap the bell on Android's slider", Toast.LENGTH_SHORT).show()
     }
 
     private fun onTouchOutside() {

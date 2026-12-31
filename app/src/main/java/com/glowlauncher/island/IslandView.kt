@@ -21,6 +21,9 @@ import android.text.TextPaint
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import androidx.compose.ui.graphics.toArgb
+import com.glowlauncher.ui.theme.GlowTheme
+import com.glowlauncher.ui.theme.GlowTokens
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -66,11 +69,16 @@ class IslandView(context: Context) : View(context) {
     private var tintBottom = -1f
     private val soft = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowBlur = BlurMaskFilter(12f * dp, BlurMaskFilter.Blur.NORMAL)
+    private val panelBlur = BlurMaskFilter(24f * dp, BlurMaskFilter.Blur.NORMAL)
+    private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lightBlur = BlurMaskFilter(5f * dp, BlurMaskFilter.Blur.NORMAL)
     private val path = Path()
     private val shaderMatrix = Matrix()
     private var shaderFor: Bitmap? = null
     private var shader: BitmapShader? = null
+
+    /** Whether the window is blurring what's behind the open volume card. */
+    var blurredBehind = false
 
     /** Called when a closing animation has finished and there is nothing left to draw. */
     var onEmpty: (() -> Unit)? = null
@@ -213,7 +221,8 @@ class IslandView(context: Context) : View(context) {
         val steps = when (next) {
             is IslandVisual.Score -> floatArrayOf(glowLevel, 1f, 0.45f, 1f, 0.45f, 0.9f, 0.6f)
             is IslandVisual.Message, is IslandVisual.Device -> floatArrayOf(glowLevel, 1f, 0.6f)
-            is IslandVisual.Volume, is IslandVisual.Mixer -> floatArrayOf(glowLevel, 0.5f)
+            is IslandVisual.Volume -> floatArrayOf(glowLevel, 0.5f)
+            is IslandVisual.Mixer -> floatArrayOf(glowLevel, 0.9f)
             is IslandVisual.Charging -> floatArrayOf(glowLevel, 0.9f, 0.4f)
             is IslandVisual.Music -> floatArrayOf(glowLevel, 0.3f)
             is IslandVisual.Outline -> floatArrayOf(glowLevel, 0.8f)
@@ -262,7 +271,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Message -> place(g, g.maxWidth, h + (if (v.body.isEmpty()) 34 else 52) * dp, out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + 52 * dp, out)
             is IslandVisual.Volume -> placeWide(g, out)
-            is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 12f) * dp, out)
+            is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 64f) * dp, out)
             is IslandVisual.Music ->
                 if (v.expanded) place(g, g.maxWidth, h + 176 * dp, out) else placeWide(g, out)
         }
@@ -303,11 +312,21 @@ class IslandView(context: Context) : View(context) {
             glowPaint.color = withAlpha(lastGlow, glowLevel * 0.95f * shapeAlpha)
             canvas.drawRoundRect(rect, radius, radius, glowPaint)
         }
-        fill.alpha = (255 * shapeAlpha).toInt()
+        val glassy = v is IslandVisual.Mixer
+        if (glassy && glowLevel > 0.01f) {
+            // The wider bloom the launcher's panels have.
+            glowPaint.maskFilter = panelBlur
+            glowPaint.strokeWidth = 12 * dp
+            glowPaint.color = withAlpha(lastGlow, 0.56f * contentAlpha)
+            canvas.drawRoundRect(rect, radius, radius, glowPaint)
+        }
+        // Opens as the black island, then clears to glass.
+        fill.alpha = (255 * shapeAlpha * (if (glassy) 1f - contentAlpha else 1f)).toInt()
         canvas.drawRoundRect(rect, radius, radius, fill)
+        if (v is IslandVisual.Mixer) drawGlass(canvas, v, radius)
         rim.strokeWidth = 1.4f * dp
         rim.color = withAlpha(lastGlow, (0.25f + 0.7f * glowLevel).coerceAtMost(1f) * shapeAlpha * min(1f, glowLevel * 4f))
-        canvas.drawRoundRect(rect, radius, radius, rim)
+        if (!glassy) canvas.drawRoundRect(rect, radius, radius, rim)
 
         if (contentAlpha <= 0.01f) return
         canvas.save()
@@ -440,19 +459,68 @@ class IslandView(context: Context) : View(context) {
         centeredText(canvas, "${v.percent}", (g.camera.right + rect.right) / 2f - 1.5f * dp, cy, bold, Color.WHITE)
     }
 
-    private fun drawMixer(canvas: Canvas, v: IslandVisual.Mixer, g: IslandGeometry) {
-        val pastel = mix(v.glow, Color.WHITE, 0.42f)
-        // Dark enough for white text to read on the filled part.
-        val filled = mix(v.glow, Color.BLACK, 0.45f)
-        serif.textSize = 18f * dp
-        leftText(canvas, "Volume", rect.left + 22 * dp, rowCenter(g), g.camera.left - rect.left - 30 * dp, serif, Color.WHITE)
-        plain.textSize = 13f * dp
-        val link = "Settings"
-        leftText(canvas, link, rect.right - 22 * dp - plain.measureText(link) - 1f, rowCenter(g), 90 * dp, plain, pastel)
+    /** The same glass as the launcher's Settings panel, in the same colors. */
+    private fun drawGlass(canvas: Canvas, v: IslandVisual.Mixer, radius: Float) {
+        val r = rect
+        val a = contentAlpha
+        // Without blur behind it, thin glass would leave the app underneath readable through it.
+        val base = if (blurredBehind) intArrayOf(GlowTokens.OverlayTopTint.toArgb(), GlowTokens.OverlayMidTint.toArgb(), GlowTokens.OverlayBottomTint.toArgb())
+        else intArrayOf(GlowTokens.SheetTop.toArgb(), GlowTokens.SheetMid.toArgb(), GlowTokens.SheetBottom.toArgb())
+        glass.alpha = (255 * a).toInt()
+        glass.shader = LinearGradient(0f, r.top, 0f, r.bottom, base, null, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(r, radius, radius, glass)
+        glass.shader = LinearGradient(
+            0f, r.top, 0f, r.bottom,
+            intArrayOf(GlowTokens.OverlaySheenTop.toArgb(), withAlpha(v.glow, 0.14f), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(r, radius, radius, glass)
+        canvas.save()
+        path.rewind()
+        path.addRoundRect(r, radius, radius, Path.Direction.CW)
+        canvas.clipPath(path)
+        glowPaint.maskFilter = panelBlur
+        glowPaint.strokeWidth = 18 * dp
+        glowPaint.color = withAlpha(v.glow, 0.42f * a)
+        canvas.drawRoundRect(r, radius, radius, glowPaint)
+        canvas.restore()
+        rim.strokeWidth = 1.6f * dp
+        rim.color = tone(GlowTokens.OverlayRimColor.toArgb())
+        canvas.drawRoundRect(r, radius, radius, rim)
+    }
 
-        val left = rect.left + SLIDER_INSET * dp
-        val right = rect.right - SLIDER_INSET * dp
-        val half = SLIDER_HEIGHT * dp / 2f
+    private fun drawMixer(canvas: Canvas, v: IslandVisual.Mixer, g: IslandGeometry) {
+        val ink = GlowTokens.Ink.toArgb()
+        // The island itself stays put around the camera, set into the glass.
+        shape.color = withAlpha(Color.BLACK, contentAlpha)
+        val pill = g.compactHeight * 1.95f / 2f
+        canvas.drawRoundRect(g.centerX - pill, g.top, g.centerX + pill, g.top + g.compactHeight, 28 * dp, 28 * dp, shape)
+
+        val headY = rowCenter(g) + 3 * dp
+        bold.textSize = 20f * dp
+        leftText(canvas, "Volume", rect.left + 20 * dp, headY, g.centerX - pill - rect.left - 24 * dp, bold, ink)
+        bold.textSize = 13f * dp
+        val link = "Settings"
+        val linkRight = rect.right - 16 * dp
+        val linkLeft = linkRight - bold.measureText(link) - 28 * dp
+        shape.color = withAlpha(ink, 0.16f * contentAlpha)
+        canvas.drawRoundRect(linkLeft, headY - 15 * dp, linkRight, headY + 15 * dp, 15 * dp, 15 * dp, shape)
+        centeredText(canvas, link, (linkLeft + linkRight) / 2f, headY, bold, ink)
+
+        // Ring, vibrate or silent: the same chips Settings uses.
+        val chipY = ringerRow(g)
+        Ringer.entries.forEachIndexed { i, mode ->
+            val chosen = mode == v.ringer
+            val chipLeft = chipLeft(i, rect)
+            val chipRight = chipLeft + chipWidth(rect)
+            shape.color = withAlpha(ink, (if (chosen) 1f else 0.12f) * contentAlpha)
+            canvas.drawRoundRect(chipLeft, chipY - 17 * dp, chipRight, chipY + 17 * dp, 17 * dp, 17 * dp, shape)
+            bold.textSize = 13f * dp
+            centeredText(canvas, mode.label, (chipLeft + chipRight) / 2f, chipY, bold, if (chosen) GlowTokens.InkInverse.toArgb() else ink)
+        }
+
+        val left = rect.left + CARD_INSET * dp
+        val right = rect.right - CARD_INSET * dp
+        val half = CARD_HEIGHT * dp / 2f
         var moving = false
         v.levels.forEachIndexed { i, level ->
             val cy = sliderTop(g) + (i + 0.5f) * SLIDER_PITCH * dp
@@ -463,41 +531,69 @@ class IslandView(context: Context) : View(context) {
                 moving = true
             } else sliderLevels[i] = goal
 
-            shape.color = withAlpha(Color.WHITE, (if (level.locked) 0.05f else 0.11f) * contentAlpha)
-            canvas.drawRoundRect(left, cy - half, right, cy + half, half, half, shape)
-            val end = left + (right - left) * sliderLevels[i]
-            if (sliderLevels[i] > 0.005f && !level.locked) {
-                canvas.save()
-                path.rewind()
-                path.addRoundRect(left, cy - half, right, cy + half, half, half, Path.Direction.CW)
-                canvas.clipPath(path)
-                shape.color = withAlpha(filled, contentAlpha)
-                canvas.drawRect(left, cy - half, end, cy + half, shape)
-                canvas.restore()
-                // The handle, lit like the play head on the music card.
-                val x = end.coerceIn(left + 5 * dp, right - 5 * dp)
-                soft.maskFilter = glowBlur
-                soft.color = withAlpha(v.glow, 0.6f * contentAlpha)
-                canvas.drawRoundRect(x - 2 * dp, cy - half, x + 2 * dp, cy + half, 2 * dp, 2 * dp, soft)
-                shape.color = withAlpha(pastel, contentAlpha)
-                canvas.drawRoundRect(x - 2 * dp, cy - half - 1 * dp, x + 2 * dp, cy + half + 1 * dp, 2 * dp, 2 * dp, shape)
-            }
-            val ink = if (level.locked) 0x73FFFFFF else Color.WHITE
-            drawVolumeIcon(canvas, level.stream, level.percent == 0 || level.locked, left + 23 * dp, cy, if (level.locked) 0.45f else 1f)
-            bold.textSize = 14f * dp
-            leftText(canvas, level.stream.label, left + 44 * dp, cy, 130 * dp, bold, ink)
+            // A thin-edged row, as in Settings.
+            val fade = if (level.locked) 0.45f else 1f
+            shape.color = withAlpha(ink, 0.06f * contentAlpha)
+            canvas.drawRoundRect(left, cy - half, right, cy + half, 16 * dp, 16 * dp, shape)
+            line.strokeWidth = 1 * dp
+            line.color = withAlpha(ink, 0.10f * contentAlpha)
+            canvas.drawRoundRect(left, cy - half, right, cy + half, 16 * dp, 16 * dp, line)
+
+            val color = if (level.stream == VolumeStream.MEDIA) v.glow else level.stream.color
+            val iconX = left + 27 * dp
+            soft.maskFilter = glowBlur
+            soft.color = withAlpha(color, 0.75f * fade * contentAlpha)
+            canvas.drawCircle(iconX, cy, 11 * dp, soft)
+            canvas.save()
+            canvas.scale(1.2f, 1.2f, iconX, cy)
+            drawVolumeIcon(canvas, level.stream, level.silent || level.locked, iconX, cy, fade, outline = true, ink = ink)
+            canvas.restore()
+
+            val textY = cy - 10 * dp
+            val start = target.left + TRACK_LEFT * dp
+            val stop = target.right - TRACK_RIGHT * dp
+            bold.textSize = 14.5f * dp
+            leftText(canvas, level.stream.label, start - 2 * dp, textY, 130 * dp, bold, withAlpha(ink, fade))
             val note = when {
                 level.locked -> "Ringer is muted"
-                level.percent == 0 -> "Muted"
-                else -> "${level.percent}"
+                level.silent && level.stream == VolumeStream.RING && v.ringer != Ringer.RING -> v.ringer.label
+                level.silent -> "Muted"
+                level.percent == 0 -> "Lowest"
+                else -> "${level.percent}%"
             }
-            plain.textSize = 13f * dp
-            leftText(canvas, note, right - 16 * dp - plain.measureText(note) - 1f, cy, 130 * dp, plain, if (level.locked) ink else 0xE6FFFFFF.toInt())
+            plain.textSize = 12.5f * dp
+            leftText(canvas, note, stop - plain.measureText(note) - 1f, textY, 130 * dp, plain, withAlpha(ink, 0.65f * fade))
+
+            // The track is the player's: a colored line, a pale marker, and the rest faint.
+            val y = cy + 11 * dp
+            val end = start + (stop - start) * sliderLevels[i]
+            line.strokeWidth = 4 * dp
+            line.color = withAlpha(ink, 0.16f * fade * contentAlpha)
+            canvas.drawLine(end, y, stop, y, line)
+            if (level.locked) return@forEachIndexed
+            if (end - start > 1f) {
+                soft.color = withAlpha(color, 0.5f * contentAlpha)
+                canvas.drawRoundRect(start, y - 2 * dp, end, y + 2 * dp, 2 * dp, 2 * dp, soft)
+                line.strokeWidth = 5 * dp
+                line.color = withAlpha(color, contentAlpha)
+                canvas.drawLine(start, y, end, y, line)
+            }
+            shape.color = withAlpha(if (GlowTheme.isDay) mix(color, Color.BLACK, 0.25f) else mix(color, Color.WHITE, 0.55f), contentAlpha)
+            canvas.drawRoundRect(end - 2.5f * dp, y - 8 * dp, end + 2.5f * dp, y + 8 * dp, 2.5f * dp, 2.5f * dp, shape)
         }
         if (moving) postInvalidateOnAnimation()
     }
 
-    private fun sliderTop(g: IslandGeometry) = g.top + g.compactHeight + 2 * dp
+    /** [color] with its own transparency, faded along with the content. */
+    private fun tone(color: Int) = withAlpha(color, Color.alpha(color) / 255f * contentAlpha)
+
+    private fun sliderTop(g: IslandGeometry) = g.top + g.compactHeight + 54 * dp
+
+    private fun ringerRow(g: IslandGeometry) = g.top + g.compactHeight + 29 * dp
+
+    private fun chipWidth(card: RectF) = (card.width() - (2 * CARD_INSET + 16f) * dp) / 3f
+
+    private fun chipLeft(i: Int, card: RectF) = card.left + CARD_INSET * dp + i * (chipWidth(card) + 8 * dp)
 
     /** The slider under a touch on the open volume card, if any. */
     fun sliderAt(x: Float, y: Float): VolumeStream? {
@@ -508,14 +604,18 @@ class IslandView(context: Context) : View(context) {
     }
 
     fun sliderFraction(x: Float): Float {
-        val left = target.left + SLIDER_INSET * dp
-        return ((x - left) / (target.width() - 2 * SLIDER_INSET * dp)).coerceIn(0f, 1f)
+        val start = target.left + TRACK_LEFT * dp
+        return ((x - start) / (target.right - TRACK_RIGHT * dp - start)).coerceIn(0f, 1f)
     }
 
-    fun isSliderIcon(x: Float): Boolean = x < target.left + (SLIDER_INSET + 40f) * dp
+    fun isSliderIcon(x: Float): Boolean = x < target.left + (TRACK_LEFT - 8f) * dp
 
-    private fun drawVolumeIcon(canvas: Canvas, stream: VolumeStream, muted: Boolean, cx: Float, cy: Float, alpha: Float = 1f) {
-        val white = withAlpha(Color.WHITE, contentAlpha * alpha)
+    private fun drawVolumeIcon(
+        canvas: Canvas, stream: VolumeStream, muted: Boolean, cx: Float, cy: Float,
+        alpha: Float = 1f, outline: Boolean = false, ink: Int = Color.WHITE
+    ) {
+        val body = if (outline) line else shape
+        val white = withAlpha(ink, contentAlpha * alpha)
         shape.color = white
         line.color = white
         line.strokeWidth = 1.8f * dp
@@ -532,14 +632,21 @@ class IslandView(context: Context) : View(context) {
                 line.strokeWidth = 1.8f * dp
             }
             VolumeStream.NOTIFICATION -> {
-                // A speech bubble.
-                canvas.drawRoundRect(cx - 7.5f * dp, cy - 6.5f * dp, cx + 7.5f * dp, cy + 4 * dp, 2.5f * dp, 2.5f * dp, shape)
+                // A speech bubble, tail and all in one outline.
                 path.rewind()
-                path.moveTo(cx - 5 * dp, cy + 3 * dp)
+                path.moveTo(cx - 5 * dp, cy - 6.5f * dp)
+                path.lineTo(cx + 5 * dp, cy - 6.5f * dp)
+                path.quadTo(cx + 7.5f * dp, cy - 6.5f * dp, cx + 7.5f * dp, cy - 4 * dp)
+                path.lineTo(cx + 7.5f * dp, cy + 1.5f * dp)
+                path.quadTo(cx + 7.5f * dp, cy + 4 * dp, cx + 5 * dp, cy + 4 * dp)
+                path.lineTo(cx - 1 * dp, cy + 4 * dp)
                 path.lineTo(cx - 5 * dp, cy + 7.5f * dp)
-                path.lineTo(cx, cy + 3 * dp)
+                path.lineTo(cx - 5 * dp, cy + 4 * dp)
+                path.quadTo(cx - 7.5f * dp, cy + 4 * dp, cx - 7.5f * dp, cy + 1.5f * dp)
+                path.lineTo(cx - 7.5f * dp, cy - 4 * dp)
+                path.quadTo(cx - 7.5f * dp, cy - 6.5f * dp, cx - 5 * dp, cy - 6.5f * dp)
                 path.close()
-                canvas.drawPath(path, shape)
+                canvas.drawPath(path, body)
             }
             VolumeStream.MEDIA -> {
                 path.rewind()
@@ -550,7 +657,7 @@ class IslandView(context: Context) : View(context) {
                 path.lineTo(cx - 4.5f * dp, cy + 2.8f * dp)
                 path.lineTo(cx - 8 * dp, cy + 2.8f * dp)
                 path.close()
-                canvas.drawPath(path, shape)
+                canvas.drawPath(path, body)
                 if (!muted) {
                     canvas.drawArc(cx - 3.5f * dp, cy - 3.5f * dp, cx + 3.5f * dp, cy + 3.5f * dp, -50f, 100f, false, line)
                     canvas.drawArc(cx - 7 * dp, cy - 7 * dp, cx + 7 * dp, cy + 7 * dp, -50f, 100f, false, line)
@@ -564,7 +671,7 @@ class IslandView(context: Context) : View(context) {
                 path.quadTo(cx + 4.5f * dp, cy - 7 * dp, cx + 4.5f * dp, cy - 2 * dp)
                 path.quadTo(cx + 4.5f * dp, cy + 2 * dp, cx + 6 * dp, cy + 4 * dp)
                 path.close()
-                canvas.drawPath(path, shape)
+                canvas.drawPath(path, body)
                 canvas.drawCircle(cx, cy + 6 * dp, 1.7f * dp, shape)
             }
             VolumeStream.ALARM -> {
@@ -775,7 +882,9 @@ class IslandView(context: Context) : View(context) {
     fun buttonAt(x: Float, y: Float): IslandButton {
         val g = geometry ?: return IslandButton.BODY
         if (visual is IslandVisual.Mixer) {
-            return if (x > g.camera.right && y < sliderTop(g)) IslandButton.SETTINGS else IslandButton.BODY
+            if (y >= sliderTop(g)) return IslandButton.BODY
+            if (y < ringerRow(g) - 22 * dp) return if (x > g.camera.right) IslandButton.SETTINGS else IslandButton.BODY
+            return Ringer.entries.lastOrNull { x >= chipLeft(it.ordinal, target) }?.button ?: IslandButton.BODY
         }
         val v = visual as? IslandVisual.Music ?: return IslandButton.BODY
         if (!v.expanded || y < buttonRowY(g) - 30 * dp) return IslandButton.BODY
@@ -796,9 +905,12 @@ class IslandView(context: Context) : View(context) {
     private companion object {
         const val BUTTON_GAP = 72f
         /** The open volume card's sliders, in dp. */
-        const val SLIDER_PITCH = 48f
-        const val SLIDER_HEIGHT = 40f
-        const val SLIDER_INSET = 14f
+        const val SLIDER_PITCH = 60f
+        const val CARD_HEIGHT = 52f
+        const val CARD_INSET = 14f
+        /** Where a slider's track starts and stops, from the card's edges. */
+        const val TRACK_LEFT = 68f
+        const val TRACK_RIGHT = 30f
         /** Album art on the open card, in dp. */
         const val ART = 72f
     }

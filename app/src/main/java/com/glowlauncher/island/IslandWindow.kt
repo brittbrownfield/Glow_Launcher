@@ -38,6 +38,7 @@ class IslandWindow(
     private var viewAdded = false
     private var touchAdded = false
     private val touchBounds = RectF()
+    private var frosted = false
 
     init {
         view.onEmpty = { removeView() }
@@ -53,6 +54,7 @@ class IslandWindow(
             viewAdded = runCatching { windowManager.addView(view, drawParams()) }.isSuccess
             if (!viewAdded) return
         }
+        frost(visual is IslandVisual.Mixer)
         view.show(visual, geometry)
         val touchable = visual != null && visual !is IslandVisual.Light &&
             visual !is IslandVisual.Outline && visual !is IslandVisual.Resting
@@ -74,8 +76,28 @@ class IslandWindow(
     private fun removeView() {
         if (!viewAdded) return
         viewAdded = false
+        frosted = false
         // Called from the view's own drawing callbacks, so let those finish first.
         runCatching { windowManager.removeView(view) }
+    }
+
+    /** The open volume card is glass: blur and dim the screen behind it, as the launcher's panels do. */
+    private fun frost(on: Boolean) {
+        if (on == frosted || !viewAdded) return
+        frosted = on
+        val blur = on && runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+        view.blurredBehind = blur
+        val params = drawParams().apply {
+            if (on) {
+                flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                dimAmount = 0.42f
+            }
+            if (blur) {
+                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = 96
+            }
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun placeTouch(bounds: RectF) {
@@ -100,7 +122,7 @@ class IslandWindow(
 
     private fun drawParams() = baseParams(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
         width = WindowManager.LayoutParams.MATCH_PARENT
-        height = (380 * dp).roundToInt()
+        height = (500 * dp).roundToInt()
     }
 
     private fun baseParams(extraFlags: Int) = WindowManager.LayoutParams(
