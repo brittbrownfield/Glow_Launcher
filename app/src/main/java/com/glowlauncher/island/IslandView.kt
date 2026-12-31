@@ -350,16 +350,34 @@ class IslandView(context: Context) : View(context) {
         canvas.restore()
     }
 
+    /**
+     * Android holds the always-on display at a very low brightness that apps can't raise, so the
+     * light gets its strength from width, a pale core and a wide bloom rather than from alpha.
+     */
     private fun drawLight(canvas: Canvas, v: IslandVisual.Light) {
-        val alpha = when (v.brightness) { 0 -> 0.4f; 1 -> 0.7f; else -> 1f }
-        val r = rect.height() / 2f
+        val width = when (v.brightness) { 0 -> 2f; 1 -> 3.5f; else -> 5f } * dp
+        val strength = if (v.brightness == 0) 0.6f else 1f
+        // Grow inward: the status icons sit right beside the ring on the lock screen.
+        val edge = RectF(rect).apply { inset(width / 2f, width / 2f) }
+        val r = edge.height() / 2f
+        if (v.brightness >= 1) {
+            glowPaint.maskFilter = glowBlur
+            glowPaint.strokeWidth = (if (v.brightness == 1) 7f else 12f) * dp
+            glowPaint.color = withAlpha(v.glow, if (v.brightness == 1) 0.7f else 1f)
+            canvas.drawRoundRect(edge, r, r, glowPaint)
+        }
         glowPaint.maskFilter = lightBlur
-        glowPaint.strokeWidth = 5f * dp
-        glowPaint.color = withAlpha(v.glow, alpha * 0.6f)
-        canvas.drawRoundRect(rect, r, r, glowPaint)
-        rim.strokeWidth = 2f * dp
-        rim.color = withAlpha(v.glow, alpha)
-        canvas.drawRoundRect(rect, r, r, rim)
+        glowPaint.strokeWidth = width + 3 * dp
+        glowPaint.color = withAlpha(v.glow, strength * 0.8f)
+        canvas.drawRoundRect(edge, r, r, glowPaint)
+        rim.strokeWidth = width
+        rim.color = withAlpha(v.glow, strength)
+        canvas.drawRoundRect(edge, r, r, rim)
+        if (v.brightness >= 1) {
+            rim.strokeWidth = width * 0.45f
+            rim.color = mix(v.glow, Color.WHITE, if (v.brightness == 1) 0.35f else 0.55f)
+            canvas.drawRoundRect(edge, r, r, rim)
+        }
     }
 
     private fun rowCenter(g: IslandGeometry) = g.top + g.compactHeight / 2f
