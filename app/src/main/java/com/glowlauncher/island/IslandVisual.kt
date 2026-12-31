@@ -4,22 +4,42 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import com.glowlauncher.model.NowPlayingState
 
-/** What the island is drawing. Always black inside; [glow] colors the light around it. */
+/** What the island is drawing. Black while it's one line, the launcher's glass when it opens into a card; [glow] colors the light around it. */
 sealed interface IslandVisual {
     val glow: Int
 
-    data class Music(val np: NowPlayingState, val expanded: Boolean, override val glow: Int, val appLabel: String = "") : IslandVisual
+    /** Opens into a glass card, rather than staying a black line. */
+    val isCard: Boolean get() = false
+
+    data class Music(val np: NowPlayingState, val expanded: Boolean, override val glow: Int, val appLabel: String = "") : IslandVisual {
+        override val isCard: Boolean get() = expanded
+    }
     data class Charging(val percent: Int, override val glow: Int) : IslandVisual
-    data class Message(val title: String, val body: String, val icon: Bitmap?, override val glow: Int) : IslandVisual
-    data class Score(val left: String, val right: String, override val glow: Int) : IslandVisual
+    data class Message(
+        val title: String, val body: String, val icon: Bitmap?, override val glow: Int, val appLabel: String = ""
+    ) : IslandVisual {
+        override val isCard: Boolean get() = true
+    }
+
+    data class Score(
+        val team: String, val teamScore: String, val opponent: String, val opponentScore: String,
+        /** Where the game stands, e.g. "Q3 4:12". */
+        val status: String, override val glow: Int
+    ) : IslandVisual {
+        override val isCard: Boolean get() = true
+    }
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
 
     /** The volume bar opened up: a slider for every kind of sound. */
-    data class Mixer(val levels: List<VolumeLevel>, val ringer: Ringer, override val glow: Int) : IslandVisual
+    data class Mixer(val levels: List<VolumeLevel>, val ringer: Ringer, override val glow: Int) : IslandVisual {
+        override val isCard: Boolean get() = true
+    }
 
     /** A Bluetooth speaker, headset or car coming or going. */
-    data class Device(val name: String, val detail: String, override val glow: Int) : IslandVisual
+    data class Device(val name: String, val detail: String, override val glow: Int, val battery: Int? = null) : IslandVisual {
+        override val isCard: Boolean get() = true
+    }
 
     /** Nothing to say: a small, plain black island with no glow. */
     data object Resting : IslandVisual {

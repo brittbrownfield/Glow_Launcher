@@ -150,7 +150,7 @@ private fun MenuItem(glyph: GlowGlyph, glow: Color, label: String, onClick: () -
     }
 }
 
-enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock, Island }
+enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock, Island, Volume, Light, Resize }
 
 /** Glow-style line icon: thin rounded strokes over a soft colored glow. Dark strokes by day. */
 @Composable
@@ -233,6 +233,29 @@ fun GlowLineIcon(glyph: GlowGlyph, glow: Color, modifier: Modifier = Modifier) {
             GlowGlyph.Island -> {
                 rr(0.14f, 0.34f, 0.72f, 0.32f, 0.16f)
                 drawCircle(c, u * 0.07f, center)
+            }
+            GlowGlyph.Volume -> {
+                drawPath(Path().apply {
+                    moveTo(u * 0.18f, u * 0.41f); lineTo(u * 0.31f, u * 0.41f); lineTo(u * 0.48f, u * 0.26f)
+                    lineTo(u * 0.48f, u * 0.74f); lineTo(u * 0.31f, u * 0.59f); lineTo(u * 0.18f, u * 0.59f); close()
+                }, c, style = st)
+                drawArc(c, -50f, 100f, false, Offset(u * 0.42f, u * 0.38f), Size(u * 0.24f, u * 0.24f), style = st)
+                drawArc(c, -50f, 100f, false, Offset(u * 0.30f, u * 0.24f), Size(u * 0.52f, u * 0.52f), style = st)
+            }
+            GlowGlyph.Light -> {
+                drawCircle(c, u * 0.15f, center, style = st)
+                for (i in 0 until 8) {
+                    val a = Math.PI * i / 4
+                    val dx = kotlin.math.cos(a).toFloat(); val dy = kotlin.math.sin(a).toFloat()
+                    line(0.5f + dx * 0.26f, 0.5f + dy * 0.26f, 0.5f + dx * 0.35f, 0.5f + dy * 0.35f)
+                }
+            }
+            GlowGlyph.Resize -> {
+                line(0.50f, 0.16f, 0.50f, 0.84f); line(0.16f, 0.50f, 0.84f, 0.50f)
+                line(0.41f, 0.25f, 0.50f, 0.16f); line(0.59f, 0.25f, 0.50f, 0.16f)
+                line(0.41f, 0.75f, 0.50f, 0.84f); line(0.59f, 0.75f, 0.50f, 0.84f)
+                line(0.25f, 0.41f, 0.16f, 0.50f); line(0.25f, 0.59f, 0.16f, 0.50f)
+                line(0.75f, 0.41f, 0.84f, 0.50f); line(0.75f, 0.59f, 0.84f, 0.50f)
             }
             GlowGlyph.Lock -> {
                 rr(0.22f, 0.44f, 0.56f, 0.40f, 0.10f)

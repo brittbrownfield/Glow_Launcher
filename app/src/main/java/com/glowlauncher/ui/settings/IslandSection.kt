@@ -1,6 +1,14 @@
 package com.glowlauncher.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import com.glowlauncher.ui.home.GlowGlyph
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,17 +51,57 @@ private val GlowSwatches = listOf(
     0xFF3B82F6, 0xFF38BDF8, 0xFF2DD4BF, 0xFF22C55E, 0xFFFBBF24, 0xFFFB923C, 0xFFEF4444, 0xFFF472B6, 0xFFA855F7, 0xFFF8FAFC
 ).map { it.toInt() }
 
-/** The "Glow island" settings page. */
+private const val SHOWS = "island/shows"
+private const val SOUND = "island/sound"
+private const val LIGHT = "island/light"
+private const val COLORS = "island/colors"
+private const val SIZE = "island/size"
+internal const val ISLAND_ADD_APP = "island/colors/add"
+
+private val PageTitles = mapOf(
+    SHOWS to "What it shows",
+    SOUND to "Volume & Bluetooth",
+    LIGHT to "Always-on light",
+    COLORS to "Colors & apps",
+    SIZE to "Size & position",
+    ISLAND_ADD_APP to "Add an app"
+)
+
+internal fun islandPageTitle(page: String?): String? = PageTitles[page]
+
+/** The "Glow island" settings: a short front page, and one page for each part of it. */
 @Composable
 internal fun IslandSection(
+    page: String,
     uiState: LauncherUiState,
+    openApp: String?,
+    onOpenApp: (String?) -> Unit,
+    onOpenPage: (String) -> Unit,
     onUpdateSettings: ((GlowSettings) -> GlowSettings) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationAccess: () -> Unit
 ) {
     val island = uiState.settings.island
     fun update(change: (IslandSettings) -> IslandSettings) = onUpdateSettings { it.copy(island = change(it.island)) }
+    when (page) {
+        SHOWS -> ShowsPage(island, ::update)
+        SOUND -> SoundPage(island, ::update)
+        LIGHT -> LightPage(island, ::update)
+        COLORS -> ColorsPage(uiState, openApp, onOpenApp, onAdd = { onOpenPage(ISLAND_ADD_APP) }, ::update)
+        SIZE -> SizePage(island, ::update)
+        else -> FrontPage(uiState, onOpenPage, onOpenAccessibilitySettings, onOpenNotificationAccess, ::update)
+    }
+}
 
+@Composable
+private fun FrontPage(
+    uiState: LauncherUiState,
+    onOpenPage: (String) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    update: ((IslandSettings) -> IslandSettings) -> Unit
+) {
+    val island = uiState.settings.island
     ToggleRow(
         title = "Glow island",
         subtitle = "Black island around the camera that opens and glows when something happens",
@@ -94,30 +142,25 @@ internal fun IslandSection(
 
     ToggleRow(
         title = "Keep island visible",
-        subtitle = "Plain black island when nothing is going on. Turn off to hide it until something happens",
+        subtitle = "Plain black island when nothing is going on",
         checked = island.keepVisible,
         onCheckedChange = { on -> update { it.copy(keepVisible = on) } }
     )
 
-    Divider()
-    SectionHeader("TRY IT")
-    @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            "Message" to IslandPreview.MESSAGE,
-            "Score" to IslandPreview.SCORE,
-            "Charging" to IslandPreview.CHARGING,
-            "Music" to IslandPreview.MUSIC,
-            "Volume" to IslandPreview.VOLUME,
-            "Bluetooth" to IslandPreview.BLUETOOTH,
-            "Always-on light" to IslandPreview.LIGHT
-        ).forEach { (label, kind) ->
-            SegmentedChip(label = label, selected = false, onClick = { IslandHost.preview(kind) })
-        }
-    }
+    PageRow(GlowGlyph.Island, Color(0xFF3B82F6), "What it shows", "Music, charging, alerts and scores") { onOpenPage(SHOWS) }
+    PageRow(GlowGlyph.Volume, Color(0xFF38BDF8), "Volume & Bluetooth", "Volume buttons and headphones") { onOpenPage(SOUND) }
+    PageRow(GlowGlyph.Light, Color(0xFFFBBF24), "Always-on light", if (island.aodLight) "On for ${if (island.aodAllAlerts) "all alerts" else "messages"}" else "Off") { onOpenPage(LIGHT) }
+    PageRow(GlowGlyph.Palette, Color(0xFFF472B6), "Colors & apps", "Glow colors, and which apps can use it") { onOpenPage(COLORS) }
+    PageRow(GlowGlyph.Resize, Color(0xFF34D399), "Size & position", "Line it up with the camera") { onOpenPage(SIZE) }
+}
 
+@Composable
+private fun ShowsPage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
+    TryIt(
+        "Message" to IslandPreview.MESSAGE, "Score" to IslandPreview.SCORE,
+        "Charging" to IslandPreview.CHARGING, "Music" to IslandPreview.MUSIC
+    )
     Divider()
-    SectionHeader("WHERE THINGS SHOW")
     Text(
         "Automatic shows each thing in one place: on Home while you're there, on the island in other apps.",
         color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
@@ -144,9 +187,12 @@ internal fun IslandSection(
         checked = island.scores,
         onCheckedChange = { on -> update { it.copy(scores = on) } }
     )
+}
 
+@Composable
+private fun SoundPage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
+    TryIt("Volume" to IslandPreview.VOLUME, "Bluetooth" to IslandPreview.BLUETOOTH)
     Divider()
-    SectionHeader("VOLUME & BLUETOOTH")
     ToggleRow(
         title = "Volume",
         subtitle = "Shows the level on the island when it changes. Tap it to open ring, alarm and the rest",
@@ -174,9 +220,10 @@ internal fun IslandSection(
             permission = android.Manifest.permission.BLUETOOTH_CONNECT
         )
     }
+}
 
-    Divider()
-    SectionHeader("ALWAYS-ON DISPLAY LIGHT")
+@Composable
+private fun LightPage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
     ToggleRow(
         title = "Light up when I have a message",
         subtitle = "Solid ring around the camera until you unlock. Needs Always-on display turned on; stays dark in Do Not Disturb",
@@ -193,16 +240,12 @@ internal fun IslandSection(
         ChoiceRow("Turns off after", listOf(30 to "30 min", 120 to "2 hours", 0 to "When read"), island.aodMinutes) { v ->
             update { it.copy(aodMinutes = v) }
         }
+        TryIt("Show the light" to IslandPreview.LIGHT)
     }
+}
 
-    Divider()
-    SectionHeader("GLOW COLORS")
-    Text("Messages", color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    Swatches(selected = island.messageColorArgb) { argb -> update { it.copy(messageColorArgb = argb) } }
-    AppRows(uiState, island, ::update)
-
-    Divider()
-    SectionHeader("SIZE & POSITION")
+@Composable
+private fun SizePage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
     Text(
         "The outline shows while you adjust, so you can line it up with the camera.",
         color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
@@ -213,52 +256,173 @@ internal fun IslandSection(
     StepRow("Widest", island.maxWidthPercent, 60..100, step = 2, unit = "%") { v -> update { it.copy(maxWidthPercent = v) } }
 }
 
-/** Apps that have sent alerts lately, plus any already customized. Tap one to pick its color. */
+/** Chips that make the island show a sample. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppRows(
+private fun TryIt(vararg samples: Pair<String, IslandPreview>) {
+    SectionHeader("TRY IT")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        samples.forEach { (label, kind) ->
+            SegmentedChip(label = label, selected = false, onClick = { IslandHost.preview(kind) })
+        }
+    }
+}
+
+/** One list of glow colors. Only the row you tap opens its palette. */
+@Composable
+private fun ColorsPage(
     uiState: LauncherUiState,
-    island: IslandSettings,
+    openApp: String?,
+    onOpenApp: (String?) -> Unit,
+    onAdd: () -> Unit,
     update: ((IslandSettings) -> IslandSettings) -> Unit
 ) {
-    val packages = remember(uiState.catchUpItems, island.appColors, island.mutedApps) {
-        (uiState.catchUpItems.map { it.packageName } + island.appColors.keys + island.mutedApps).distinct()
+    val island = uiState.settings.island
+    fun toggle(key: String) = onOpenApp(if (openApp == key) null else key)
+    Text(
+        "Tap a row to change its color. Switch an app off to keep it from using the island and the light.",
+        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+    )
+    ColorRow(
+        title = "All messages",
+        subtitle = "Texts and chats, unless you pick a color for the app",
+        color = island.messageColorArgb,
+        open = openApp == ALL_MESSAGES,
+        onClick = { toggle(ALL_MESSAGES) }
+    ) {
+        Swatches(selected = island.messageColorArgb) { argb -> update { it.copy(messageColorArgb = argb) } }
+    }
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionHeader("APPS") }
+        SegmentedChip("+ Add app", selected = false, onClick = onAdd)
+    }
+    // Apps added by hand come first, then the ones that have sent alerts lately or been changed.
+    val packages = remember(uiState.catchUpItems, island.addedApps, island.appColors, island.mutedApps) {
+        listedApps(uiState)
     }
     val labels = remember(uiState.catchUpItems, uiState.allApps) {
         uiState.catchUpItems.associate { it.packageName to it.appLabel } +
             uiState.allApps.associate { it.packageName to it.label }
     }
-    if (packages.isEmpty()) return
-    var open by remember { mutableStateOf<String?>(null) }
-    Text(
-        "Other apps use their own color. Tap one to change it, or switch it off for the island and the light.",
-        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
-    )
-    packages.sortedBy { labels[it]?.lowercase() ?: it }.forEach { pkg ->
+    val sorted = packages.sortedWith(compareBy({ it !in island.addedApps }, { labels[it]?.lowercase() ?: it }))
+    if (sorted.isEmpty()) {
+        Text("Apps show up here once they send an alert, or add one yourself.", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp)
+    }
+    sorted.forEach { pkg ->
         val picked = island.appColors[pkg]
-        val color = picked ?: uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList())
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { open = if (open == pkg) null else pkg },
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        ColorRow(
+            title = labels[pkg] ?: pkg,
+            subtitle = if (picked != null) "Your color" else "Automatic color",
+            color = picked ?: uiState.glowColorsByPackage[pkg] ?: BrandGlowColors.selectGlowColor(pkg, emptyList()),
+            open = openApp == pkg,
+            onClick = { toggle(pkg) },
+            allowed = pkg !in island.mutedApps,
+            onAllow = { on -> update { it.copy(mutedApps = if (on) it.mutedApps - pkg else it.mutedApps + pkg) } }
         ) {
-            Box(Modifier.size(16.dp).clip(CircleShape).background(Color(color)))
-            Box(Modifier.weight(1f)) {
-                ToggleRow(
-                    title = labels[pkg] ?: pkg,
-                    subtitle = if (picked != null) "Your color" else "Automatic color",
-                    checked = pkg !in island.mutedApps,
-                    onCheckedChange = { on ->
-                        update { it.copy(mutedApps = if (on) it.mutedApps - pkg else it.mutedApps + pkg) }
-                    }
-                )
-            }
-        }
-        if (open == pkg) {
             Swatches(selected = picked) { argb -> update { it.copy(appColors = it.appColors + (pkg to argb)) } }
-            if (picked != null) {
-                SegmentedChip("Use automatic color", selected = false, onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (picked != null) SegmentedChip("Use automatic color", selected = false, onClick = {
                     update { it.copy(appColors = it.appColors - pkg) }
                 })
+                if (pkg in island.addedApps) SegmentedChip("Remove", selected = false, onClick = {
+                    onOpenApp(null)
+                    update { it.copy(addedApps = it.addedApps - pkg, appColors = it.appColors - pkg, mutedApps = it.mutedApps - pkg) }
+                })
+            }
+        }
+    }
+}
+
+private const val ALL_MESSAGES = "messages"
+
+private fun listedApps(uiState: LauncherUiState): Set<String> {
+    val island = uiState.settings.island
+    return uiState.catchUpItems.map { it.packageName }.toSet() + island.addedApps + island.appColors.keys + island.mutedApps
+}
+
+@Composable
+private fun ColorRow(
+    title: String,
+    subtitle: String,
+    color: Int,
+    open: Boolean,
+    onClick: () -> Unit,
+    allowed: Boolean = true,
+    onAllow: ((Boolean) -> Unit)? = null,
+    palette: @Composable () -> Unit
+) {
+    val edge = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(edge)
+            .background(GlowTokens.Ink.copy(alpha = 0.06f))
+            .border(1.dp, GlowTokens.Ink.copy(alpha = 0.10f), edge)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(20.dp).clip(CircleShape).background(Color(color)))
+            Box(Modifier.weight(1f)) {
+                if (onAllow != null) ToggleRow(title, subtitle, allowed, onAllow)
+                else Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(title, color = GlowTokens.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                    Text(subtitle, color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp, lineHeight = 15.sp)
+                }
+            }
+        }
+        if (open) palette()
+    }
+}
+
+/** Every installed app that isn't on the colors page yet, with a search box. */
+@Composable
+internal fun IslandAppPicker(
+    uiState: LauncherUiState,
+    iconProvider: (String) -> ImageBitmap?,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var query by remember { mutableStateOf("") }
+    val choices = remember(uiState.allApps, uiState.catchUpItems, uiState.settings.island) {
+        val listed = listedApps(uiState)
+        uiState.allApps.filter { it.packageName !in listed }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
+    }
+    val shown = remember(choices, query) { choices.filter { it.label.contains(query.trim(), ignoreCase = true) } }
+    Column(modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val edge = RoundedCornerShape(14.dp)
+        Box(
+            Modifier.fillMaxWidth().clip(edge)
+                .background(GlowTokens.Ink.copy(alpha = 0.12f))
+                .border(1.dp, GlowTokens.Ink.copy(alpha = 0.3f), edge)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            if (query.isEmpty()) Text("Search apps…", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 14.sp)
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                textStyle = TextStyle(color = GlowTokens.Ink, fontSize = 14.sp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (shown.isEmpty()) {
+            Text("No other apps found", color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 13.sp)
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            items(shown, key = { it.packageName }) { app ->
+                Row(
+                    Modifier.fillMaxWidth().clip(edge).clickable { onPick(app.packageName) }.padding(horizontal = 6.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val icon = iconProvider(app.key)
+                    if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(36.dp))
+                    else Box(Modifier.size(36.dp).clip(CircleShape).background(GlowTokens.Ink.copy(alpha = 0.12f)))
+                    Text(app.label, color = GlowTokens.Ink, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
+                    Text("+", color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 20.sp)
+                }
             }
         }
     }

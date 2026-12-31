@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Telephony
 import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
@@ -206,7 +207,8 @@ class IslandController(private val service: AccessibilityService) {
                     title = alert.item.title,
                     body = if (island.showMessageText) alert.item.body else "New from ${alert.item.appLabel}",
                     icon = look.icon,
-                    glow = IslandPolicy.alertColor(island, pkg, alert.isMessage, look.glow)
+                    glow = IslandPolicy.alertColor(island, pkg, alert.isMessage, look.glow),
+                    appLabel = look.label.ifEmpty { alert.item.appLabel }
                 ),
                 durationMs = 4_500L,
                 allowed = { IslandPolicy.showNotification(settings.island, it, pkg) },
@@ -239,8 +241,11 @@ class IslandController(private val service: AccessibilityService) {
             push(
                 Moment(
                     visual = IslandVisual.Score(
-                        left = "${game.team.abbreviation.ifEmpty { game.team.name }} ${game.teamScore}",
-                        right = "${game.opponentScore} ${game.opponentAbbreviation}",
+                        team = game.team.abbreviation.ifEmpty { game.team.name },
+                        teamScore = game.teamScore,
+                        opponent = game.opponentAbbreviation,
+                        opponentScore = game.opponentScore,
+                        status = game.statusDetail,
                         glow = teamColor(game.team.colorHex).toArgb()
                     ),
                     durationMs = 7_000L,
@@ -286,13 +291,9 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun onDevice(name: String, connected: Boolean, battery: Int?) {
         if (!canPeek() || !settings.island.bluetooth) return
-        val detail = when {
-            !connected -> "Disconnected"
-            battery != null -> "Connected · $battery% battery"
-            else -> "Connected"
-        }
+        val detail = if (connected) "Connected" else "Disconnected"
         val moment = Moment(
-            IslandVisual.Device(name, detail, if (connected) BLUETOOTH_GLOW else 0xFF94A3B8.toInt()),
+            IslandVisual.Device(name, detail, if (connected) BLUETOOTH_GLOW else 0xFF94A3B8.toInt(), battery.takeIf { connected }),
             if (connected) 4_000L else 2_500L,
             { settings.island.bluetooth }
         )
@@ -342,26 +343,36 @@ class IslandController(private val service: AccessibilityService) {
         }
     }
 
-    private fun onPreview(kind: IslandPreview) {
+    private suspend fun onPreview(kind: IslandPreview) {
         if (!settings.island.enabled) return
         val island = settings.island
         val visual = when (kind) {
-            IslandPreview.MESSAGE -> IslandVisual.Message("Alex", if (island.showMessageText) "On my way, see you in ten!" else "New from Messages", null, island.messageColorArgb)
+            IslandPreview.MESSAGE -> {
+                val app = Telephony.Sms.getDefaultSmsPackage(service)?.let { look(it) }
+                IslandVisual.Message(
+                    title = "Alex",
+                    body = if (island.showMessageText) "On my way, see you in ten! Want me to pick anything up?" else "New from Messages",
+                    icon = app?.icon, glow = island.messageColorArgb, appLabel = app?.label ?: "Messages"
+                )
+            }
             IslandPreview.SCORE -> {
                 val team = settings.favoriteTeams.firstOrNull()
-                IslandVisual.Score("${team?.abbreviation?.ifEmpty { null } ?: "HOME"} 21", "17 AWAY", teamColor(team?.colorHex ?: "2563EB").toArgb())
+                IslandVisual.Score(
+                    team?.abbreviation?.ifEmpty { null } ?: "HOME", "21", "AWAY", "17", "Q3 4:12",
+                    teamColor(team?.colorHex ?: "2563EB").toArgb()
+                )
             }
             IslandPreview.CHARGING -> chargingVisual()
             IslandPreview.MUSIC -> {
                 val np = music ?: NowPlayingState("", "Song title", "Artist", isPlaying = true, positionAtMs = SystemClock.elapsedRealtime())
-                IslandVisual.Music(np, expanded = false, glow = np.artColor ?: 0xFF8B5CFF.toInt())
+                IslandVisual.Music(np, expanded = true, glow = np.artColor ?: 0xFF8B5CFF.toInt(), looks[np.packageName]?.label.orEmpty())
             }
             IslandPreview.VOLUME -> IslandVisual.Volume(VolumeStream.MEDIA, audio.mediaPercent(), volumeGlow())
-            IslandPreview.BLUETOOTH -> IslandVisual.Device("Headphones", "Connected · 80% battery", BLUETOOTH_GLOW)
+            IslandPreview.BLUETOOTH -> IslandVisual.Device("Headphones", "Connected", BLUETOOTH_GLOW, battery = 80)
             IslandPreview.LIGHT -> light(island.messageColorArgb)
         }
         clearMoments()
-        push(Moment(visual, 4_500L, { true }))
+        push(Moment(visual, 4_500L, { true }, onTap = { if (kind == IslandPreview.MUSIC && music != null) expandMusic() }))
     }
 
     // ---------- queue ----------
@@ -523,6 +534,10 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun onTouchOutside() {
         if (current?.visual is IslandVisual.Mixer) next()
+        else if (current == null && musicExpanded) {
+            musicExpanded = false
+            render()
+        }
     }
 
     private fun expandMusic() {

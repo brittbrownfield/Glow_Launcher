@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
@@ -75,6 +76,7 @@ fun GlowSettingsOverlay(
     onAddCustomRssFeed: (String, String) -> Unit,
     onRemoveRssFeed: (String) -> Unit,
     onOpenWidgetPicker: () -> Unit,
+    iconProvider: (String) -> ImageBitmap?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -83,9 +85,12 @@ fun GlowSettingsOverlay(
     var customFeedName by remember { mutableStateOf("") }
     var customFeedUrl by remember { mutableStateOf("") }
     val scrimAlpha = if (blurEnabled) 0.42f else 0.76f
-    // null = category list; otherwise the open category.
+    // null = category list; otherwise the open category, with any page inside it after a slash.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler(enabled = page != null) { page = null }
+    // The app whose colors are open on the island's colors page.
+    var islandApp by rememberSaveable { mutableStateOf<String?>(null) }
+    fun back() { page = page?.substringBeforeLast('/', "")?.ifEmpty { null } }
+    BackHandler(enabled = page != null) { back() }
 
     Box(
         modifier = modifier
@@ -115,12 +120,12 @@ fun GlowSettingsOverlay(
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(GlowTokens.Ink.copy(alpha = 0.12f))
-                                .clickable { page = null },
+                                .clickable { back() },
                             contentAlignment = Alignment.Center
                         ) { Text("‹", color = GlowTokens.Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     }
                     Text(
-                        text = SettingsCategories.firstOrNull { it.key == page }?.title ?: "Settings",
+                        text = SettingsCategories.firstOrNull { it.key == page }?.title ?: islandPageTitle(page) ?: "Settings",
                         color = GlowTokens.Ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
@@ -140,7 +145,18 @@ fun GlowSettingsOverlay(
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.16f))
 
-            Column(
+            if (page == ISLAND_ADD_APP) {
+                IslandAppPicker(
+                    uiState = uiState,
+                    iconProvider = iconProvider,
+                    onPick = { pkg ->
+                        onUpdateSettings { it.copy(island = it.island.copy(addedApps = it.island.addedApps + pkg)) }
+                        islandApp = pkg
+                        back()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(key(page) { rememberScrollState() })
@@ -281,8 +297,17 @@ fun GlowSettingsOverlay(
                     SportsTeamsSection(settings = settings, onUpdateSettings = onUpdateSettings)
                 }
 
-                if (page == "island") {
-                    IslandSection(uiState, onUpdateSettings, onOpenAccessibilitySettings, onOpenNotificationAccess)
+                if (page?.substringBefore('/') == "island") {
+                    IslandSection(
+                        page = page.orEmpty(),
+                        uiState = uiState,
+                        openApp = islandApp,
+                        onOpenApp = { islandApp = it },
+                        onOpenPage = { page = it },
+                        onUpdateSettings = onUpdateSettings,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onOpenNotificationAccess = onOpenNotificationAccess
+                    )
                 }
 
                 if (page == "pages") {
@@ -837,6 +862,13 @@ private val SettingsCategories = listOf(
 
 @Composable
 private fun CategoryRow(cat: SettingsCategory, onClick: () -> Unit) {
+    val (glyph, glow) = CategoryIcons[cat.key] ?: (GlowGlyph.Sparkle to Color(0xFFA78BFA))
+    PageRow(glyph, glow, cat.title, cat.summary, onClick)
+}
+
+/** A row that opens another page. */
+@Composable
+internal fun PageRow(glyph: GlowGlyph, glow: Color, title: String, summary: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -848,11 +880,10 @@ private fun CategoryRow(cat: SettingsCategory, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val (glyph, glow) = CategoryIcons[cat.key] ?: (GlowGlyph.Sparkle to Color(0xFFA78BFA))
         GlowLineIcon(glyph, glow, Modifier.size(34.dp))
         Column(Modifier.weight(1f)) {
-            Text(cat.title, color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(cat.summary, color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(title, color = GlowTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(summary, color = GlowTokens.Ink.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Text("›", color = GlowTokens.Ink.copy(alpha = 0.5f), fontSize = 22.sp)
     }

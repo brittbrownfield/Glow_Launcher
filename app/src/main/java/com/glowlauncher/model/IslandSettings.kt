@@ -37,6 +37,8 @@ data class IslandSettings(
     val messageColorArgb: Int = DEFAULT_MESSAGE_COLOR,
     /** Glow colors picked by hand, by package. */
     val appColors: Map<String, Int> = emptyMap(),
+    /** Apps put on the colors list by hand, before they've sent anything. */
+    val addedApps: Set<String> = emptySet(),
     /** Apps that never use the island or the light. */
     val mutedApps: Set<String> = emptySet(),
     val offsetXDp: Int = 0,

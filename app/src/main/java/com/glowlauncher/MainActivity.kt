@@ -821,6 +821,7 @@ class MainActivity : ComponentActivity() {
                         }
                         widgetPickerTargetPage = currentLogicalPage.coerceAtLeast(1)
                     },
+                    iconProvider = viewModel::getIconBitmap,
                     onDismiss = viewModel::closeSettings
                 )
             }
