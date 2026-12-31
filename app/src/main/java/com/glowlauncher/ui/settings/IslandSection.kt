@@ -149,7 +149,7 @@ internal fun IslandSection(
     SectionHeader("VOLUME & BLUETOOTH")
     ToggleRow(
         title = "Volume",
-        subtitle = "Shows the level on the island when it changes",
+        subtitle = "Shows the level on the island when it changes. Tap it for all of Android's volume sliders",
         checked = island.volume,
         onCheckedChange = { on -> update { it.copy(volume = on) } }
     )

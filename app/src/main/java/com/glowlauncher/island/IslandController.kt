@@ -275,7 +275,7 @@ class IslandController(private val service: AccessibilityService) {
     private fun onVolume(stream: VolumeStream, percent: Int) {
         if (!canPeek() || !settings.island.volume) return
         // The bar moves in place while it's up, and cuts in front of anything else.
-        pushNow(Moment(IslandVisual.Volume(stream, percent, VOLUME_GLOW), 1_600L, { settings.island.volume }))
+        pushNow(Moment(IslandVisual.Volume(stream, percent, VOLUME_GLOW), 2_500L, { settings.island.volume }))
     }
 
     private fun onDevice(name: String, connected: Boolean, battery: Int?) {
@@ -432,6 +432,10 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun onTap(button: IslandButton) {
         val moment = current?.takeIf { it.allowed(scene) }
+        if (moment?.visual is IslandVisual.Volume) {
+            openVolumePanel()
+            return
+        }
         if (moment != null) {
             clearMoments()
             render()
@@ -457,6 +461,12 @@ class IslandController(private val service: AccessibilityService) {
         expandMusic()
     }
 
+    /** Android's full list of volumes. Anything the volume bar interrupted still gets its turn. */
+    private fun openVolumePanel() {
+        next()
+        audio.openPanel()
+    }
+
     private fun expandMusic() {
         musicExpanded = true
         collapseJob?.cancel()
@@ -473,7 +483,8 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private fun onSwipeDown() {
-        if (current == null && music != null && !musicExpanded) expandMusic()
+        if (current?.visual is IslandVisual.Volume) openVolumePanel()
+        else if (current == null && music != null && !musicExpanded) expandMusic()
         else GlowAccessibilityService.expandNotificationShade()
     }
 

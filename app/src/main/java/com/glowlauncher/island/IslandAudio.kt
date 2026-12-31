@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import com.glowlauncher.domain.IslandPolicy
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,15 @@ class IslandAudio(
             runCatching { audio.adjustStreamVolume(stream, direction, AudioManager.FLAG_SHOW_UI) }
         }
         onVolume(VolumeStream.MEDIA, percent(stream, after))
+    }
+
+    /** Opens Android's own panel with every volume, or its slider if this phone has no panel. */
+    fun openPanel() {
+        runCatching {
+            context.startActivity(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+        }
     }
 
     fun mediaPercent(): Int = percent(AudioManager.STREAM_MUSIC, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
