@@ -143,13 +143,11 @@ class IslandAudio(
 
     fun levels(): List<VolumeLevel> {
         val ringMuted = audio.getStreamVolume(AudioManager.STREAM_RING) == 0
-        return VolumeStream.entries.map { stream ->
+        // Android won't let notifications be changed while the ringer is off, so there's no row for them.
+        return VolumeStream.entries.filter { it != VolumeStream.NOTIFICATION || !ringMuted }.map { stream ->
             val system = systemStream(stream)
-            VolumeLevel(
-                stream, percent(system, audio.getStreamVolume(system)),
-                silent = audio.getStreamVolume(system) == 0,
-                locked = stream == VolumeStream.NOTIFICATION && ringMuted
-            )
+            val level = audio.getStreamVolume(system)
+            VolumeLevel(stream, percent(system, level), silent = level == 0)
         }
     }
 

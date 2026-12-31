@@ -49,6 +49,7 @@ class IslandView(context: Context) : View(context) {
     private var lastGlow = 0
     /** Volume bar position on its way to the real level; below zero when it isn't showing. */
     private var shownLevel = -1f
+    private var shownRinger = -1f
     private val sliderLevels = FloatArray(VolumeStream.entries.size) { -1f }
     private var shapeAnimator: ValueAnimator? = null
     private var glowAnimator: ValueAnimator? = null
@@ -138,7 +139,10 @@ class IslandView(context: Context) : View(context) {
         }
         visual = next
         if (next !is IslandVisual.Volume) shownLevel = -1f
-        if (next !is IslandVisual.Mixer) sliderLevels.fill(-1f)
+        if (next !is IslandVisual.Mixer) {
+            sliderLevels.fill(-1f)
+            shownRinger = -1f
+        }
         if (next !is IslandVisual.Resting) lastGlow = next.glow
         layoutFor(next, geo, target)
         // A new playback position redraws in place; only a real change of shape animates.
@@ -271,7 +275,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Message -> place(g, g.maxWidth, h + (if (v.body.isEmpty()) 34 else 52) * dp, out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + 52 * dp, out)
             is IslandVisual.Volume -> placeWide(g, out)
-            is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 64f) * dp, out)
+            is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 18f) * dp, out)
             is IslandVisual.Music ->
                 if (v.expanded) place(g, g.maxWidth, h + 176 * dp, out) else placeWide(g, out)
         }
@@ -463,8 +467,9 @@ class IslandView(context: Context) : View(context) {
     private fun drawGlass(canvas: Canvas, v: IslandVisual.Mixer, radius: Float) {
         val r = rect
         val a = contentAlpha
-        // Without blur behind it, thin glass would leave the app underneath readable through it.
-        val base = if (blurredBehind) intArrayOf(GlowTokens.OverlayTopTint.toArgb(), GlowTokens.OverlayMidTint.toArgb(), GlowTokens.OverlayBottomTint.toArgb())
+        // Without blur behind it, thin glass would leave the app underneath readable through it;
+        // by day, the dimmed screen would turn it gray.
+        val base = if (blurredBehind && !GlowTheme.isDay) intArrayOf(GlowTokens.OverlayTopTint.toArgb(), GlowTokens.OverlayMidTint.toArgb(), GlowTokens.OverlayBottomTint.toArgb())
         else intArrayOf(GlowTokens.SheetTop.toArgb(), GlowTokens.SheetMid.toArgb(), GlowTokens.SheetBottom.toArgb())
         glass.alpha = (255 * a).toInt()
         glass.shader = LinearGradient(0f, r.top, 0f, r.bottom, base, null, Shader.TileMode.CLAMP)
@@ -495,28 +500,13 @@ class IslandView(context: Context) : View(context) {
         val pill = g.compactHeight * 1.95f / 2f
         canvas.drawRoundRect(g.centerX - pill, g.top, g.centerX + pill, g.top + g.compactHeight, 28 * dp, 28 * dp, shape)
 
-        val headY = rowCenter(g) + 3 * dp
-        bold.textSize = 20f * dp
-        leftText(canvas, "Volume", rect.left + 20 * dp, headY, g.centerX - pill - rect.left - 24 * dp, bold, ink)
-        bold.textSize = 13f * dp
-        val link = "Settings"
-        val linkRight = rect.right - 16 * dp
-        val linkLeft = linkRight - bold.measureText(link) - 28 * dp
-        shape.color = withAlpha(ink, 0.16f * contentAlpha)
-        canvas.drawRoundRect(linkLeft, headY - 15 * dp, linkRight, headY + 15 * dp, 15 * dp, 15 * dp, shape)
-        centeredText(canvas, link, (linkLeft + linkRight) / 2f, headY, bold, ink)
-
-        // Ring, vibrate or silent: the same chips Settings uses.
-        val chipY = ringerRow(g)
-        Ringer.entries.forEachIndexed { i, mode ->
-            val chosen = mode == v.ringer
-            val chipLeft = chipLeft(i, rect)
-            val chipRight = chipLeft + chipWidth(rect)
-            shape.color = withAlpha(ink, (if (chosen) 1f else 0.12f) * contentAlpha)
-            canvas.drawRoundRect(chipLeft, chipY - 17 * dp, chipRight, chipY + 17 * dp, 17 * dp, 17 * dp, shape)
-            bold.textSize = 13f * dp
-            centeredText(canvas, mode.label, (chipLeft + chipRight) / 2f, chipY, bold, if (chosen) GlowTokens.InkInverse.toArgb() else ink)
-        }
+        val headY = rowCenter(g) + 2 * dp
+        bold.textSize = 19f * dp
+        val title = "Volume"
+        leftText(canvas, title, rect.left + 20 * dp, headY, g.centerX - pill - rect.left - 24 * dp, bold, ink)
+        val chevron = rect.left + 20 * dp + bold.measureText(title) + 7 * dp
+        leftText(canvas, "›", chevron, headY - 1 * dp, 20 * dp, bold, withAlpha(ink, 0.5f))
+        drawRingerSwitch(canvas, v.ringer, g, headY, ink)
 
         val left = rect.left + CARD_INSET * dp
         val right = rect.right - CARD_INSET * dp
@@ -524,53 +514,52 @@ class IslandView(context: Context) : View(context) {
         var moving = false
         v.levels.forEachIndexed { i, level ->
             val cy = sliderTop(g) + (i + 0.5f) * SLIDER_PITCH * dp
+            val slot = level.stream.ordinal
             val goal = level.percent / 100f
-            if (sliderLevels[i] < 0f) sliderLevels[i] = goal
-            if (abs(goal - sliderLevels[i]) > 0.004f) {
-                sliderLevels[i] += (goal - sliderLevels[i]) * 0.35f
+            if (sliderLevels[slot] < 0f) sliderLevels[slot] = goal
+            if (abs(goal - sliderLevels[slot]) > 0.004f) {
+                sliderLevels[slot] += (goal - sliderLevels[slot]) * 0.35f
                 moving = true
-            } else sliderLevels[i] = goal
+            } else sliderLevels[slot] = goal
 
             // A thin-edged row, as in Settings.
-            val fade = if (level.locked) 0.45f else 1f
-            shape.color = withAlpha(ink, 0.06f * contentAlpha)
+            val day = GlowTheme.isDay
+            shape.color = withAlpha(Color.WHITE, (if (day) 0.55f else 0.06f) * contentAlpha)
             canvas.drawRoundRect(left, cy - half, right, cy + half, 16 * dp, 16 * dp, shape)
             line.strokeWidth = 1 * dp
-            line.color = withAlpha(ink, 0.10f * contentAlpha)
+            line.color = withAlpha(Color.WHITE, (if (day) 0.9f else 0.10f) * contentAlpha)
             canvas.drawRoundRect(left, cy - half, right, cy + half, 16 * dp, 16 * dp, line)
 
             val color = if (level.stream == VolumeStream.MEDIA) v.glow else level.stream.color
             val iconX = left + 27 * dp
             soft.maskFilter = glowBlur
-            soft.color = withAlpha(color, 0.75f * fade * contentAlpha)
-            canvas.drawCircle(iconX, cy, 11 * dp, soft)
+            soft.color = withAlpha(color, 0.75f * contentAlpha)
+            canvas.drawCircle(iconX, cy, 10 * dp, soft)
             canvas.save()
-            canvas.scale(1.2f, 1.2f, iconX, cy)
-            drawVolumeIcon(canvas, level.stream, level.silent || level.locked, iconX, cy, fade, outline = true, ink = ink)
+            canvas.scale(1.1f, 1.1f, iconX, cy)
+            drawVolumeIcon(canvas, level.stream, level.silent, iconX, cy, outline = true, ink = ink)
             canvas.restore()
 
-            val textY = cy - 10 * dp
+            val textY = cy - 8.5f * dp
             val start = target.left + TRACK_LEFT * dp
             val stop = target.right - TRACK_RIGHT * dp
-            bold.textSize = 14.5f * dp
-            leftText(canvas, level.stream.label, start - 2 * dp, textY, 130 * dp, bold, withAlpha(ink, fade))
+            bold.textSize = 14f * dp
+            leftText(canvas, level.stream.label, start - 2 * dp, textY, 130 * dp, bold, ink)
             val note = when {
-                level.locked -> "Ringer is muted"
                 level.silent && level.stream == VolumeStream.RING && v.ringer != Ringer.RING -> v.ringer.label
                 level.silent -> "Muted"
                 level.percent == 0 -> "Lowest"
                 else -> "${level.percent}%"
             }
             plain.textSize = 12.5f * dp
-            leftText(canvas, note, stop - plain.measureText(note) - 1f, textY, 130 * dp, plain, withAlpha(ink, 0.65f * fade))
+            leftText(canvas, note, stop - plain.measureText(note) - 1f, textY, 130 * dp, plain, withAlpha(ink, 0.65f))
 
             // The track is the player's: a colored line, a pale marker, and the rest faint.
-            val y = cy + 11 * dp
-            val end = start + (stop - start) * sliderLevels[i]
+            val y = cy + 10 * dp
+            val end = start + (stop - start) * sliderLevels[slot]
             line.strokeWidth = 4 * dp
-            line.color = withAlpha(ink, 0.16f * fade * contentAlpha)
+            line.color = withAlpha(ink, 0.16f * contentAlpha)
             canvas.drawLine(end, y, stop, y, line)
-            if (level.locked) return@forEachIndexed
             if (end - start > 1f) {
                 soft.color = withAlpha(color, 0.5f * contentAlpha)
                 canvas.drawRoundRect(start, y - 2 * dp, end, y + 2 * dp, 2 * dp, 2 * dp, soft)
@@ -579,28 +568,70 @@ class IslandView(context: Context) : View(context) {
                 canvas.drawLine(start, y, end, y, line)
             }
             shape.color = withAlpha(if (GlowTheme.isDay) mix(color, Color.BLACK, 0.25f) else mix(color, Color.WHITE, 0.55f), contentAlpha)
-            canvas.drawRoundRect(end - 2.5f * dp, y - 8 * dp, end + 2.5f * dp, y + 8 * dp, 2.5f * dp, 2.5f * dp, shape)
+            canvas.drawRoundRect(end - 2.5f * dp, y - 6.5f * dp, end + 2.5f * dp, y + 6.5f * dp, 2.5f * dp, 2.5f * dp, shape)
         }
         if (moving) postInvalidateOnAnimation()
     }
 
+    /** Ring, vibrate, silent: a small switch whose thumb slides to the one that's on. */
+    private fun drawRingerSwitch(canvas: Canvas, ringer: Ringer, g: IslandGeometry, cy: Float, ink: Int) {
+        val seg = segmentWidth(g, rect)
+        val start = switchLeft(g, rect)
+        val half = 17 * dp
+        shape.color = withAlpha(ink, 0.12f * contentAlpha)
+        canvas.drawRoundRect(start - 3 * dp, cy - half, start + 3 * seg + 3 * dp, cy + half, half, half, shape)
+
+        val goal = ringer.ordinal.toFloat()
+        if (shownRinger < 0f) shownRinger = goal
+        if (abs(goal - shownRinger) > 0.01f) {
+            shownRinger += (goal - shownRinger) * 0.3f
+            postInvalidateOnAnimation()
+        } else shownRinger = goal
+        val thumb = start + shownRinger * seg
+        soft.maskFilter = lightBlur
+        soft.color = withAlpha(Color.BLACK, 0.22f * contentAlpha)
+        canvas.drawRoundRect(thumb, cy - half + 4 * dp, thumb + seg, cy + half - 2 * dp, half, half, soft)
+        shape.color = withAlpha(Color.WHITE, contentAlpha)
+        canvas.drawRoundRect(thumb, cy - half + 3 * dp, thumb + seg, cy + half - 3 * dp, half, half, shape)
+
+        Ringer.entries.forEachIndexed { i, mode ->
+            val cx = start + (i + 0.5f) * seg
+            // Dark on the white thumb whatever the theme, and quieter when not chosen.
+            val color = if (mode == ringer) 0xFF0F172A.toInt() else ink
+            val alpha = if (mode == ringer) 1f else 0.7f
+            if (mode == Ringer.VIBRATE) drawVibrateIcon(canvas, cx, cy, withAlpha(color, alpha * contentAlpha))
+            else drawVolumeIcon(canvas, VolumeStream.RING, mode == Ringer.SILENT, cx, cy, alpha, outline = true, ink = color)
+        }
+    }
+
+    private fun drawVibrateIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        line.strokeWidth = 1.8f * dp
+        line.color = color
+        canvas.drawRoundRect(cx - 3.8f * dp, cy - 7 * dp, cx + 3.8f * dp, cy + 7 * dp, 2 * dp, 2 * dp, line)
+        for (side in intArrayOf(-1, 1)) {
+            canvas.drawLine(cx + side * 7.2f * dp, cy - 4 * dp, cx + side * 7.2f * dp, cy + 4 * dp, line)
+            canvas.drawLine(cx + side * 10.4f * dp, cy - 2 * dp, cx + side * 10.4f * dp, cy + 2 * dp, line)
+        }
+    }
+
+    private fun segmentWidth(g: IslandGeometry, card: RectF): Float {
+        val room = card.right - 20 * dp - (g.centerX + g.compactHeight * 0.975f)
+        return min(38 * dp, room / 3f)
+    }
+
+    private fun switchLeft(g: IslandGeometry, card: RectF) = card.right - 17 * dp - 3 * segmentWidth(g, card)
+
     /** [color] with its own transparency, faded along with the content. */
     private fun tone(color: Int) = withAlpha(color, Color.alpha(color) / 255f * contentAlpha)
 
-    private fun sliderTop(g: IslandGeometry) = g.top + g.compactHeight + 54 * dp
-
-    private fun ringerRow(g: IslandGeometry) = g.top + g.compactHeight + 29 * dp
-
-    private fun chipWidth(card: RectF) = (card.width() - (2 * CARD_INSET + 16f) * dp) / 3f
-
-    private fun chipLeft(i: Int, card: RectF) = card.left + CARD_INSET * dp + i * (chipWidth(card) + 8 * dp)
+    private fun sliderTop(g: IslandGeometry) = g.top + g.compactHeight + 8 * dp
 
     /** The slider under a touch on the open volume card, if any. */
     fun sliderAt(x: Float, y: Float): VolumeStream? {
         val g = geometry ?: return null
         val levels = (visual as? IslandVisual.Mixer)?.levels ?: return null
         if (y < sliderTop(g) || x < target.left || x > target.right) return null
-        return levels.getOrNull(((y - sliderTop(g)) / (SLIDER_PITCH * dp)).toInt())?.takeIf { !it.locked }?.stream
+        return levels.getOrNull(((y - sliderTop(g)) / (SLIDER_PITCH * dp)).toInt())?.stream
     }
 
     fun sliderFraction(x: Float): Float {
@@ -883,8 +914,9 @@ class IslandView(context: Context) : View(context) {
         val g = geometry ?: return IslandButton.BODY
         if (visual is IslandVisual.Mixer) {
             if (y >= sliderTop(g)) return IslandButton.BODY
-            if (y < ringerRow(g) - 22 * dp) return if (x > g.camera.right) IslandButton.SETTINGS else IslandButton.BODY
-            return Ringer.entries.lastOrNull { x >= chipLeft(it.ordinal, target) }?.button ?: IslandButton.BODY
+            if (x < g.camera.left) return IslandButton.SETTINGS
+            val i = (x - switchLeft(g, target)) / segmentWidth(g, target)
+            return if (i < -0.15f) IslandButton.BODY else Ringer.entries[i.toInt().coerceIn(0, 2)].button
         }
         val v = visual as? IslandVisual.Music ?: return IslandButton.BODY
         if (!v.expanded || y < buttonRowY(g) - 30 * dp) return IslandButton.BODY
@@ -905,8 +937,8 @@ class IslandView(context: Context) : View(context) {
     private companion object {
         const val BUTTON_GAP = 72f
         /** The open volume card's sliders, in dp. */
-        const val SLIDER_PITCH = 60f
-        const val CARD_HEIGHT = 52f
+        const val SLIDER_PITCH = 50f
+        const val CARD_HEIGHT = 44f
         const val CARD_INSET = 14f
         /** Where a slider's track starts and stops, from the card's edges. */
         const val TRACK_LEFT = 68f

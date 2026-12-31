@@ -54,11 +54,12 @@ enum class VolumeStream(val label: String, val color: Int, val canMute: Boolean 
     CALL("Calls", 0xFF22C55E.toInt(), canMute = false)
 }
 
-/** [silent] when it makes no sound at all; some streams only go down to quiet. [locked] when Android won't let it change right now, like notifications while the ringer is muted. */
-data class VolumeLevel(val stream: VolumeStream, val percent: Int, val locked: Boolean = false, val silent: Boolean = false)
+/** [silent] when it makes no sound at all; some streams only go down to quiet. */
+data class VolumeLevel(val stream: VolumeStream, val percent: Int, val silent: Boolean = false)
 
 enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, RING, VIBRATE, SILENT, BODY }
 
+/** In the order the switch shows them. */
 enum class Ringer(val label: String, val button: IslandButton) {
     RING("Ring", IslandButton.RING), VIBRATE("Vibrate", IslandButton.VIBRATE), SILENT("Silent", IslandButton.SILENT)
 }

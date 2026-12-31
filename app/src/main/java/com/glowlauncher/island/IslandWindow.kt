@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import com.glowlauncher.model.IslandSettings
+import com.glowlauncher.ui.theme.GlowTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -90,7 +91,7 @@ class IslandWindow(
         val params = drawParams().apply {
             if (on) {
                 flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                dimAmount = 0.42f
+                dimAmount = if (GlowTheme.isDay) 0.2f else 0.42f
             }
             if (blur) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
@@ -122,7 +123,7 @@ class IslandWindow(
 
     private fun drawParams() = baseParams(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
         width = WindowManager.LayoutParams.MATCH_PARENT
-        height = (500 * dp).roundToInt()
+        height = (400 * dp).roundToInt()
     }
 
     private fun baseParams(extraFlags: Int) = WindowManager.LayoutParams(
