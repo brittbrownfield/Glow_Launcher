@@ -13,6 +13,8 @@ import com.glowlauncher.data.prefs.GlowPreferencesStore
 import com.glowlauncher.data.weather.CityMatch
 import com.glowlauncher.data.weather.WeatherSource
 import com.glowlauncher.domain.AppDrawerFilter
+import com.glowlauncher.domain.BackupCodec
+import com.glowlauncher.domain.GlowBackup
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.domain.CatchUpClassifier
 import com.glowlauncher.domain.LayoutStateReducer
@@ -28,6 +30,7 @@ import com.glowlauncher.model.LauncherLayoutState
 import com.glowlauncher.model.NewsUiState
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.model.RssFeedSource
+import com.glowlauncher.model.WidgetSlot
 import com.glowlauncher.ui.home.LauncherUiState
 import com.glowlauncher.ui.home.PermissionStatus
 import com.glowlauncher.ui.theme.GlowTokens
@@ -39,6 +42,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,6 +64,8 @@ class LauncherViewModel(
     private val onMarkAllCatchUp: (CatchUpCategory) -> Unit = {},
     private val onSyncCategoryOverrides: (Map<String, CatchUpCategory>) -> Unit = {},
     private val onWidgetsTrimmed: (List<Int>) -> Unit = {},
+    /** Puts a widget from a backup back in place, or null when it has to be added by hand. */
+    private val reviveWidget: (WidgetSlot) -> WidgetSlot? = { null },
     private val usageStatsProvider: (List<AppEntry>) -> Map<String, LaunchRecord> = { emptyMap() },
     private val lastForegroundEventProvider: () -> ForegroundAppEvent? = { null },
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -83,6 +90,17 @@ class LauncherViewModel(
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    /** The walkthrough: first run, or asked for again from Settings. */
+    private val _showSetup = MutableStateFlow(false)
+    val showSetup: StateFlow<Boolean> = _showSetup.asStateFlow()
+
+    /** A backup that has been read and is waiting for a yes. */
+    private val _pendingBackup = MutableStateFlow<GlowBackup?>(null)
+    val pendingBackup: StateFlow<GlowBackup?> = _pendingBackup.asStateFlow()
+
+    private val _restoredCount = MutableStateFlow(0)
+    val restoredCount: StateFlow<Int> = _restoredCount.asStateFlow()
+
     private var lastLaunchedAppKey: String? = null
     private var lastLaunchedAtMs: Long = 0L
     private var screenTurnedOffSinceLaunch: Boolean = false
@@ -93,6 +111,7 @@ class LauncherViewModel(
     init {
         observeState()
         observeInitialSeedAndPruning()
+        viewModelScope.launch { prefsStore.setupNeededFlow.distinctUntilChanged().collect { if (it) _showSetup.value = true } }
     }
 
     override fun onCleared() {
@@ -235,21 +254,82 @@ class LauncherViewModel(
                     prefsStore.markInitialSeedComplete()
                 } else {
                     val installedKeys = apps.map { it.key }.toSet()
-                    prefsStore.updateLayout { current ->
-                        // Protect packages currently undergoing Play Store replacement or still installed
-                        val keepKeys = buildSet {
-                            addAll(installedKeys)
-                            LayoutStateReducer.pinnedKeys(current).forEach { key ->
-                                val pkg = key.substringBefore('/')
-                                if (appsSource.isPackageReplacing(pkg) || appsSource.isPackageInstalled(pkg)) {
-                                    add(key)
-                                }
-                            }
-                        }
-                        LayoutStateReducer.pruneUninstalled(current, keepKeys)
-                    }
+                    prefsStore.updateLayout { current -> withoutMissingApps(current, installedKeys) }
                 }
             }
+        }
+    }
+
+    private fun withoutMissingApps(layout: LauncherLayoutState, installedKeys: Set<String>): LauncherLayoutState {
+        // Protect packages currently undergoing Play Store replacement or still installed
+        val keepKeys = buildSet {
+            addAll(installedKeys)
+            LayoutStateReducer.pinnedKeys(layout).forEach { key ->
+                val pkg = key.substringBefore('/')
+                if (appsSource.isPackageReplacing(pkg) || appsSource.isPackageInstalled(pkg)) {
+                    add(key)
+                }
+            }
+        }
+        return LayoutStateReducer.pruneUninstalled(layout, keepKeys)
+    }
+
+    // ---------- setup and backup ----------
+
+    fun replaySetup() {
+        closeSettings()
+        _showSetup.value = true
+    }
+
+    fun finishSetup() {
+        _showSetup.value = false
+        viewModelScope.launch { prefsStore.markSetupDone() }
+    }
+
+    fun say(message: String) {
+        userMessageFlow.value = message
+    }
+
+    suspend fun exportBackup(): String =
+        BackupCodec.encode(prefsStore.settingsFlow.first(), prefsStore.layoutFlow.first(), clockMs())
+
+    /** Reads a picked file; [confirmRestore] is what applies it. */
+    fun offerBackup(raw: String?) {
+        val backup = raw?.let(BackupCodec::decode)
+        if (backup == null) say("That isn't a Glow backup") else _pendingBackup.value = backup
+    }
+
+    fun cancelRestore() {
+        _pendingBackup.value = null
+    }
+
+    fun confirmRestore() {
+        val backup = _pendingBackup.value ?: return
+        _pendingBackup.value = null
+        viewModelScope.launch {
+            val before = prefsStore.settingsFlow.first()
+            val oldWidgets = prefsStore.layoutFlow.first().widgets.map { it.appWidgetId }
+            val widgets = backup.layout.widgets.mapNotNull(reviveWidget)
+            val installed = appsSource.appsFlow.value.map { it.key }.toSet()
+            val layout = backup.layout.copy(widgets = widgets)
+            prefsStore.replaceSetup(
+                backup.settings,
+                // Before the app list has loaded there's nothing to check against; it's checked when it does.
+                if (installed.isEmpty()) layout else withoutMissingApps(layout, installed)
+            )
+            (oldWidgets - widgets.map { it.appWidgetId }.toSet()).takeIf { it.isNotEmpty() }?.let(onWidgetsTrimmed)
+            _restoredCount.value++
+            val lost = backup.layout.widgets.size - widgets.size
+            say(
+                when (lost) {
+                    0 -> "Backup restored"
+                    1 -> "Backup restored. 1 widget needs adding again."
+                    else -> "Backup restored. $lost widgets need adding again."
+                }
+            )
+            if (backup.settings.categoryOverrides != before.categoryOverrides) onSyncCategoryOverrides(backup.settings.categoryOverrides)
+            launch { newsSource.refreshIfStale(NewsFeeds.effective(backup.settings), force = true) }
+            launch { weatherSource.refreshIfStale(backup.settings, force = true) }
         }
     }
 

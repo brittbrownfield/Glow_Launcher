@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,14 +9,14 @@ plugins {
 
 android {
     namespace = "com.glowlauncher"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.glowlauncher"
         minSdk = 34
-        targetSdk = 35
-        versionCode = 74
-        versionName = "1.7.2"
+        targetSdk = 36
+        versionCode = 75
+        versionName = "1.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,6 +28,18 @@ android {
             keyAlias = "glowdebug"
             keyPassword = "glowlauncher"
         }
+    }
+
+    // The Play Store build's key. It never goes in this repository: signing/play.properties and the
+    // keystore it names are ignored by git. Without them, that build comes out unsigned.
+    val playKey = rootProject.file("signing/play.properties").takeIf { it.exists() }?.let { file ->
+        Properties().apply { file.inputStream().use(::load) }
+    }
+    if (playKey != null) signingConfigs.create("play") {
+        storeFile = rootProject.file("signing/" + playKey.getProperty("storeFile"))
+        storePassword = playKey.getProperty("storePassword")
+        keyAlias = playKey.getProperty("keyAlias")
+        keyPassword = playKey.getProperty("keyPassword")
     }
 
     buildTypes {
@@ -43,6 +57,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // ./gradlew bundlePlay makes the file to upload to the Play Store.
+        create("play") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.findByName("play")
         }
     }
 

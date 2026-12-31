@@ -1,6 +1,16 @@
 package com.glowlauncher
 
+import android.app.role.RoleManager
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.lifecycleScope
+import com.glowlauncher.domain.BackupCodec
+import com.glowlauncher.ui.settings.RestoreAsk
+import com.glowlauncher.ui.setup.Disclosure
+import com.glowlauncher.ui.setup.DisclosureAsk
+import com.glowlauncher.ui.setup.SetupScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.glowlauncher.ui.theme.LocalOnGlass
 import androidx.compose.runtime.CompositionLocalProvider
 import com.glowlauncher.model.GameState
@@ -128,10 +138,67 @@ class MainActivity : ComponentActivity() {
                 onMarkAllCatchUp = GlowNotificationService::markAllCaughtUp,
                 onSyncCategoryOverrides = GlowNotificationService::updateCategoryOverrides,
                 onWidgetsTrimmed = { ids -> ids.forEach { hostMgr.deleteId(it) } },
+                reviveWidget = hostMgr::revive,
                 usageStatsProvider = { apps -> UsageStatsEnricher.queryRecentRecords(appCtx, apps) },
                 lastForegroundEventProvider = { UsageStatsEnricher.queryLastForegroundEvent(appCtx) }
             )
         }
+    }
+
+    private val homeRoleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+
+    private val saveBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val raw = viewModel.exportBackup()
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(raw.toByteArray()) } }.isSuccess
+            }
+            viewModel.say(if (saved) "Backup saved" else "Couldn't save the backup there")
+        }
+    }
+
+    private val openBackupLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            viewModel.offerBackup(
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)!!.use { it.readNBytes(BackupCodec.MAX_BYTES).decodeToString() }
+                    }.getOrNull()
+                }
+            )
+        }
+    }
+
+    private fun saveBackup() {
+        runCatching { saveBackupLauncher.launch("Glow backup ${java.time.LocalDate.now()}.json") }
+            .onFailure { viewModel.say("No app here can save files") }
+    }
+
+    /** Any file type: Drive and others don't always call the file JSON. */
+    private fun pickBackup() {
+        runCatching { openBackupLauncher.launch(arrayOf("*/*")) }.onFailure { viewModel.say("No app here can open files") }
+    }
+
+    /** Android's own "use as Home?" question, or the settings page where it isn't offered. */
+    private fun requestHome() {
+        val roles = getSystemService(RoleManager::class.java)
+        val asked = roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) &&
+            runCatching { homeRoleLauncher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME)) }.isSuccess
+        if (!asked) openSystemSettings(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    private val sideloaded: Boolean by lazy {
+        runCatching { packageManager.getInstallSourceInfo(packageName).installingPackageName }.getOrNull() != "com.android.vending"
+    }
+
+    /** Called only once [disclosure] has been read and agreed to. */
+    private fun turnOn(disclosure: Disclosure) = when (disclosure) {
+        Disclosure.NOTIFICATIONS -> openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        Disclosure.ACCESSIBILITY -> openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        Disclosure.USAGE -> openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        Disclosure.LOCATION -> locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
@@ -435,6 +502,22 @@ class MainActivity : ComponentActivity() {
     private fun GlowLauncherRoot() {
         val uiState by viewModel.uiState.collectAsState()
         val scope = rememberCoroutineScope()
+        val showSetup by viewModel.showSetup.collectAsState()
+        val pendingBackup by viewModel.pendingBackup.collectAsState()
+        val restoredCount by viewModel.restoredCount.collectAsState()
+        var disclosure by rememberSaveable { mutableStateOf<Disclosure?>(null) }
+        // Explains sensitive access before it's first given; once it's on, there's nothing left to agree to.
+        fun openAccess(kind: Disclosure) {
+            val on = with(uiState.permissions) {
+                when (kind) {
+                    Disclosure.NOTIFICATIONS -> notificationAccessEnabled
+                    Disclosure.ACCESSIBILITY -> accessibilityEnabled
+                    Disclosure.USAGE -> usageAccessEnabled
+                    Disclosure.LOCATION -> locationGranted
+                }
+            }
+            if (on) turnOn(kind) else disclosure = kind
+        }
         val games by EspnScores.gamesFlow.collectAsState()
 
         // Calendar: on screen, every 2 minutes (keeps "in 15 min" honest) and whenever events change.
@@ -599,7 +682,7 @@ class MainActivity : ComponentActivity() {
 
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
         val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
-        val blurNeeded = drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurNeeded = showSetup || disclosure != null || pendingBackup != null || drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
         val homeShowing = !blurNeeded && pagerState.currentPage == homePagerIndex
         SideEffect {
             homeUncovered = homeShowing
@@ -717,7 +800,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onRefreshNews = { viewModel.refreshNews(force = true) },
-                onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                onOpenNotificationAccess = { openAccess(Disclosure.NOTIFICATIONS) },
                 onRequestAddWidget = { page -> widgetPickerTargetPage = page.coerceAtLeast(1) },
                 onResizeWidget = viewModel::resizeWidget,
                 onRemoveWidget = { id ->
@@ -730,7 +813,7 @@ class MainActivity : ComponentActivity() {
                         val s = 1f - 0.035f * progress
                         scaleX = s
                         scaleY = s
-                        alpha = if (uiState.showSettings) 0f else (1f - progress * 0.45f).coerceIn(0f, 1f)
+                        alpha = if (uiState.showSettings || showSetup) 0f else (1f - progress * 0.45f).coerceIn(0f, 1f)
                     }
             )
             homeMenuAt?.let { at ->
@@ -803,13 +886,11 @@ class MainActivity : ComponentActivity() {
                     onUpdateSettings = viewModel::updateSettings,
                     onSearchCity = viewModel::searchCity,
                     onSelectCity = viewModel::selectCity,
-                    onRequestLocationPermission = {
-                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    },
+                    onRequestLocationPermission = { openAccess(Disclosure.LOCATION) },
                     onOpenDefaultHomeSettings = { openSystemSettings(Settings.ACTION_HOME_SETTINGS) },
-                    onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
-                    onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                    onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                    onOpenNotificationAccess = { openAccess(Disclosure.NOTIFICATIONS) },
+                    onOpenAccessibilitySettings = { openAccess(Disclosure.ACCESSIBILITY) },
+                    onOpenUsageAccess = { openAccess(Disclosure.USAGE) },
                     onOpenOwnAppInfo = ::openOwnAppInfo,
                     onToggleRssFeed = viewModel::toggleRssFeed,
                     onAddCustomRssFeed = viewModel::addCustomRssFeed,
@@ -822,7 +903,13 @@ class MainActivity : ComponentActivity() {
                         widgetPickerTargetPage = currentLogicalPage.coerceAtLeast(1)
                     },
                     iconProvider = viewModel::getIconBitmap,
-                    onDismiss = viewModel::closeSettings
+                    sideloaded = sideloaded,
+                    onSaveBackup = ::saveBackup,
+                    onRestoreBackup = ::pickBackup,
+                    onReplaySetup = viewModel::replaySetup,
+                    onDismiss = viewModel::closeSettings,
+                    // The question on top is glass too, and would show the page through it.
+                    modifier = Modifier.graphicsLayer { alpha = if (disclosure != null || pendingBackup != null) 0f else 1f }
                 )
             }
 
@@ -907,6 +994,33 @@ class MainActivity : ComponentActivity() {
                     onUninstall = { viewModel.requestUninstall(app.packageName) },
                     onDismiss = { actionTarget = null }
                 )
+            }
+
+            AnimatedVisibility(visible = showSetup, enter = fadeIn(), exit = fadeOut() + scaleOut(targetScale = 0.96f)) {
+                // Hidden, not gone, while a question is on top, so it comes back on the same page.
+                Box(Modifier.graphicsLayer { alpha = if (disclosure != null || pendingBackup != null) 0f else 1f }) {
+                    SetupScreen(
+                        uiState = uiState,
+                        blurEnabled = blurEnabled,
+                        iconProvider = viewModel::getIconBitmap,
+                        sideloaded = sideloaded,
+                        restoredCount = restoredCount,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onAgreed = ::turnOn,
+                        onOpenUsage = { openAccess(Disclosure.USAGE) },
+                        onRequestHome = ::requestHome,
+                        onOpenAppInfo = ::openOwnAppInfo,
+                        onRestore = ::pickBackup,
+                        onFinish = viewModel::finishSetup
+                    )
+                }
+            }
+
+            disclosure?.let { kind ->
+                DisclosureAsk(kind, onAgree = { disclosure = null; turnOn(kind) }, onDismiss = { disclosure = null })
+            }
+            pendingBackup?.let { backup ->
+                RestoreAsk(backup, onRestore = viewModel::confirmRestore, onDismiss = viewModel::cancelRestore)
             }
         }
     }

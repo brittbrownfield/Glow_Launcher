@@ -92,6 +92,18 @@ class GlowWidgetHostManager private constructor(context: Context) {
         }.getOrDefault(false)
     }
 
+    /** Keeps a restored widget that's still ours, or makes a new one if Android allows it without asking. */
+    fun revive(widget: com.glowlauncher.model.WidgetSlot): com.glowlauncher.model.WidgetSlot? {
+        val provider = ComponentName(widget.providerPackage, widget.providerClass)
+        if (getAppWidgetInfo(widget.appWidgetId)?.provider == provider) return widget
+        // One with its own setup screen would come back blank.
+        val info = findProviderInfo(provider)?.takeIf { it.configure == null } ?: return null
+        val id = allocateId()
+        if (tryBindWidget(id, info.provider)) return widget.copy(appWidgetId = id)
+        deleteId(id)
+        return null
+    }
+
     fun createBindIntent(appWidgetId: Int, provider: ComponentName): Intent {
         return Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)

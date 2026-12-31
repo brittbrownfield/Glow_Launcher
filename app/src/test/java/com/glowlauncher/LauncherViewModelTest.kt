@@ -62,6 +62,11 @@ class LauncherViewModelTest {
             return next
         }
 
+        override suspend fun replaceSetup(settings: GlowSettings, layout: LauncherLayoutState) {
+            this.settings.value = settings
+            this.layout.value = layout
+        }
+
         override suspend fun saveLayout(layout: LauncherLayoutState) {
             this.layout.value = layout
         }
@@ -212,6 +217,54 @@ class LauncherViewModelTest {
         vm.onResume(currentPage = 0)
         runCurrent()
         assertEquals("com.hulu.plus/Main", vm.uiState.value.flareAppKey)
+    }
+
+    @Test
+    fun restoringABackupReplacesTheSetupAndReportsWhatIsMissing() = runTest(testDispatcher) {
+        val prefs = FakePrefsStore()
+        val dropped = mutableListOf<Int>()
+        val vm = LauncherViewModel(
+            appsSource = FakeAppsSource(sampleApps),
+            prefsStore = prefs,
+            weatherSource = FakeWeatherSource(),
+            unreadCountsFlow = MutableStateFlow(emptyMap()),
+            nowPlayingFlow = MutableStateFlow<NowPlayingState?>(null),
+            onWidgetsTrimmed = { dropped += it },
+            reviveWidget = { w -> w.copy(appWidgetId = 70).takeIf { w.providerPackage == "ok" } },
+            ioDispatcher = testDispatcher
+        )
+        runCurrent()
+        val widgets = listOf(
+            com.glowlauncher.model.WidgetSlot(1, "ok", "W", 1), com.glowlauncher.model.WidgetSlot(2, "gone", "W", 1)
+        )
+        val saved = com.glowlauncher.domain.BackupCodec.encode(
+            GlowSettings(manualCity = "Seattle"),
+            LauncherLayoutState(
+                gridSlots = listOf(GridSlot(0, 3, 3, appKey = "com.hulu.plus/Main"), GridSlot(0, 0, 0, appKey = "not.installed/Main")),
+                widgets = widgets
+            ),
+            1L
+        )
+        prefs.layout.value = prefs.layout.value.copy(widgets = listOf(com.glowlauncher.model.WidgetSlot(9, "old", "W", 1)))
+
+        vm.offerBackup("a photo")
+        runCurrent()
+        assertNull(vm.pendingBackup.value)
+        assertEquals("That isn't a Glow backup", vm.uiState.value.userMessage)
+
+        vm.offerBackup(saved)
+        runCurrent()
+        assertEquals("nothing changes before a yes", "", prefs.settings.value.manualCity)
+
+        vm.confirmRestore()
+        runCurrent()
+        assertEquals("Seattle", prefs.settings.value.manualCity)
+        assertEquals(listOf("com.hulu.plus/Main"), prefs.layout.value.gridSlots.map { it.appKey })
+        assertEquals(listOf(70), prefs.layout.value.widgets.map { it.appWidgetId })
+        assertEquals(listOf(9), dropped)
+        assertEquals("Backup restored. 1 widget needs adding again.", vm.uiState.value.userMessage)
+        assertNull(vm.pendingBackup.value)
+        assertEquals("Seattle", com.glowlauncher.domain.BackupCodec.decode(vm.exportBackup())!!.settings.manualCity)
     }
 
     @Test

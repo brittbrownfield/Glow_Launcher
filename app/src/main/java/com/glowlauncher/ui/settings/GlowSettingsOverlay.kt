@@ -77,6 +77,11 @@ fun GlowSettingsOverlay(
     onRemoveRssFeed: (String) -> Unit,
     onOpenWidgetPicker: () -> Unit,
     iconProvider: (String) -> ImageBitmap?,
+    /** Not from the Play Store, where Android can hold back sensitive access. */
+    sideloaded: Boolean,
+    onSaveBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onReplaySetup: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -636,7 +641,11 @@ fun GlowSettingsOverlay(
                     )
                 }
 
+                if (page == "backup") BackupPage(onSaveBackup, onRestoreBackup)
+                if (page == "privacy") PrivacyPage()
+
                 if (page == "perms") {
+                    PageRow(GlowGlyph.Sparkle, Color(0xFF38BDF8), "Run setup again", "The walkthrough from when Glow was new", onReplaySetup)
                     PermissionRow(
                         title = "Default Home app",
                         subtitle = "Make Glow Launcher your system home screen",
@@ -673,7 +682,7 @@ fun GlowSettingsOverlay(
                         onClick = onOpenUsageAccess
                     )
 
-                    Column(
+                    if (sideloaded) Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
@@ -791,7 +800,7 @@ internal fun PermissionRow(
         }
         Text(
             text = if (active) "Active" else "Enable",
-            color = if (active) Color(0xFF4ADE80) else Color(0xFF38BDF8),
+            color = GlowTokens.accentText(if (active) Color(0xFF4ADE80) else Color(0xFF38BDF8)),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
@@ -845,6 +854,8 @@ private val CategoryIcons = mapOf(
     "calendar" to (GlowGlyph.Calendar to Color(0xFF60A5FA)),
     "weather" to (GlowGlyph.Weather to Color(0xFF7DD3FC)),
     "gestures" to (GlowGlyph.Gesture to Color(0xFF34D399)),
+    "backup" to (GlowGlyph.Save to Color(0xFF34D399)),
+    "privacy" to (GlowGlyph.Shield to Color(0xFF38BDF8)),
     "perms" to (GlowGlyph.Lock to Color(0xFFA78BFA))
 )
 
@@ -857,7 +868,9 @@ private val SettingsCategories = listOf(
     SettingsCategory("calendar", "📅", "Calendar", "Events on the pill and in Catch Up"),
     SettingsCategory("weather", "🌤️", "Weather", "Location, city and units"),
     SettingsCategory("gestures", "👆", "Gestures & charging", "Double-tap, swipe down, keyboard, charging glow"),
-    SettingsCategory("perms", "🔐", "Permissions & setup", "Default home, notifications, access")
+    SettingsCategory("perms", "🔐", "Permissions & setup", "Default home, notifications, access"),
+    SettingsCategory("backup", "💾", "Backup & restore", "Save your setup or bring it back"),
+    SettingsCategory("privacy", "🛡️", "Privacy", "What Glow uses and where it stays")
 )
 
 @Composable

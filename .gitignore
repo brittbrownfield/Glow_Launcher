@@ -11,4 +11,5 @@ captures/
 *.jks
 *.keystore
 !signing/glow-debug.keystore
+signing/play.properties
 .superpowers/

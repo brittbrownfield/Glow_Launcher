@@ -14,6 +14,7 @@ import com.glowlauncher.model.LauncherLayoutState
 import com.glowlauncher.model.WeatherSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -69,6 +70,13 @@ interface GlowPreferencesStore {
     suspend fun markInitialSeedComplete()
     suspend fun loadCachedWeather(): WeatherSnapshot?
     suspend fun saveCachedWeather(snapshot: WeatherSnapshot)
+
+    /** True until someone finishes or skips the walkthrough. */
+    val setupNeededFlow: Flow<Boolean> get() = flowOf(false)
+    suspend fun markSetupDone() = Unit
+
+    /** Swaps in a whole setup at once, so no one sees half of it. */
+    suspend fun replaceSetup(settings: GlowSettings, layout: LauncherLayoutState)
 }
 
 class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
@@ -80,6 +88,7 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
         val LAYOUT = stringPreferencesKey("glow_layout_json")
         val LAUNCH_RECORDS = stringPreferencesKey("glow_launch_records_json")
         val INITIAL_SEED_DONE = booleanPreferencesKey("glow_initial_seed_done")
+        val SETUP_DONE = booleanPreferencesKey("glow_setup_done")
         val CACHED_WEATHER = stringPreferencesKey("glow_cached_weather_json")
     }
 
@@ -143,6 +152,24 @@ class GlowPreferencesRepository(context: Context) : GlowPreferencesStore {
 
     override suspend fun markInitialSeedComplete() {
         dataStore.edit { prefs ->
+            prefs[Keys.INITIAL_SEED_DONE] = true
+            if (prefs[Keys.SETUP_DONE] == null) prefs[Keys.SETUP_DONE] = false
+        }
+    }
+
+    // Installs from before the walkthrough have their home screen but no mark, and don't need it.
+    override val setupNeededFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        !(prefs[Keys.SETUP_DONE] ?: prefs[Keys.INITIAL_SEED_DONE] ?: false)
+    }
+
+    override suspend fun markSetupDone() {
+        dataStore.edit { prefs -> prefs[Keys.SETUP_DONE] = true }
+    }
+
+    override suspend fun replaceSetup(settings: GlowSettings, layout: LauncherLayoutState) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SETTINGS] = GlowPreferencesSerializer.encodeSettings(settings)
+            prefs[Keys.LAYOUT] = GlowPreferencesSerializer.encodeLayout(layout)
             prefs[Keys.INITIAL_SEED_DONE] = true
         }
     }

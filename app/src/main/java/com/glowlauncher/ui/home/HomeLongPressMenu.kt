@@ -150,7 +150,7 @@ private fun MenuItem(glyph: GlowGlyph, glow: Color, label: String, onClick: () -
     }
 }
 
-enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock, Island, Volume, Light, Resize }
+enum class GlowGlyph { Wallpaper, Widgets, Sparkle, Palette, Pill, Pages, News, Calendar, Weather, Gesture, Lock, Island, Volume, Light, Resize, Save, Restore, Shield }
 
 /** Glow-style line icon: thin rounded strokes over a soft colored glow. Dark strokes by day. */
 @Composable
@@ -256,6 +256,23 @@ fun GlowLineIcon(glyph: GlowGlyph, glow: Color, modifier: Modifier = Modifier) {
                 line(0.41f, 0.75f, 0.50f, 0.84f); line(0.59f, 0.75f, 0.50f, 0.84f)
                 line(0.25f, 0.41f, 0.16f, 0.50f); line(0.25f, 0.59f, 0.16f, 0.50f)
                 line(0.75f, 0.41f, 0.84f, 0.50f); line(0.75f, 0.59f, 0.84f, 0.50f)
+            }
+            GlowGlyph.Save, GlowGlyph.Restore -> {
+                // A tray with an arrow going in, or coming back out.
+                drawPath(Path().apply {
+                    moveTo(u * 0.20f, u * 0.58f); lineTo(u * 0.20f, u * 0.80f); lineTo(u * 0.80f, u * 0.80f); lineTo(u * 0.80f, u * 0.58f)
+                }, c, style = st)
+                line(0.50f, 0.20f, 0.50f, 0.62f)
+                val (tip, back) = if (glyph == GlowGlyph.Save) 0.62f to 0.48f else 0.20f to 0.34f
+                line(0.36f, back, 0.50f, tip); line(0.64f, back, 0.50f, tip)
+            }
+            GlowGlyph.Shield -> {
+                drawPath(Path().apply {
+                    moveTo(u * 0.50f, u * 0.14f); lineTo(u * 0.80f, u * 0.26f); lineTo(u * 0.80f, u * 0.48f)
+                    quadraticBezierTo(u * 0.78f, u * 0.74f, u * 0.50f, u * 0.86f)
+                    quadraticBezierTo(u * 0.22f, u * 0.74f, u * 0.20f, u * 0.48f); lineTo(u * 0.20f, u * 0.26f); close()
+                }, c, style = st)
+                line(0.37f, 0.50f, 0.47f, 0.60f); line(0.47f, 0.60f, 0.64f, 0.40f)
             }
             GlowGlyph.Lock -> {
                 rr(0.22f, 0.44f, 0.56f, 0.40f, 0.10f)
