@@ -25,6 +25,9 @@ internal class LiveActivityReader(private val context: Context) {
 
     private var last: Map<String, LiveActivity> = emptyMap()
 
+    /** Apps that have asked Android for a status bar bubble of their own. */
+    val bubbleApps = mutableSetOf<String>()
+
     fun read(active: Array<StatusBarNotification>): List<LiveActivity> {
         // One odd notification shouldn't cost the rest.
         val found = active.mapNotNull { runCatching { read(it) }.getOrNull() }
@@ -34,10 +37,13 @@ internal class LiveActivityReader(private val context: Context) {
 
     private fun read(sbn: StatusBarNotification): LiveActivity? {
         val n = sbn.notification ?: return null
-        val promoted = n.flags and FLAG_PROMOTED_ONGOING != 0
+        // The request stays when someone turns the app's bubble off, and is just as good a sign.
+        val promoted = n.flags and FLAG_PROMOTED_ONGOING != 0 || n.extras.getBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, false)
         val ongoing = sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
         if ((!ongoing && !promoted) || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         if (sbn.packageName == context.packageName) return null
+
+        if (promoted) bubbleApps += sbn.packageName
 
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -152,6 +158,7 @@ internal class LiveActivityReader(private val context: Context) {
     private companion object {
         /** Android 16 names, spelled out because the app builds against 15. */
         const val FLAG_PROMOTED_ONGOING = 0x40000
+        const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
         const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         const val EXTRA_METRICS = "android.metrics"
         const val EXTRA_METRICS_CRITICAL_INDEX = "android.metrics.criticalIndex"

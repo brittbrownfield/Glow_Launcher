@@ -146,6 +146,7 @@ class GlowNotificationService : NotificationListenerService() {
     private fun refreshLive() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         _liveFlow.value = liveReader.read(active)
+        _bubbleAppsFlow.value = liveReader.bubbleApps.toSet()
     }
 
     internal fun refreshUnreadCounts() {
@@ -445,6 +446,10 @@ class GlowNotificationService : NotificationListenerService() {
         /** Calls, directions, timers and the like, most pressing first. */
         private val _liveFlow = MutableStateFlow<List<LiveActivity>>(emptyList())
         val liveFlow: StateFlow<List<LiveActivity>> = _liveFlow.asStateFlow()
+
+        /** Apps seen putting their own live bubble in the status bar. */
+        private val _bubbleAppsFlow = MutableStateFlow<Set<String>>(emptySet())
+        val bubbleAppsFlow: StateFlow<Set<String>> = _bubbleAppsFlow.asStateFlow()
 
         private val _incomingFlow = MutableSharedFlow<IncomingAlert>(extraBufferCapacity = 8)
         val incomingFlow: SharedFlow<IncomingAlert> = _incomingFlow.asSharedFlow()

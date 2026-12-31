@@ -1,5 +1,12 @@
 package com.glowlauncher.ui.settings
 
+import com.glowlauncher.service.GlowNotificationService
+import androidx.compose.ui.platform.LocalContext
+import android.telecom.TelecomManager
+import android.provider.Settings
+import android.os.Build
+import android.content.Intent
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
@@ -221,6 +228,45 @@ private fun LivePage(island: IslandSettings, update: ((IslandSettings) -> Island
     ToggleRow("Timers & stopwatch", "Counts along on the island", island.liveTimers) { on -> update { it.copy(liveTimers = on) } }
     ToggleRow("Downloads & progress", "Downloads, uploads, installs and backups", island.liveProgress) { on -> update { it.copy(liveProgress = on) } }
     ToggleRow("Other live updates", "Rides, deliveries, workouts and the rest", island.liveOther) { on -> update { it.copy(liveOther = on) } }
+    if (Build.VERSION.SDK_INT >= 36) {
+        Divider()
+        AndroidBubbles()
+    }
+}
+
+/** Glow can't remove Android's own live bubbles, but it can open the switch for each app. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AndroidBubbles() {
+    val context = LocalContext.current
+    val seen by GlowNotificationService.bubbleAppsFlow.collectAsState()
+    val apps = remember(seen) {
+        val pm = context.packageManager
+        val phone = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+        (listOfNotNull("com.google.android.deskclock", "com.google.android.apps.maps", phone) + seen.sorted()).distinct()
+            .mapNotNull { pkg -> runCatching { pkg to pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrNull() }
+    }
+    SectionHeader("HIDE ANDROID'S BUBBLE")
+    Text(
+        "Android can show the same thing in its own bubble by the clock. Pick an app and turn off its live updates; the island keeps showing it.",
+        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        apps.forEach { (pkg, label) ->
+            SegmentedChip(label = label, selected = false, onClick = { openBubbleSettings(context, pkg) })
+        }
+    }
+}
+
+private fun openBubbleSettings(context: Context, packageName: String) {
+    // Not every phone has the direct screen; the app's notification page leads there too.
+    listOf("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS", Settings.ACTION_APP_NOTIFICATION_SETTINGS).any { action ->
+        runCatching {
+            context.startActivity(
+                Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+    }
 }
 
 @Composable
