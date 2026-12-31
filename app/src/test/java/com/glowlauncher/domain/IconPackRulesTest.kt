@@ -1,6 +1,10 @@
 package com.glowlauncher.domain
 
+import com.glowlauncher.model.GlowSettings
+import com.glowlauncher.model.IconChoice
 import com.glowlauncher.model.IconRef
+import com.glowlauncher.model.IconStyle
+import com.glowlauncher.model.iconChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,6 +64,19 @@ class IconPackRulesTest {
     fun choicesSurviveBeingSaved() {
         assertEquals(IconRef("com.pack", "maps"), IconRef.parse(IconRef("com.pack", "maps").toString()))
         assertNull(IconRef.parse(IconRef.OWN))
+    }
+
+    @Test
+    fun automaticIconsFollowDarkMode() {
+        fun pack(style: String, theme: String, systemDark: Boolean) = GlowSettings(iconPack = style, themeMode = theme).iconChoice(systemDark).pack
+        assertEquals("on by default", IconChoice.DARK, GlowSettings().iconChoice(systemDark = true).pack)
+        assertEquals("", pack(IconStyle.AUTO, "auto", false))
+        assertEquals("Glow's own setting wins", IconChoice.DARK, pack(IconStyle.AUTO, "night", false))
+        assertEquals("", pack(IconStyle.AUTO, "day", true))
+        assertEquals("", pack(IconStyle.NORMAL, "auto", true))
+        assertEquals(IconChoice.DARK, pack(IconStyle.DARK, "auto", false))
+        assertEquals("com.pack", pack("com.pack", "night", true))
+        assertEquals("picked in 1.11", "", pack("dark", "auto", false))
     }
 
     private fun shape(size: Int = 100, solid: (Int, Int) -> Boolean) =

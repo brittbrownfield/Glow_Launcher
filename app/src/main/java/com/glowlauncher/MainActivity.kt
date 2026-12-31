@@ -89,7 +89,9 @@ import com.glowlauncher.data.search.DeviceSearch
 import com.glowlauncher.data.search.ShortcutResult
 import com.glowlauncher.model.iconChoice
 import com.glowlauncher.ui.settings.IconPickerOverlay
-import kotlinx.coroutines.flow.map
+import com.glowlauncher.data.systemDarkFlow
+import com.glowlauncher.model.isNight
+import kotlinx.coroutines.flow.combine
 import com.glowlauncher.ui.components.AppActionSheet
 import com.glowlauncher.ui.components.GlowFolderModal
 import com.glowlauncher.ui.components.GlowWeatherCard
@@ -132,7 +134,10 @@ class MainActivity : ComponentActivity() {
             val hostMgr = GlowWidgetHostManager.getInstance(appCtx)
             val prefs = GlowPreferencesRepository(appCtx)
             LauncherViewModel(
-                appsSource = InstalledAppsRepository(appCtx, prefs.settingsFlow.map { it.iconChoice }),
+                appsSource = InstalledAppsRepository(
+                    appCtx,
+                    combine(prefs.settingsFlow, systemDarkFlow(appCtx)) { settings, dark -> settings.iconChoice(dark) }
+                ),
                 prefsStore = prefs,
                 weatherSource = WeatherRepository(appCtx, prefs),
                 unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
@@ -558,24 +563,10 @@ class MainActivity : ComponentActivity() {
 
         // Favorite-team scores: every minute while a game is live, every 15 minutes otherwise,
         // only while the launcher is on screen.
-        // Day / night: Auto follows sunrise and sunset from the forecast (clock if it's stale).
-        var themeTick by remember { mutableStateOf(0) }
-        LaunchedEffect(Unit) {
-            while (true) {
-                kotlinx.coroutines.delay(60_000L)
-                themeTick++
-            }
-        }
         val systemDark = (androidx.compose.ui.platform.LocalConfiguration.current.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val themeIsDay = remember(uiState.settings.themeMode, systemDark, themeTick) {
-            when (uiState.settings.themeMode) {
-                "day" -> true
-                "night" -> false
-                // Auto follows the phone's own dark theme (including its sunset schedule).
-                else -> !systemDark
-            }
-        }
+        // Auto follows the phone's own dark theme (including its sunset schedule).
+        val themeIsDay = !uiState.settings.isNight(systemDark)
         SideEffect { com.glowlauncher.ui.theme.GlowTheme.isDay = themeIsDay }
 
         LaunchedEffect(uiState.settings.favoriteTeams) {

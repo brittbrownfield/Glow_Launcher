@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.glowlauncher.data.weather.CityMatch
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.HaloIntensity
+import com.glowlauncher.model.iconStyle
 import com.glowlauncher.model.TempUnit
 import com.glowlauncher.ui.components.GlowOverlayPanel
 import com.glowlauncher.ui.home.LauncherUiState
@@ -177,7 +178,7 @@ fun GlowSettingsOverlay(
                 if (page == ICON_PACKS) IconPackPage(uiState, onUpdateSettings)
 
                 if (page == "look") {
-                    PageRow(GlowGlyph.Widgets, Color(0xFFFF3FD0), "Icons", iconPackSummary(settings.iconPack)) { page = ICON_PACKS }
+                    PageRow(GlowGlyph.Widgets, Color(0xFFFF3FD0), "Icons", iconPackSummary(settings.iconStyle)) { page = ICON_PACKS }
 
                     SectionHeader("APPEARANCE")
                     Text(

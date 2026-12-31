@@ -56,7 +56,7 @@ data class GlowSettings(
     val themeMode: String = "auto",
     /** Music shows inside the smart pill (true) or as its own card (false). */
     val musicInPill: Boolean = true,
-    /** Package of the icon pack in use, "" for every app's own icon, or [IconChoice.DARK]. */
+    /** An icon pack's package, or one of [IconStyle]. Read it through [iconStyle]. */
     val iconPack: String = "",
     /** Apps with an icon of their own choosing: app key to an [IconRef], [IconRef.OWN] or [IconChoice.DARK]. */
     val iconOverrides: Map<String, String> = emptyMap(),

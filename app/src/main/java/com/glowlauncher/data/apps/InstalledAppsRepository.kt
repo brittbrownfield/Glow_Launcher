@@ -28,7 +28,10 @@ import com.glowlauncher.model.LauncherLayoutState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +88,8 @@ class InstalledAppsRepository(
     private class IconPlan(val stamp: String, val chosen: Pair<IconPack, String>?, val pack: IconPack?, val onlyIcon: Boolean, val day: Int, val dark: Boolean = false)
 
     private val lookCache = ConcurrentHashMap<String, Look>()
+    /** What each app looked like before, so going between light and dark mode doesn't draw it all again. */
+    private val lastLooks = ConcurrentHashMap<String, Look>()
     private var openedPacks: Map<String, IconPack> = emptyMap()
     @Volatile private var choice: IconChoice? = null
     private val componentMap = ConcurrentHashMap<String, ComponentName>()
@@ -209,13 +214,21 @@ class InstalledAppsRepository(
                 val icons = wanted.takeIf { it != IconChoice() }?.let { openPacks(it, entries) }
                 val changed = HashMap<String, AppIconLook>()
                 var redrawn = false
-                for (entry in entries) {
-                    val plan = planIcon(entry, wanted, icons, entries)
-                    var look = lookCache[entry.key]
-                    if (look == null || look.stamp != plan.stamp) {
-                        look = drawIcon(entry, infos.getValue(entry.key), plan)
-                        lookCache[entry.key] = look
+                val looks = coroutineScope {
+                    entries.map { entry ->
+                        async {
+                            val plan = planIcon(entry, wanted, icons, entries)
+                            listOfNotNull(lookCache[entry.key], lastLooks[entry.key]).firstOrNull { it.stamp == plan.stamp }
+                                ?: drawIcon(entry, infos.getValue(entry.key), plan)
+                        }
+                    }.awaitAll()
+                }
+                // Swapped in together, so Home never shows a mix of old and new.
+                entries.zip(looks) { entry, look ->
+                    val before = lookCache.put(entry.key, look)
+                    if (before !== look) {
                         redrawn = true
+                        if (before != null) lastLooks[entry.key] = before
                     }
                     colors[entry.key] = look.glow
                     if (look.changed && look.bitmap != null) changed.putIfAbsent(entry.packageName, AppIconLook(look.bitmap, look.glow))
@@ -224,6 +237,7 @@ class InstalledAppsRepository(
                 // Evict removed apps from caches cleanly
                 componentMap.keys.retainAll(activeKeys)
                 lookCache.keys.retainAll(activeKeys)
+                lastLooks.keys.retainAll(activeKeys)
 
                 _glowColorsFlow.value = colors
                 _appsFlow.value = entries.sortedBy { it.label.lowercase() }

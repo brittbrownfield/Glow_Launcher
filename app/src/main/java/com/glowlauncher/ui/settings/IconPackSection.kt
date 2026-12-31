@@ -64,9 +64,12 @@ import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.IconChoice
 import com.glowlauncher.model.IconRef
+import com.glowlauncher.model.IconStyle
+import com.glowlauncher.model.iconStyle
 import com.glowlauncher.ui.components.GlowOverlayPanel
 import com.glowlauncher.ui.home.GlowGlyph
 import com.glowlauncher.ui.home.LauncherUiState
+import com.glowlauncher.ui.theme.GlowTheme
 import com.glowlauncher.ui.theme.GlowTokens
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -78,8 +81,11 @@ private const val PREVIEW_ICONS = 5
 @Composable
 internal fun iconPackSummary(packageName: String): String {
     val context = LocalContext.current
-    if (packageName.isEmpty()) return "Normal"
-    if (packageName == IconChoice.DARK) return "Dark"
+    when (packageName) {
+        IconStyle.AUTO -> return "Automatic"
+        IconStyle.NORMAL -> return "Normal"
+        IconStyle.DARK -> return "Dark"
+    }
     return remember(packageName) {
         runCatching {
             val pm = context.packageManager
@@ -108,15 +114,17 @@ private fun findIconPacks(context: Context) {
 
 private class PackPreview(val icons: List<ImageBitmap>, val covered: Int)
 
-private fun preview(context: Context, pack: String?, apps: List<AppEntry>, sample: List<AppEntry>): PackPreview {
+/** [style] is an [IconStyle] or a pack; Automatic shows what it is right now. */
+private fun preview(context: Context, style: String, night: Boolean, apps: List<AppEntry>, sample: List<AppEntry>): PackPreview {
     val pm = context.packageManager
-    val opened = pack?.takeIf { it != IconChoice.DARK }?.let { IconPacks.open(context, it, apps.mapTo(HashSet()) { a -> a.packageName }) }
+    val dark = style == IconStyle.DARK || (style == IconStyle.AUTO && night)
+    val opened = style.takeIf(IconStyle::isPack)?.let { IconPacks.open(context, it, apps.mapTo(HashSet()) { a -> a.packageName }) }
     val perPackage = apps.groupingBy { it.packageName }.eachCount()
     val day = LocalDate.now().dayOfMonth
     val icons = sample.mapNotNull { app ->
         fun own() = runCatching { pm.getActivityIcon(ComponentName(app.packageName, app.activityName)) }.getOrNull()
         runCatching {
-            if (pack == IconChoice.DARK) own()?.let { IconArt.dark(it) }
+            if (dark) own()?.let { IconArt.dark(it) }
             else opened?.iconFor(app.key, perPackage[app.packageName] == 1, day, ::own)?.icon ?: own()?.let { IconArt.raster(it, IconArt.SIZE) }
         }.getOrNull()?.asImageBitmap()
     }
@@ -140,14 +148,15 @@ internal fun IconPackPage(uiState: LauncherUiState, onUpdateSettings: ((GlowSett
             "Changes the icons everywhere in Glow. Dark puts each app's logo on black.",
             color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 12.sp
         )
-        PackCard("Normal", null, settings.iconPack.isEmpty(), uiState.allApps, sample) { onUpdateSettings { it.copy(iconPack = "") } }
-        PackCard("Dark", IconChoice.DARK, settings.iconPack == IconChoice.DARK, uiState.allApps, sample) { onUpdateSettings { it.copy(iconPack = IconChoice.DARK) } }
-        packs?.forEach { pack ->
-            PackCard(pack.label, pack.packageName, settings.iconPack == pack.packageName, uiState.allApps, sample) {
-                onUpdateSettings { it.copy(iconPack = pack.packageName) }
-            }
+        val styles = listOf(
+            Triple(IconStyle.AUTO, "Automatic", "Dark in dark mode, normal in light mode"),
+            Triple(IconStyle.NORMAL, "Normal", null),
+            Triple(IconStyle.DARK, "Dark", null)
+        ) + packs.orEmpty().map { Triple(it.packageName, it.label, null) }
+        styles.forEach { (style, title, note) ->
+            PackCard(title, style, note, settings.iconStyle == style, uiState.allApps, sample) { onUpdateSettings { it.copy(iconPack = style) } }
         }
-        if (packs != null && settings.iconPack.isNotEmpty() && settings.iconPack != IconChoice.DARK && packs.none { it.packageName == settings.iconPack }) {
+        if (packs != null && IconStyle.isPack(settings.iconStyle) && packs.none { it.packageName == settings.iconStyle }) {
             Text(
                 "The pack you picked isn't installed, so apps show their own icons. Install it again and it comes back.",
                 color = GlowTokens.Ink.copy(alpha = 0.75f), fontSize = 12.5.sp
@@ -173,9 +182,10 @@ internal fun IconPackPage(uiState: LauncherUiState, onUpdateSettings: ((GlowSett
 }
 
 @Composable
-private fun PackCard(title: String, pack: String?, selected: Boolean, apps: List<AppEntry>, sample: List<AppEntry>, onClick: () -> Unit) {
+private fun PackCard(title: String, style: String, note: String?, selected: Boolean, apps: List<AppEntry>, sample: List<AppEntry>, onClick: () -> Unit) {
     val context = LocalContext.current
-    val shown by produceState<PackPreview?>(null, pack, apps, sample) { value = withContext(Dispatchers.Default) { preview(context, pack, apps, sample) } }
+    val night = !GlowTheme.isDay
+    val shown by produceState<PackPreview?>(null, style, night, apps, sample) { value = withContext(Dispatchers.Default) { preview(context, style, night, apps, sample) } }
     val edge = RoundedCornerShape(16.dp)
     val accent = Color(0xFF38BDF8)
     Column(
@@ -195,8 +205,9 @@ private fun PackCard(title: String, pack: String?, selected: Boolean, apps: List
         Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             shown?.icons?.forEach { Image(it, contentDescription = null, modifier = Modifier.size(44.dp).clip(CircleShape)) }
         }
-        if (pack != null && pack != IconChoice.DARK) Text(
-            shown?.let { "Has icons for ${it.covered} of your ${apps.size} apps" } ?: "Checking your apps…",
+        val line = if (IconStyle.isPack(style)) shown?.let { "Has icons for ${it.covered} of your ${apps.size} apps" } ?: "Checking your apps…" else note
+        if (line != null) Text(
+            line,
             color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 12.sp
         )
     }
@@ -215,7 +226,7 @@ fun IconPickerOverlay(
     val context = LocalContext.current
     val packs = rememberIconPacks()
     val override = settings.iconOverrides[app.key]
-    var browsing by remember { mutableStateOf(override?.let(IconRef::parse)?.pack ?: settings.iconPack) }
+    var browsing by remember { mutableStateOf(override?.let(IconRef::parse)?.pack ?: settings.iconStyle) }
     val shownPack = packs?.let { all -> all.firstOrNull { it.packageName == browsing } ?: all.firstOrNull() }?.packageName
     var query by remember { mutableStateOf("") }
     val pack by produceState<Pair<IconPack, List<String>>?>(null, shownPack) {
@@ -245,11 +256,13 @@ fun IconPickerOverlay(
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val style = settings.iconPack
+                val style = settings.iconStyle
                 // The style everything uses is "no choice of its own", so it isn't offered twice.
-                if (style.isNotEmpty() && style != IconChoice.DARK) Choice("Match pack", override == null, Modifier.weight(1f)) { onPick(null) }
-                Choice("Normal", override == IconRef.OWN || (override == null && style.isEmpty()), Modifier.weight(1f)) { onPick(IconRef.OWN.takeIf { style.isNotEmpty() }) }
-                Choice("Dark", override == IconChoice.DARK || (override == null && style == IconChoice.DARK), Modifier.weight(1f)) { onPick(IconChoice.DARK.takeIf { style != IconChoice.DARK }) }
+                if (style == IconStyle.AUTO || IconStyle.isPack(style)) {
+                    Choice(if (style == IconStyle.AUTO) "Automatic" else "Match pack", override == null, Modifier.weight(1f)) { onPick(null) }
+                }
+                Choice("Normal", override == IconRef.OWN || (override == null && style == IconStyle.NORMAL), Modifier.weight(1f)) { onPick(IconRef.OWN.takeIf { style != IconStyle.NORMAL }) }
+                Choice("Dark", override == IconChoice.DARK || (override == null && style == IconStyle.DARK), Modifier.weight(1f)) { onPick(IconChoice.DARK.takeIf { style != IconStyle.DARK }) }
             }
             Spacer(Modifier.height(12.dp))
             if (packs != null && packs.isEmpty()) {
