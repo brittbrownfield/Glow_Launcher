@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glowlauncher.data.search.ShortcutResult
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.AppFolder
@@ -61,6 +62,7 @@ fun GlowFolderModal(
     onSetShape: (String) -> Unit = {},
     onRemoveAppFromFolder: (String, Boolean) -> Unit,
     onOpenAppInfo: (String) -> Unit,
+    onShortcut: (AppEntry, ShortcutResult) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val folderApps = remember(folder.appKeys, uiState.appsByKey) {
@@ -262,6 +264,7 @@ fun GlowFolderModal(
             }
 
             selectedAppForAction?.let { chosen ->
+                val shortcuts = rememberAppShortcuts(chosen)
                 Spacer(Modifier.height(14.dp))
                 Column(
                     modifier = Modifier
@@ -278,6 +281,9 @@ fun GlowFolderModal(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    if (!shortcuts.isNullOrEmpty()) {
+                        AppShortcutRows(shortcuts, accent = glowColor, onOpen = { onShortcut(chosen, it) })
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

@@ -337,8 +337,11 @@ class LauncherViewModel(
 
     fun launchApp(appKey: String) {
         val launched = appsSource.launchApp(appKey)
-        if (!launched) return
+        if (launched) onAppOpened(appKey)
+    }
 
+    /** An app was opened from Glow, directly or by one of its shortcuts. */
+    fun onAppOpened(appKey: String) {
         val now = clockMs()
         lastLaunchedAppKey = appKey
         lastLaunchedAtMs = now

@@ -1,6 +1,7 @@
 package com.glowlauncher.data.search
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,8 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
+import com.glowlauncher.domain.ShortcutPicker
+import com.glowlauncher.model.AppEntry
 
 /** A settings page reachable from search. */
 data class SettingsEntry(val title: String, val keywords: List<String>, val action: String)
@@ -110,6 +113,20 @@ object DeviceSearch {
         return results
     }
 
+    /** What [app] offers in its hold menu, always read fresh because apps change these as you use them. */
+    fun appShortcuts(context: Context, app: AppEntry): List<ShortcutResult> {
+        val la = context.getSystemService(LauncherApps::class.java) ?: return emptyList()
+        if (!runCatching { la.hasShortcutHostPermission() }.getOrDefault(false)) return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setActivity(ComponentName(app.packageName, app.activityName))
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        val usable = runCatching { la.getShortcuts(query, Process.myUserHandle()) }.getOrNull().orEmpty()
+            .filter { it.isEnabled && !(it.shortLabel ?: it.longLabel).isNullOrBlank() }
+        return ShortcutPicker.pick(usable, { it.isDeclaredInManifest }, { it.rank }).map {
+            ShortcutResult("${it.`package`}/${it.id}", it.`package`, (it.shortLabel?.takeIf(CharSequence::isNotBlank) ?: it.longLabel).toString(), app.label, it)
+        }
+    }
+
     fun invalidateShortcuts() { shortcutCache = null }
 
     /** Shortcut label matches first; then shortcuts of apps whose name matches. */
@@ -129,7 +146,8 @@ object DeviceSearch {
     private val iconCache = HashMap<String, ImageBitmap?>()
 
     fun shortcutIcon(context: Context, s: ShortcutResult): ImageBitmap? = synchronized(iconCache) {
-        iconCache.getOrPut(s.id) {
+        // An app can give the same shortcut a new picture.
+        iconCache.getOrPut("${s.id}@${s.info.lastChangedTimestamp}") {
             runCatching {
                 val la = context.getSystemService(LauncherApps::class.java)
                 val d = la.getShortcutIconDrawable(s.info, context.resources.displayMetrics.densityDpi) ?: return@runCatching null

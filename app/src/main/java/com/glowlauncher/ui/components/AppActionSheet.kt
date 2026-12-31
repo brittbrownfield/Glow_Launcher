@@ -1,5 +1,7 @@
 package com.glowlauncher.ui.components
 
+import com.glowlauncher.data.search.ShortcutResult
+import com.glowlauncher.ui.theme.GlowTheme
 import com.glowlauncher.ui.theme.GlowTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,7 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +41,7 @@ fun AppActionSheet(
     isPinnedDock: Boolean,
     currentHomePage: Int?,
     rightPageCount: Int,
+    onShortcut: (ShortcutResult) -> Unit,
     onPinHome: () -> Unit,
     onPinDock: () -> Unit,
     onMoveToPage: (Int) -> Unit,
@@ -43,6 +49,7 @@ fun AppActionSheet(
     onUninstall: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val shortcuts = rememberAppShortcuts(app)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -54,12 +61,15 @@ fun AppActionSheet(
             ),
         contentAlignment = Alignment.Center
     ) {
-        GlowOverlayPanel(
+        // Wait for the shortcuts, so rows don't move under a finger.
+        if (shortcuts != null) GlowOverlayPanel(
             glowColor = glowColor,
             cornerRadius = 24.dp,
             contentPadding = PaddingValues(18.dp),
             modifier = Modifier
                 .fillMaxWidth(0.82f)
+                .safeDrawingPadding()
+                .padding(vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -83,7 +93,17 @@ fun AppActionSheet(
             HorizontalDivider(color = GlowTokens.Ink.copy(alpha = 0.16f))
             Spacer(Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (shortcuts.isNotEmpty()) {
+                    AppShortcutRows(shortcuts, accent = glowColor, onOpen = { onShortcut(it); onDismiss() })
+                    HorizontalDivider(
+                        color = GlowTokens.Ink.copy(alpha = 0.14f),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
                 ActionMenuRow(
                     label = if (isPinnedHome) "Remove from Home" else "Pin to Home",
                     accent = glowColor,
@@ -118,7 +138,7 @@ fun AppActionSheet(
                 ActionMenuRow(
                     label = "Uninstall",
                     accent = Color(0xFFF87171),
-                    textColor = Color(0xFFFCA5A5),
+                    textColor = if (GlowTheme.isDay) Color(0xFFB91C1C) else Color(0xFFFCA5A5),
                     onClick = { onUninstall(); onDismiss() }
                 )
             }

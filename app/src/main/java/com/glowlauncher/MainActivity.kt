@@ -85,6 +85,8 @@ import com.glowlauncher.model.GridSlot
 import com.glowlauncher.model.WidgetSlot
 import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.service.GlowNotificationService
+import com.glowlauncher.data.search.DeviceSearch
+import com.glowlauncher.data.search.ShortcutResult
 import com.glowlauncher.ui.components.AppActionSheet
 import com.glowlauncher.ui.components.GlowFolderModal
 import com.glowlauncher.ui.components.GlowWeatherCard
@@ -490,6 +492,11 @@ class MainActivity : ComponentActivity() {
             if (ok) return
         }
         viewModel.openWeatherSheet()
+    }
+
+    private fun openShortcut(app: AppEntry, shortcut: ShortcutResult) {
+        if (DeviceSearch.startShortcut(this, shortcut)) viewModel.onAppOpened(app.key)
+        else viewModel.say("${app.label} didn't open that shortcut")
     }
 
     private fun openUrl(url: String) {
@@ -953,6 +960,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.removeAppFromFolder(folder.id, appKey, moveToGrid)
                         },
                         onOpenAppInfo = viewModel::openAppInfo,
+                        onShortcut = ::openShortcut,
                         onDismiss = { openFolderId = null }
                     )
                 }
@@ -987,6 +995,7 @@ class MainActivity : ComponentActivity() {
                     isPinnedDock = isPinnedDock,
                     currentHomePage = existingSlot?.page ?: existingFolder?.page,
                     rightPageCount = uiState.settings.rightPageCount,
+                    onShortcut = { openShortcut(app, it) },
                     onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
                     onPinDock = { viewModel.togglePinDock(app.key) },
                     onMoveToPage = { page -> viewModel.moveAppToPage(app.key, page) },
