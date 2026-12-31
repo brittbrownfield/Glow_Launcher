@@ -45,6 +45,7 @@ fun AppActionSheet(
     onPinHome: () -> Unit,
     onPinDock: () -> Unit,
     onMoveToPage: (Int) -> Unit,
+    onChangeIcon: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit
@@ -129,6 +130,11 @@ fun AppActionSheet(
                 HorizontalDivider(
                     color = GlowTokens.Ink.copy(alpha = 0.14f),
                     modifier = Modifier.padding(vertical = 4.dp)
+                )
+                ActionMenuRow(
+                    label = "Change icon",
+                    accent = GlowTokens.Ink,
+                    onClick = { onChangeIcon(); onDismiss() }
                 )
                 ActionMenuRow(
                     label = "App info",

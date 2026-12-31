@@ -93,6 +93,7 @@ class LauncherViewModelTest {
                 "com.microsoft.teams/Main" to 0xFF818CF8.toInt()
             )
         )
+        override val iconEpochFlow = MutableStateFlow(0)
         val launched = mutableListOf<String>()
         var replacingPackages: Set<String> = emptySet()
         var unregistered = false

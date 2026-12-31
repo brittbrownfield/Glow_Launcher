@@ -130,7 +130,7 @@ fun GlowSettingsOverlay(
                         ) { Text("‹", color = GlowTokens.Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     }
                     Text(
-                        text = SettingsCategories.firstOrNull { it.key == page }?.title ?: islandPageTitle(page) ?: "Settings",
+                        text = SettingsCategories.firstOrNull { it.key == page }?.title ?: islandPageTitle(page) ?: if (page == ICON_PACKS) "Icon pack" else "Settings",
                         color = GlowTokens.Ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
@@ -174,7 +174,11 @@ fun GlowSettingsOverlay(
                     }
                 }
 
+                if (page == ICON_PACKS) IconPackPage(uiState, onUpdateSettings)
+
                 if (page == "look") {
+                    PageRow(GlowGlyph.Widgets, Color(0xFFFF3FD0), "Icon pack", iconPackSummary(settings.iconPack)) { page = ICON_PACKS }
+
                     SectionHeader("APPEARANCE")
                     Text(
                         "Day uses lighter glass with dark text. Match phone follows your phone's Dark theme, including its sunset schedule.",
@@ -860,7 +864,7 @@ private val CategoryIcons = mapOf(
 )
 
 private val SettingsCategories = listOf(
-    SettingsCategory("look", "🎨", "Look & feel", "Day and night, halos, glass, dock"),
+    SettingsCategory("look", "🎨", "Look & feel", "Icon packs, day and night, halos, dock"),
     SettingsCategory("pill", "✨", "Home pill", "Pill style, music, sports scores"),
     SettingsCategory("island", "💊", "Glow island", "Camera island and always-on message light"),
     SettingsCategory("pages", "🗂️", "Home pages", "Weather card and widget pages"),

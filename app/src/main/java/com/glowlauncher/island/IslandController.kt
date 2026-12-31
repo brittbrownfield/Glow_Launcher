@@ -24,6 +24,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
 import com.glowlauncher.data.prefs.GlowPreferencesRepository
 import com.glowlauncher.data.sports.EspnScores
+import com.glowlauncher.data.apps.IconPacks
 import com.glowlauncher.domain.BrandGlowColors
 import com.glowlauncher.domain.IslandPolicy
 import com.glowlauncher.domain.IslandScene
@@ -49,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -191,6 +193,14 @@ class IslandController(private val service: AccessibilityService) {
         }
         scope.launch { GlowNotificationService.liveFlow.collect(::onLive) }
         scope.launch { EspnScores.gamesFlow.collect(::onGames) }
+        scope.launch {
+            IconPacks.looks.drop(1).collect {
+                val known = looks.keys.toList()
+                looks.clear()
+                known.forEach { look(it) }
+                render()
+            }
+        }
         restartScores()
         audio.start()
     }
@@ -942,10 +952,11 @@ class IslandController(private val service: AccessibilityService) {
     // ---------- apps ----------
 
     private suspend fun look(packageName: String): AppLook = looks[packageName] ?: withContext(Dispatchers.Default) {
-        val icon = runCatching {
+        val changed = IconPacks.looks.value[packageName]
+        val icon = changed?.icon ?: runCatching {
             service.packageManager.getApplicationIcon(packageName).toBitmap(120, 120)
         }.getOrNull()
-        val swatches = icon?.let { bitmap ->
+        val swatches = icon?.takeIf { changed == null }?.let { bitmap ->
             runCatching {
                 val palette = Palette.from(bitmap).maximumColorCount(12).generate()
                 listOfNotNull(
@@ -961,7 +972,7 @@ class IslandController(private val service: AccessibilityService) {
             val pm = service.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault("")
-        AppLook(icon, BrandGlowColors.selectGlowColor(packageName, swatches), label)
+        AppLook(icon, changed?.glow ?: BrandGlowColors.selectGlowColor(packageName, swatches), label)
     }.also { looks[packageName] = it }
 
     private fun launchPackage(packageName: String): Boolean = runCatching {

@@ -122,12 +122,12 @@ class LauncherViewModel(
     private fun observeState() {
         val coreFlow = combine(
             appsSource.appsFlow,
-            appsSource.glowColorsFlow,
+            combine(appsSource.glowColorsFlow, appsSource.iconEpochFlow, ::Pair),
             prefsStore.layoutFlow,
             prefsStore.settingsFlow,
             prefsStore.launchRecordsFlow
         ) { apps, colors, layout, settings, localRecords ->
-            CoreSnapshot(apps, colors, layout, settings, localRecords)
+            CoreSnapshot(apps, colors.first, colors.second, layout, settings, localRecords)
         }
 
         val liveFlow = combine(
@@ -208,6 +208,7 @@ class LauncherViewModel(
                     allApps = core.apps,
                     appsByKey = appsByKey,
                     glowColorsByKey = core.colors,
+                    iconEpoch = core.iconEpoch,
                     glowColorsByPackage = colorsByPkg,
                     layout = core.layout,
                     pinnedKeys = LayoutStateReducer.pinnedKeys(core.layout),
@@ -331,6 +332,11 @@ class LauncherViewModel(
             launch { newsSource.refreshIfStale(NewsFeeds.effective(backup.settings), force = true) }
             launch { weatherSource.refreshIfStale(backup.settings, force = true) }
         }
+    }
+
+    /** Gives one app its own icon: a picture from a pack, [IconRef.OWN], or null to follow the pack again. */
+    fun setAppIcon(appKey: String, icon: String?) = updateSettings {
+        it.copy(iconOverrides = if (icon == null) it.iconOverrides - appKey else it.iconOverrides + (appKey to icon))
     }
 
     fun getIconBitmap(appKey: String): ImageBitmap? = appsSource.getIconBitmap(appKey)
@@ -865,6 +871,7 @@ class LauncherViewModel(
     private data class CoreSnapshot(
         val apps: List<AppEntry>,
         val colors: Map<String, Int>,
+        val iconEpoch: Int,
         val layout: LauncherLayoutState,
         val settings: GlowSettings,
         val localRecords: Map<String, LaunchRecord>

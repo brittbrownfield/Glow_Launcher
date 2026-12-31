@@ -25,6 +25,8 @@ data class LauncherUiState(
     val allApps: List<AppEntry> = emptyList(),
     val appsByKey: Map<String, AppEntry> = emptyMap(),
     val glowColorsByKey: Map<String, Int> = emptyMap(),
+    /** Changes when icons are redrawn, so tiles ask for them again. */
+    val iconEpoch: Int = 0,
     val glowColorsByPackage: Map<String, Int> = emptyMap(),
     val layout: LauncherLayoutState = LauncherLayoutState(),
     val pinnedKeys: Set<String> = emptySet(),

@@ -38,13 +38,12 @@ object BrandGlowColors {
     ): Int {
         curatedPackageColors[packageName]?.let { return it }
 
-        for (argb in candidateColors) {
-            if (isUsableGlowColor(argb)) {
-                return (0xFF shl 24) or (argb and 0x00FFFFFF)
-            }
-        }
-        return fallbackArgb
+        return firstUsable(candidateColors) ?: fallbackArgb
     }
+
+    /** The first color lively enough to glow, or null for a gray or one-tone picture. */
+    fun firstUsable(candidateColors: List<Int>): Int? =
+        candidateColors.firstOrNull(::isUsableGlowColor)?.let { (0xFF shl 24) or (it and 0x00FFFFFF) }
 
     internal fun isUsableGlowColor(argb: Int): Boolean {
         val alpha = (argb ushr 24) and 0xFF

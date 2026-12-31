@@ -87,6 +87,9 @@ import com.glowlauncher.service.GlowAccessibilityService
 import com.glowlauncher.service.GlowNotificationService
 import com.glowlauncher.data.search.DeviceSearch
 import com.glowlauncher.data.search.ShortcutResult
+import com.glowlauncher.model.iconChoice
+import com.glowlauncher.ui.settings.IconPickerOverlay
+import kotlinx.coroutines.flow.map
 import com.glowlauncher.ui.components.AppActionSheet
 import com.glowlauncher.ui.components.GlowFolderModal
 import com.glowlauncher.ui.components.GlowWeatherCard
@@ -129,7 +132,7 @@ class MainActivity : ComponentActivity() {
             val hostMgr = GlowWidgetHostManager.getInstance(appCtx)
             val prefs = GlowPreferencesRepository(appCtx)
             LauncherViewModel(
-                appsSource = InstalledAppsRepository(appCtx),
+                appsSource = InstalledAppsRepository(appCtx, prefs.settingsFlow.map { it.iconChoice }),
                 prefsStore = prefs,
                 weatherSource = WeatherRepository(appCtx, prefs),
                 unreadCountsFlow = GlowNotificationService.unreadCountsFlow,
@@ -588,6 +591,7 @@ class MainActivity : ComponentActivity() {
         val pageCount = homePagerIndex + 1 + uiState.settings.rightPageCount
         val pagerState = rememberPagerState(initialPage = homePagerIndex, pageCount = { pageCount })
         var actionTarget by remember { mutableStateOf<ActionSheetTarget?>(null) }
+        var iconTarget by remember { mutableStateOf<AppEntry?>(null) }
         var openFolderId by remember { mutableStateOf<String?>(null) }
         val openFolder = uiState.layout.folders.firstOrNull { it.id == openFolderId }
         var widgetPickerTargetPage by remember { mutableStateOf<Int?>(null) }
@@ -676,6 +680,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(homePagerIndex) {
             homePressEvents.collect {
                 actionTarget = null
+                iconTarget = null
                 openFolderId = null
                 widgetPickerTargetPage = null
                 if (drawerProgress.value > 0f) {
@@ -689,7 +694,7 @@ class MainActivity : ComponentActivity() {
 
         val drawerOpenEnoughForBlur by remember { derivedStateOf { drawerProgress.value > 0.08f } }
         val isOnCatchUp = uiState.settings.catchUpEnabled && pagerState.currentPage == 0
-        val blurNeeded = showSetup || disclosure != null || pendingBackup != null || drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null
+        val blurNeeded = showSetup || disclosure != null || pendingBackup != null || drawerOpenEnoughForBlur || isOnCatchUp || openFolder != null || widgetPickerTargetPage != null || uiState.showSettings || uiState.showWeatherSheet || actionTarget != null || iconTarget != null
         val homeShowing = !blurNeeded && pagerState.currentPage == homePagerIndex
         SideEffect {
             homeUncovered = homeShowing
@@ -716,6 +721,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = true) {
             when {
                 homeMenuAt != null -> homeMenuAt = null
+                iconTarget != null -> iconTarget = null
                 actionTarget != null -> actionTarget = null
                 widgetPickerTargetPage != null -> widgetPickerTargetPage = null
                 openFolder != null -> openFolderId = null
@@ -961,6 +967,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenAppInfo = viewModel::openAppInfo,
                         onShortcut = ::openShortcut,
+                        onChangeIcon = { openFolderId = null; iconTarget = it },
                         onDismiss = { openFolderId = null }
                     )
                 }
@@ -999,9 +1006,21 @@ class MainActivity : ComponentActivity() {
                     onPinHome = { viewModel.togglePinHome(app.key, page = 0) },
                     onPinDock = { viewModel.togglePinDock(app.key) },
                     onMoveToPage = { page -> viewModel.moveAppToPage(app.key, page) },
+                    onChangeIcon = { iconTarget = app },
                     onAppInfo = { viewModel.openAppInfo(app.packageName) },
                     onUninstall = { viewModel.requestUninstall(app.packageName) },
                     onDismiss = { actionTarget = null }
+                )
+            }
+
+            iconTarget?.let { app ->
+                IconPickerOverlay(
+                    app = app,
+                    glowColor = Color(uiState.glowColorsByKey[app.key] ?: BrandGlowColors.DEFAULT_GLOW_ARGB),
+                    settings = uiState.settings,
+                    currentIcon = viewModel.getIconBitmap(app.key),
+                    onPick = { icon -> viewModel.setAppIcon(app.key, icon); iconTarget = null },
+                    onDismiss = { iconTarget = null }
                 )
             }
 

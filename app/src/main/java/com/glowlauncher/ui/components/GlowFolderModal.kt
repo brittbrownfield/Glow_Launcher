@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import com.glowlauncher.model.AppEntry
 import com.glowlauncher.model.AppFolder
 import com.glowlauncher.ui.home.LauncherUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GlowFolderModal(
     folder: AppFolder,
@@ -63,6 +66,7 @@ fun GlowFolderModal(
     onRemoveAppFromFolder: (String, Boolean) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onShortcut: (AppEntry, ShortcutResult) -> Unit = { _, _ -> },
+    onChangeIcon: (AppEntry) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val folderApps = remember(folder.appKeys, uiState.appsByKey) {
@@ -284,9 +288,10 @@ fun GlowFolderModal(
                     if (!shortcuts.isNullOrEmpty()) {
                         AppShortcutRows(shortcuts, accent = glowColor, onOpen = { onShortcut(chosen, it) })
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Move to Home",
@@ -314,6 +319,17 @@ fun GlowFolderModal(
                                     onRemoveAppFromFolder(chosen.key, false)
                                     selectedAppForAction = null
                                 }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                        Text(
+                            text = "Change icon",
+                            color = GlowTokens.Ink,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(GlowTokens.Ink.copy(alpha = 0.14f))
+                                .clickable { onChangeIcon(chosen) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                         Text(
