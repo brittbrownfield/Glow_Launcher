@@ -276,7 +276,7 @@ class IslandView(context: Context) : View(context) {
                 bold.textSize = 13f * dp
                 place(g, cam + 2 * max(h, bold.measureText("${v.percent}%") + 20 * dp), h, out)
             }
-            is IslandVisual.Score -> placeWide(g, out)
+            is IslandVisual.Score -> placeScore(g, h + (if (v.status.isEmpty()) 0 else 17) * dp, out)
             is IslandVisual.Message -> if (!v.expanded) placeWide(g, out) else place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + (DEVICE_ROW + 22) * dp, out)
             is IslandVisual.Volume -> placeWide(g, out)
@@ -296,6 +296,15 @@ class IslandView(context: Context) : View(context) {
         val right = g.camera.right + 27 * dp
         if (g.camera.left - left >= h + 30 * dp && right < g.screenWidth - 6 * dp) out.set(left, g.top, right, g.top + h)
         else place(g, g.camera.width() + 2 * (h + 4 * dp), h, out)
+    }
+
+    /**
+     * Even on both sides of the camera. It covers the signal icons for the few seconds a score is
+     * up, but leaves the clock and the battery.
+     */
+    private fun placeScore(g: IslandGeometry, height: Float, out: RectF) {
+        val half = min(g.centerX - 67 * dp, g.screenWidth - 67.5f * dp - g.centerX)
+        place(g, 2 * max(half, g.camera.width() / 2f + 80 * dp), height, out)
     }
 
     private fun place(g: IslandGeometry, width: Float, height: Float, out: RectF) {
@@ -365,6 +374,10 @@ class IslandView(context: Context) : View(context) {
         // Grow inward: the status icons sit right beside the ring on the lock screen.
         val edge = RectF(rect).apply { inset(width / 2f, width / 2f) }
         val r = edge.height() / 2f
+        if (v.onIsland) {
+            fill.alpha = 255
+            canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, fill)
+        }
         if (v.brightness >= 1) {
             glowPaint.maskFilter = glowBlur
             glowPaint.strokeWidth = (if (v.brightness == 1) 7f else 12f) * dp
@@ -451,28 +464,28 @@ class IslandView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy, radius, soft)
     }
 
-    /** Both scores to the left of the camera, and the part of the game to its right. */
+    /** A side of the camera for each team, with the game clock underneath it. */
     private fun drawScore(canvas: Canvas, v: IslandVisual.Score, g: IslandGeometry) {
-        val cy = rowCenter(g)
-        val ours = "${v.team} ${v.teamScore}"
-        val theirs = "${v.opponentScore} ${v.opponent}"
-        val start = rect.left + 14 * dp
-        val room = g.camera.left - 5 * dp - start
-        val gap = 9 * dp
-        bold.textSize = 13.5f * dp
-        val wide = bold.measureText(ours) + bold.measureText(theirs) + gap
-        if (wide > room) bold.textSize = max(9f * dp, bold.textSize * room / wide)
-        val left = start + max(0f, room - bold.measureText(ours) - bold.measureText(theirs) - gap) / 2f
-        leftText(canvas, ours, left, cy, room, bold, Color.WHITE)
-        leftText(canvas, theirs, left + bold.measureText(ours) + gap, cy, room, bold, 0xA6FFFFFF.toInt())
-        val side = (g.camera.right + rect.right) / 2f - 1.5f * dp
-        if (v.part.isNotEmpty()) {
-            bold.textSize = (if (v.part.length > 3) 9f else 10.5f) * dp
-            centeredText(canvas, v.part, side, cy, bold, mix(v.glow, Color.WHITE, 0.6f))
-        } else {
-            shape.color = withAlpha(mix(v.glow, Color.WHITE, 0.3f), contentAlpha)
-            canvas.drawCircle(side, cy, 4 * dp, shape)
+        val cy = rect.centerY()
+        drawTeam(canvas, v.team, v.teamScore, rect.left + 18 * dp, g.camera.left - 12 * dp, cy, -1, Color.WHITE)
+        drawTeam(canvas, v.opponent, v.opponentScore, g.camera.right + 12 * dp, rect.right - 18 * dp, cy, 1, 0xA6FFFFFF.toInt())
+        if (v.status.isNotEmpty()) {
+            bold.textSize = 11f * dp
+            val width = min(bold.measureText(v.status) + 1f, 84 * dp)
+            leftText(canvas, v.status, g.centerX - width / 2f, g.top + g.compactHeight + 5 * dp, width, bold, mix(v.glow, Color.WHITE, 0.6f))
         }
+    }
+
+    /** The score sits next to the camera and the team's name outside it; [side] is -1 on the left. */
+    private fun drawTeam(canvas: Canvas, name: String, score: String, from: Float, to: Float, cy: Float, side: Int, color: Int) {
+        bold.textSize = 22f * dp
+        val scoreWidth = bold.measureText(score)
+        val scoreX = if (side < 0) to - scoreWidth else from
+        leftText(canvas, score, scoreX, cy, scoreWidth + 1f, bold, color)
+        bold.textSize = 15f * dp
+        val room = to - from - scoreWidth - 8 * dp
+        val width = min(bold.measureText(name) + 1f, room)
+        leftText(canvas, name, if (side < 0) from else to - width, cy, width, bold, color)
     }
 
     /** An unread message on the black island. Long ones slide past once, then rest at the start. */

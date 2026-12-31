@@ -94,15 +94,6 @@ class IslandPolicyTest {
     }
 
     @Test
-    fun gamePartFitsBesideTheCamera() {
-        assertEquals("3rd", IslandPolicy.gamePart("4:12 - 3rd"))
-        assertEquals("5th", IslandPolicy.gamePart("Top 5th"))
-        assertEquals("Half", IslandPolicy.gamePart("Halftime"))
-        assertEquals("OT", IslandPolicy.gamePart("2:01 - OT"))
-        assertEquals("", IslandPolicy.gamePart("In Progress"))
-    }
-
-    @Test
     fun scoreWatcherReportsOnlyNewPoints() {
         val watcher = ScoreWatcher()
         assertTrue(watcher.update(listOf(game("7")), 0).isEmpty())

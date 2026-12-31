@@ -333,7 +333,7 @@ class IslandController(private val service: AccessibilityService) {
                         teamScore = game.teamScore,
                         opponent = game.opponentAbbreviation,
                         opponentScore = game.opponentScore,
-                        part = IslandPolicy.gamePart(game.statusDetail),
+                        status = game.statusDetail,
                         glow = teamColor(game.team.colorHex).toArgb()
                     ),
                     durationMs = 7_000L,
@@ -446,7 +446,7 @@ class IslandController(private val service: AccessibilityService) {
             IslandPreview.SCORE -> {
                 val team = settings.favoriteTeams.firstOrNull()
                 IslandVisual.Score(
-                    team?.abbreviation?.ifEmpty { null } ?: "HOME", "21", "PHI", "17", "Q3",
+                    team?.abbreviation?.ifEmpty { null } ?: "HOME", "21", "PHI", "17", "4:12 - 3rd",
                     teamColor(team?.colorHex ?: "2563EB").toArgb()
                 )
             }
@@ -689,7 +689,9 @@ class IslandController(private val service: AccessibilityService) {
         if (!island.enabled) return null
         // Asleep or locked, the phone shows its own alerts and player; the island is only a light.
         if (!interactive || locked) {
-            val alert = IslandPolicy.aodAlert(island, waiting, awaySinceMs, System.currentTimeMillis(), doNotDisturb()) ?: return null
+            val alert = IslandPolicy.aodAlert(island, waiting, awaySinceMs, System.currentTimeMillis(), doNotDisturb())
+                // The lit lock screen keeps the plain island; a dark screen has no use for one.
+                ?: return if (interactive && island.keepVisible && window.isPortrait) IslandVisual.Resting else null
             val glow = looks[alert.packageName]?.glow ?: BrandGlowColors.selectGlowColor(alert.packageName, emptyList())
             return light(IslandPolicy.alertColor(island, alert.packageName, alert.isMessage, glow))
         }
@@ -713,12 +715,13 @@ class IslandController(private val service: AccessibilityService) {
     private fun light(glow: Int): IslandVisual.Light {
         // Creep a pixel or two around a small square each minute so the ring can't burn in.
         val step = 1.5f * service.resources.displayMetrics.density
-        val phase = shiftStep % 4
+        val phase = if (interactive) 0 else shiftStep % 4
         return IslandVisual.Light(
             glow = glow,
             brightness = settings.island.aodBrightness,
             shiftX = if (phase == 1 || phase == 2) step else 0f,
-            shiftY = if (phase >= 2) step else 0f
+            shiftY = if (phase >= 2) step else 0f,
+            onIsland = interactive
         )
     }
 

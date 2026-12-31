@@ -467,7 +467,9 @@ private fun <T> ChoiceRow(title: String, options: List<Pair<T, String>>, selecte
         Text(title, color = GlowTokens.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, label) ->
-                SegmentedChip(label, selected = value == selected, onClick = { onPick(value) }, modifier = Modifier.weight(1f))
+                SegmentedChip(label, selected = value == selected, onClick = { onPick(value) },
+                    // With four to a row, a longer label needs the wider share.
+                    modifier = Modifier.weight(if (options.size > 3) maxOf(5, label.length).toFloat() else 1f))
             }
         }
     }

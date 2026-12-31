@@ -27,8 +27,8 @@ sealed interface IslandVisual {
 
     data class Score(
         val team: String, val teamScore: String, val opponent: String, val opponentScore: String,
-        /** The part of the game, e.g. "3rd"; may be empty. */
-        val part: String, override val glow: Int
+        /** Where the game stands, e.g. "4:12 - 3rd"; may be empty. */
+        val status: String, override val glow: Int
     ) : IslandVisual
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
@@ -51,8 +51,13 @@ sealed interface IslandVisual {
     /** Outline used while the position sliders move. */
     data class Outline(override val glow: Int) : IslandVisual
 
-    /** The solid always-on display light. Never animates. */
-    data class Light(override val glow: Int, val brightness: Int, val shiftX: Float, val shiftY: Float) : IslandVisual
+    /**
+     * The solid always-on display light. Never animates. [onIsland] draws the black island inside it,
+     * for the lit lock screen; asleep, the screen is black already.
+     */
+    data class Light(
+        override val glow: Int, val brightness: Int, val shiftX: Float, val shiftY: Float, val onIsland: Boolean = false
+    ) : IslandVisual
 }
 
 /** Where the camera is and how big the island may get, in screen pixels. */
