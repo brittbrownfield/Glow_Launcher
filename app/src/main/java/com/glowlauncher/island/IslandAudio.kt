@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Watches volume and Bluetooth audio, and works the volume when the island owns the buttons. */
 class IslandAudio(
@@ -37,6 +38,7 @@ class IslandAudio(
     private var devicesChangedAt = -SETTLE_MS
     private var repeatJob: Job? = null
     private var heldKey = 0
+    private val beforeMute = mutableMapOf<VolumeStream, Int>()
 
     val inCall: Boolean get() = audio.mode != AudioManager.MODE_NORMAL
 
@@ -45,6 +47,7 @@ class IslandAudio(
             val stream = when (intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)) {
                 AudioManager.STREAM_MUSIC -> VolumeStream.MEDIA
                 AudioManager.STREAM_RING -> VolumeStream.RING
+                AudioManager.STREAM_NOTIFICATION -> VolumeStream.NOTIFICATION
                 AudioManager.STREAM_ALARM -> VolumeStream.ALARM
                 AudioManager.STREAM_VOICE_CALL -> VolumeStream.CALL
                 else -> return
@@ -130,13 +133,46 @@ class IslandAudio(
         onVolume(VolumeStream.MEDIA, percent(stream, after))
     }
 
-    /** Opens Android's own panel with every volume, or its slider if this phone has no panel. */
-    fun openPanel() {
-        runCatching {
-            context.startActivity(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure {
-            runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+    // ---------- the open card's sliders ----------
+
+    fun levels(): List<VolumeLevel> {
+        val ringMuted = audio.getStreamVolume(AudioManager.STREAM_RING) == 0
+        return VolumeStream.entries.map { stream ->
+            val system = systemStream(stream)
+            VolumeLevel(
+                stream, percent(system, audio.getStreamVolume(system)),
+                locked = stream == VolumeStream.NOTIFICATION && ringMuted
+            )
         }
+    }
+
+    /** Sets a slider to [fraction] of its range. Android may refuse; [levels] always tells the truth. */
+    fun setLevel(stream: VolumeStream, fraction: Float, finished: Boolean) {
+        val system = systemStream(stream)
+        val min = audio.getStreamMinVolume(system)
+        val wanted = min + ((audio.getStreamMaxVolume(system) - min) * fraction.coerceIn(0f, 1f)).roundToInt()
+        if (audio.getStreamVolume(system) == wanted) return
+        runCatching { audio.setStreamVolume(system, wanted, 0) }
+        if (finished && stream == VolumeStream.MEDIA && audio.getStreamVolume(system) < wanted) {
+            // Android wants to warn about loud headphones: let it show its own prompt.
+            runCatching { audio.setStreamVolume(system, wanted, AudioManager.FLAG_SHOW_UI) }
+        }
+    }
+
+    /** Down to nothing, or back to where it was. */
+    fun toggleMute(stream: VolumeStream) {
+        val system = systemStream(stream)
+        val now = audio.getStreamVolume(system)
+        val min = audio.getStreamMinVolume(system)
+        val to = if (now > min) {
+            beforeMute[stream] = now
+            min
+        } else beforeMute[stream] ?: ((min + audio.getStreamMaxVolume(system)) / 2)
+        runCatching { audio.setStreamVolume(system, to, 0) }
+    }
+
+    fun openSoundSettings() {
+        runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     fun mediaPercent(): Int = percent(AudioManager.STREAM_MUSIC, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
@@ -147,6 +183,7 @@ class IslandAudio(
     private fun systemStream(stream: VolumeStream) = when (stream) {
         VolumeStream.MEDIA -> AudioManager.STREAM_MUSIC
         VolumeStream.RING -> AudioManager.STREAM_RING
+        VolumeStream.NOTIFICATION -> AudioManager.STREAM_NOTIFICATION
         VolumeStream.ALARM -> AudioManager.STREAM_ALARM
         VolumeStream.CALL -> AudioManager.STREAM_VOICE_CALL
     }

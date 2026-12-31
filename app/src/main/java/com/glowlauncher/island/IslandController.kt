@@ -74,7 +74,7 @@ class IslandController(private val service: AccessibilityService) {
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val notifications = service.getSystemService(NotificationManager::class.java)
     private val alarms = service.getSystemService(AlarmManager::class.java)
-    private val window = IslandWindow(service, ::onTap, ::onSwipeUp, ::onSwipeDown)
+    private val window = IslandWindow(service, ::onTap, ::onSwipeUp, ::onSwipeDown, ::onSlide, ::onMute, ::onTouchOutside)
     private val scores = ScoreWatcher()
     private val audio = IslandAudio(service, scope, ::onVolume, ::onDevice)
     private val looks = mutableMapOf<String, AppLook>()
@@ -273,7 +273,12 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private fun onVolume(stream: VolumeStream, percent: Int) {
-        if (!canPeek() || !settings.island.volume) return
+        if (current?.visual is IslandVisual.Mixer) {
+            refreshMixer()
+            return
+        }
+        // Notifications follow the ringer around; only the open card needs to know.
+        if (stream == VolumeStream.NOTIFICATION || !canPeek() || !settings.island.volume) return
         // The bar moves in place while it's up, and cuts in front of anything else.
         pushNow(Moment(IslandVisual.Volume(stream, percent, VOLUME_GLOW), 2_500L, { settings.island.volume }))
     }
@@ -391,7 +396,8 @@ class IslandController(private val service: AccessibilityService) {
         while (queue.size > 3) queue.removeFirst()
         val showing = current
         if (showing == null) next()
-        else {
+        // News waits while someone is setting the volume.
+        else if (showing.visual !is IslandVisual.Mixer) {
             // Give what's up a fair look before the next one takes over.
             val left = currentShownAt + 1_800L - SystemClock.elapsedRealtime()
             scheduleNext(left.coerceIn(0L, showing.durationMs))
@@ -433,7 +439,15 @@ class IslandController(private val service: AccessibilityService) {
     private fun onTap(button: IslandButton) {
         val moment = current?.takeIf { it.allowed(scene) }
         if (moment?.visual is IslandVisual.Volume) {
-            openVolumePanel()
+            openMixer()
+            return
+        }
+        if (moment?.visual is IslandVisual.Mixer) {
+            // A near miss between sliders shouldn't shut the card; tapping outside it does.
+            if (button == IslandButton.SETTINGS) {
+                next()
+                audio.openSoundSettings()
+            } else refreshMixer()
             return
         }
         if (moment != null) {
@@ -451,7 +465,7 @@ class IslandController(private val service: AccessibilityService) {
             IslandButton.PREVIOUS -> GlowNotificationService.skipPrevious()
             IslandButton.NEXT -> GlowNotificationService.skipNext()
             IslandButton.PLAY_PAUSE -> GlowNotificationService.togglePlayPause()
-            IslandButton.BODY -> {
+            IslandButton.SETTINGS, IslandButton.BODY -> {
                 musicExpanded = false
                 render()
                 GlowNotificationService.openPlayer(service, np.packageName)
@@ -461,10 +475,30 @@ class IslandController(private val service: AccessibilityService) {
         expandMusic()
     }
 
-    /** Android's full list of volumes. Anything the volume bar interrupted still gets its turn. */
-    private fun openVolumePanel() {
-        next()
-        audio.openPanel()
+    /** Every volume on one card. Anything the volume bar interrupted still gets its turn after. */
+    private fun openMixer() {
+        current = null
+        refreshMixer()
+    }
+
+    /** Shows the levels as they really are, and keeps the card up a while longer. */
+    private fun refreshMixer() =
+        pushNow(Moment(IslandVisual.Mixer(audio.levels(), VOLUME_GLOW), 6_000L, { true }))
+
+    private fun onSlide(stream: VolumeStream, fraction: Float, finished: Boolean) {
+        if (current?.visual !is IslandVisual.Mixer) return
+        audio.setLevel(stream, fraction, finished)
+        refreshMixer()
+    }
+
+    private fun onMute(stream: VolumeStream) {
+        if (current?.visual !is IslandVisual.Mixer) return
+        audio.toggleMute(stream)
+        refreshMixer()
+    }
+
+    private fun onTouchOutside() {
+        if (current?.visual is IslandVisual.Mixer) next()
     }
 
     private fun expandMusic() {
@@ -483,7 +517,8 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private fun onSwipeDown() {
-        if (current?.visual is IslandVisual.Volume) openVolumePanel()
+        if (current?.visual is IslandVisual.Mixer) return
+        if (current?.visual is IslandVisual.Volume) openMixer()
         else if (current == null && music != null && !musicExpanded) expandMusic()
         else GlowAccessibilityService.expandNotificationShade()
     }

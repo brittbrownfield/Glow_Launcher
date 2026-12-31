@@ -24,7 +24,10 @@ class IslandWindow(
     private val service: AccessibilityService,
     private val onTap: (IslandButton) -> Unit,
     private val onSwipeUp: () -> Unit,
-    private val onSwipeDown: () -> Unit
+    private val onSwipeDown: () -> Unit,
+    private val onSlide: (VolumeStream, fraction: Float, finished: Boolean) -> Unit,
+    private val onMute: (VolumeStream) -> Unit,
+    private val onTouchOutside: () -> Unit
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val display: Display? = service.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
@@ -34,6 +37,7 @@ class IslandWindow(
     private val touch = TouchView()
     private var viewAdded = false
     private var touchAdded = false
+    private val touchBounds = RectF()
 
     init {
         view.onEmpty = { removeView() }
@@ -75,7 +79,9 @@ class IslandWindow(
     }
 
     private fun placeTouch(bounds: RectF) {
-        val params = baseParams(0).apply {
+        if (touchAdded && bounds == touchBounds) return
+        touchBounds.set(bounds)
+        val params = baseParams(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
             x = bounds.left.roundToInt()
             y = bounds.top.roundToInt()
             width = bounds.width().roundToInt()
@@ -94,7 +100,7 @@ class IslandWindow(
 
     private fun drawParams() = baseParams(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
         width = WindowManager.LayoutParams.MATCH_PARENT
-        height = (300 * dp).roundToInt()
+        height = (380 * dp).roundToInt()
     }
 
     private fun baseParams(extraFlags: Int) = WindowManager.LayoutParams(
@@ -142,6 +148,8 @@ class IslandWindow(
         private var downX = 0f
         private var downY = 0f
         private var velocity: VelocityTracker? = null
+        private var slider: VolumeStream? = null
+        private var sliding = false
         private val slop = ViewConfiguration.get(service).scaledTouchSlop
 
         @Suppress("ClickableViewAccessibility")
@@ -150,15 +158,28 @@ class IslandWindow(
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
+                    slider = view.sliderAt(event.rawX, event.rawY)
+                    sliding = false
                     velocity = VelocityTracker.obtain()
                 }
+                MotionEvent.ACTION_OUTSIDE -> onTouchOutside()
+                MotionEvent.ACTION_MOVE -> slider?.let {
+                    val dx = abs(event.rawX - downX)
+                    if (!sliding && dx > slop && dx > abs(event.rawY - downY)) sliding = true
+                    if (sliding) onSlide(it, view.sliderFraction(event.rawX), false)
+                }
                 MotionEvent.ACTION_UP -> {
+                    val held = slider
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     velocity?.addMovement(event)
                     velocity?.computeCurrentVelocity(1000)
                     val vy = velocity?.yVelocity ?: 0f
                     when {
+                        held != null && sliding -> onSlide(held, view.sliderFraction(event.rawX), true)
+                        held != null && abs(dx) < slop && abs(dy) < slop ->
+                            if (view.isSliderIcon(event.rawX)) onMute(held)
+                            else onSlide(held, view.sliderFraction(event.rawX), true)
                         abs(dx) < slop && abs(dy) < slop -> onTap(view.buttonAt(event.rawX, event.rawY))
                         abs(dy) > abs(dx) && (dy < -12 * dp || vy < -400 * dp) -> onSwipeUp()
                         abs(dy) > abs(dx) && dy > 0 -> onSwipeDown()

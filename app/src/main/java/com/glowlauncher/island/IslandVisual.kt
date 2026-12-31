@@ -15,6 +15,9 @@ sealed interface IslandVisual {
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
 
+    /** The volume bar opened up: a slider for every kind of sound. */
+    data class Mixer(val levels: List<VolumeLevel>, override val glow: Int) : IslandVisual
+
     /** A Bluetooth speaker, headset or car coming or going. */
     data class Device(val name: String, val detail: String, override val glow: Int) : IslandVisual
 
@@ -42,6 +45,11 @@ data class IslandGeometry(
     val top: Float get() = (camera.centerY() - compactHeight / 2f).coerceAtLeast(0f)
 }
 
-enum class VolumeStream { MEDIA, RING, ALARM, CALL }
+enum class VolumeStream(val label: String) {
+    MEDIA("Media"), RING("Ring"), NOTIFICATION("Notifications"), ALARM("Alarm"), CALL("Calls")
+}
 
-enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, BODY }
+/** [locked] when Android won't let it change right now, like notifications while the ringer is muted. */
+data class VolumeLevel(val stream: VolumeStream, val percent: Int, val locked: Boolean = false)
+
+enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, BODY }
