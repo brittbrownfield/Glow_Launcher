@@ -24,7 +24,7 @@ object LiveActivityRules {
         facts.style.endsWith("CallStyle") -> if (facts.callType == CALL_ONGOING) LiveKind.CALL else null
         facts.category == "call" -> if (facts.hasClock) LiveKind.CALL else null
         facts.category == "navigation" -> LiveKind.NAVIGATION
-        isClockApp(facts.packageName) || facts.category == "stopwatch" -> if (facts.hasClock) LiveKind.TIMER else null
+        isClockApp(facts.packageName) || facts.category == "stopwatch" -> if (facts.hasClock || facts.isPromoted) LiveKind.TIMER else null
         facts.isPromoted || facts.style.endsWith("ProgressStyle") || facts.category == "workout" -> LiveKind.OTHER
         facts.hasProgress -> LiveKind.PROGRESS
         facts.hasClock -> LiveKind.OTHER

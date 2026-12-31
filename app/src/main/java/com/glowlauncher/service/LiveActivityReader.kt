@@ -3,6 +3,7 @@ package com.glowlauncher.service
 import android.app.Notification
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.view.View
@@ -83,16 +84,11 @@ internal class LiveActivityReader(private val context: Context) {
 
     private fun clockOf(sbn: StatusBarNotification, n: Notification, title: String, text: String): LiveClock? {
         val now = SystemClock.elapsedRealtime()
-        val clock = if (n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.`when` > 0L) {
+        val clock = metricClock(n, now, last[sbn.key]?.clock) ?: if (n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.`when` > 0L) {
             LiveClock(
                 baseMs = n.`when` - System.currentTimeMillis() + now,
                 countDown = n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
-            ).let { fresh ->
-                // The two clocks drift by a few milliseconds; that isn't a change worth redrawing.
-                last[sbn.key]?.clock?.takeIf {
-                    it.isRunning && it.countDown == fresh.countDown && kotlin.math.abs(it.baseMs - fresh.baseMs) < 500L
-                } ?: fresh
-            }
+            ).steady(last[sbn.key]?.clock)
         } else if (LiveActivityRules.isClockApp(sbn.packageName)) {
             // Clock apps draw their own notification, so the time has to come from the clock inside it.
             @Suppress("DEPRECATION")
@@ -108,6 +104,31 @@ internal class LiveActivityReader(private val context: Context) {
         last[sbn.key]?.clock?.takeIf { !it.isRunning }?.let { return it }
         val postedAt = sbn.postTime - System.currentTimeMillis() + now
         return clock.copy(frozenMs = clock.millis(postedAt))
+    }
+
+    /** The two system clocks drift by a few milliseconds; that isn't a change worth redrawing. */
+    private fun LiveClock.steady(before: LiveClock?): LiveClock = before?.takeIf {
+        it.isRunning && it.countDown == countDown && kotlin.math.abs(it.baseMs - baseMs) < 500L
+    } ?: this
+
+    /** Android 17's figures (Notification.MetricStyle), the one the app calls most important first. */
+    private fun metrics(n: Notification): List<Bundle> {
+        val all = n.extras.getParcelableArrayList(EXTRA_METRICS, Bundle::class.java).orEmpty().mapNotNull { it?.getBundle("value") }
+        val first = all.getOrNull(n.extras.getInt(EXTRA_METRICS_CRITICAL_INDEX, 0)) ?: return all
+        return listOf(first) + all.filter { it !== first }
+    }
+
+    /** How the Clock app has shown timers and stopwatches since version 9. */
+    private fun metricClock(n: Notification, now: Long, before: LiveClock?): LiveClock? = metrics(n).firstNotNullOfOrNull { m ->
+        val countDown = m.getBoolean("countDown")
+        when {
+            m.getInt("_type") != METRIC_TIME -> null
+            m.containsKey("pausedDuration") -> LiveClock(0L, countDown, frozenMs = m.getLong("pausedDuration"))
+            m.containsKey("zeroElapsedRealtime") -> LiveClock(m.getLong("zeroElapsedRealtime"), countDown)
+            m.containsKey("zeroTime") ->
+                LiveClock(m.getLong("zeroTime") - System.currentTimeMillis() + now, countDown).steady(before)
+            else -> null
+        }
     }
 
     private fun chronometerIn(views: RemoteViews?): LiveClock? = runCatching {
@@ -132,6 +153,9 @@ internal class LiveActivityReader(private val context: Context) {
         /** Android 16 names, spelled out because the app builds against 15. */
         const val FLAG_PROMOTED_ONGOING = 0x40000
         const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+        const val EXTRA_METRICS = "android.metrics"
+        const val EXTRA_METRICS_CRITICAL_INDEX = "android.metrics.criticalIndex"
+        const val METRIC_TIME = 1
         val RESUME_WORDS = setOf("resume", "start")
     }
 }

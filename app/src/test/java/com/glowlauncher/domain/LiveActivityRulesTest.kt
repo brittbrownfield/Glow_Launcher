@@ -23,6 +23,7 @@ class LiveActivityRulesTest {
         assertNull("Android rings on its own", kind(category = "call", style = call, callType = 1))
         assertEquals(LiveKind.NAVIGATION, kind(category = "navigation", promoted = true))
         assertEquals(LiveKind.TIMER, kind(pkg = "com.google.android.deskclock", clock = true, promoted = true))
+        assertEquals("time unreadable, but still worth showing", LiveKind.TIMER, kind(pkg = "com.google.android.deskclock", promoted = true))
         assertNull("upcoming alarm", kind(pkg = "com.google.android.deskclock"))
         assertEquals(LiveKind.PROGRESS, kind(category = "progress", progress = true))
         assertEquals(LiveKind.OTHER, kind(progress = true, promoted = true))
