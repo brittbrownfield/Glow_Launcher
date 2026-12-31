@@ -2,6 +2,9 @@ package com.glowlauncher.island
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.glowlauncher.domain.LiveActivityRules
+import com.glowlauncher.model.LiveClock
+import com.glowlauncher.model.LiveKind
 import com.glowlauncher.model.NowPlayingState
 
 /** What the island is drawing. Black while it's one line, the launcher's glass when it opens into a card; [glow] colors the light around it. */
@@ -32,6 +35,27 @@ sealed interface IslandVisual {
         /** Opened up because someone scored, or the slim one that stays up during the game. */
         val expanded: Boolean = true
     ) : IslandVisual
+
+    /** Something an app is doing right now: a call, directions, a timer, a download, a ride. */
+    data class Live(
+        val key: String,
+        val kind: LiveKind,
+        val title: String,
+        val text: String,
+        val value: String,
+        val clock: LiveClock?,
+        val progress: Float?,
+        val icon: Bitmap?,
+        override val glow: Int,
+        val appLabel: String,
+        val actions: List<String>,
+        val expanded: Boolean
+    ) : IslandVisual {
+        override val isCard: Boolean get() = expanded
+
+        /** The running time if there is one, or else whatever short text the app gave. */
+        fun valueAt(nowMs: Long): String = clock?.let { LiveActivityRules.clockText(it.millis(nowMs)) } ?: value
+    }
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
 
@@ -95,7 +119,7 @@ enum class VolumeStream(val label: String, val color: Int, val canMute: Boolean 
 /** [silent] when it makes no sound at all; some streams only go down to quiet. */
 data class VolumeLevel(val stream: VolumeStream, val percent: Int, val silent: Boolean = false)
 
-enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, RING, VIBRATE, SILENT, BODY }
+enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, SETTINGS, RING, VIBRATE, SILENT, ACTION_1, ACTION_2, ACTION_3, BODY }
 
 /** In the order the switch shows them. */
 enum class Ringer(val label: String, val button: IslandButton) {

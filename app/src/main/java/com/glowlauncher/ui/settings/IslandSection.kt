@@ -52,6 +52,7 @@ private val GlowSwatches = listOf(
 ).map { it.toInt() }
 
 private const val SHOWS = "island/shows"
+private const val LIVE = "island/live"
 private const val SOUND = "island/sound"
 private const val LIGHT = "island/light"
 private const val COLORS = "island/colors"
@@ -60,6 +61,7 @@ internal const val ISLAND_ADD_APP = "island/colors/add"
 
 private val PageTitles = mapOf(
     SHOWS to "What it shows",
+    LIVE to "Live activities",
     SOUND to "Volume & Bluetooth",
     LIGHT to "Always-on light",
     COLORS to "Colors & apps",
@@ -85,6 +87,7 @@ internal fun IslandSection(
     fun update(change: (IslandSettings) -> IslandSettings) = onUpdateSettings { it.copy(island = change(it.island)) }
     when (page) {
         SHOWS -> ShowsPage(island, ::update)
+        LIVE -> LivePage(island, ::update)
         SOUND -> SoundPage(island, ::update)
         LIGHT -> LightPage(island, ::update)
         COLORS -> ColorsPage(uiState, openApp, onOpenApp, onAdd = { onOpenPage(ISLAND_ADD_APP) }, ::update)
@@ -148,6 +151,7 @@ private fun FrontPage(
     )
 
     PageRow(GlowGlyph.Island, Color(0xFF3B82F6), "What it shows", "Music, charging, alerts and scores") { onOpenPage(SHOWS) }
+    PageRow(GlowGlyph.Pages, Color(0xFF22C55E), "Live activities", "Calls, directions, timers, downloads") { onOpenPage(LIVE) }
     PageRow(GlowGlyph.Volume, Color(0xFF38BDF8), "Volume & Bluetooth", "Volume buttons and headphones") { onOpenPage(SOUND) }
     PageRow(GlowGlyph.Light, Color(0xFFFBBF24), "Always-on light", if (island.aodLight) "On for ${if (island.aodAllAlerts) "all alerts" else "messages"}" else "Off") { onOpenPage(LIGHT) }
     PageRow(GlowGlyph.Palette, Color(0xFFF472B6), "Colors & apps", "Glow colors, and which apps can use it") { onOpenPage(COLORS) }
@@ -199,6 +203,24 @@ private fun ShowsPage(island: IslandSettings, update: ((IslandSettings) -> Islan
             onCheckedChange = { on -> update { it.copy(liveScore = on) } }
         )
     }
+}
+
+@Composable
+private fun LivePage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
+    TryIt(
+        "Call" to IslandPreview.CALL, "Directions" to IslandPreview.NAVIGATION, "Timer" to IslandPreview.TIMER,
+        "Download" to IslandPreview.PROGRESS, "Ride" to IslandPreview.RIDE
+    )
+    Divider()
+    Text(
+        "These stay on the island while they're going. Tap to open one, swipe up to put it away.",
+        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+    )
+    ToggleRow("Ongoing calls", "Call timer, with the buttons your phone app offers", island.liveCalls) { on -> update { it.copy(liveCalls = on) } }
+    ToggleRow("Directions", "Your next turn and how far it is", island.liveNavigation) { on -> update { it.copy(liveNavigation = on) } }
+    ToggleRow("Timers & stopwatch", "Counts along on the island", island.liveTimers) { on -> update { it.copy(liveTimers = on) } }
+    ToggleRow("Downloads & progress", "Downloads, uploads, installs and backups", island.liveProgress) { on -> update { it.copy(liveProgress = on) } }
+    ToggleRow("Other live updates", "Rides, deliveries, workouts and the rest", island.liveOther) { on -> update { it.copy(liveOther = on) } }
 }
 
 @Composable

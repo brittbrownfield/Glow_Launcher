@@ -24,6 +24,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.compose.ui.graphics.toArgb
+import com.glowlauncher.model.LiveKind
 import com.glowlauncher.ui.theme.GlowTheme
 import com.glowlauncher.ui.theme.GlowTokens
 import kotlin.math.abs
@@ -93,6 +94,7 @@ class IslandView(context: Context) : View(context) {
 
     private val ticker = object : Runnable {
         override fun run() {
+            stretchForClock()
             invalidate()
             scheduleTicker()
         }
@@ -158,7 +160,7 @@ class IslandView(context: Context) : View(context) {
         // A new playback position redraws in place; only a real change of shape animates.
         val settled = sameKind && rect == target && contentAlpha >= 1f
         if (!settled) animateShape(closing = false)
-        if (!sameKind || (next !is IslandVisual.Music && next !is IslandVisual.Volume && next !is IslandVisual.Mixer)) playGlow(next)
+        if (!sameKind || (next !is IslandVisual.Music && next !is IslandVisual.Volume && next !is IslandVisual.Mixer && next !is IslandVisual.Live)) playGlow(next)
         scheduleTicker()
         invalidate()
     }
@@ -199,6 +201,22 @@ class IslandView(context: Context) : View(context) {
         if ((visual as? IslandVisual.Music)?.np?.isPlaying == true && isAttachedToWindow) {
             postDelayed(ticker, if ((visual as? IslandVisual.Music)?.expanded == true) 33L else 250L)
         }
+        // A clock ticks once a second, just after its digits change.
+        val clock = (visual as? IslandVisual.Live)?.clock
+        if (clock != null && clock.isRunning && isAttachedToWindow) {
+            val part = Math.floorMod(clock.millis(SystemClock.elapsedRealtime()), 1000L)
+            postDelayed(ticker, (if (clock.countDown) part else 1000L - part) + 8L)
+        }
+    }
+
+    /** "9:59" turning into "10:00" needs a little more room. */
+    private fun stretchForClock() {
+        val v = visual as? IslandVisual.Live ?: return
+        val g = geometry ?: return
+        if (v.expanded || v.clock == null || isClosing) return
+        val before = target.width()
+        layoutFor(v, g, target)
+        if (abs(target.width() - before) > 1f) animateShape(closing = false)
     }
 
     private fun animateShape(closing: Boolean) {
@@ -237,6 +255,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Message, is IslandVisual.Device -> floatArrayOf(glowLevel, 1.2f, 0.85f)
             is IslandVisual.Volume -> floatArrayOf(glowLevel, 0.5f)
             is IslandVisual.Mixer -> floatArrayOf(glowLevel, 0.9f)
+            is IslandVisual.Live -> floatArrayOf(glowLevel, if (next.expanded) 0.9f else 0.4f)
             is IslandVisual.Charging -> floatArrayOf(glowLevel, 0.9f, 0.4f)
             is IslandVisual.Music -> floatArrayOf(glowLevel, if (next.expanded) 0.9f else 0.3f)
             is IslandVisual.Outline -> floatArrayOf(glowLevel, 0.8f)
@@ -282,6 +301,10 @@ class IslandView(context: Context) : View(context) {
             }
             is IslandVisual.Message -> if (!v.expanded) placeWide(g, out) else place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + (DEVICE_ROW + 22) * dp, out)
+            is IslandVisual.Live -> if (v.expanded) place(g, g.maxWidth, h + liveHeight(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out) else {
+                val side = max(24 * dp, liveValueWidth(v))
+                place(g, max(g.restWidth, cam + 2 * (side + 19 * dp)), h, out)
+            }
             is IslandVisual.Volume -> placeWide(g, out)
             is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 18f) * dp, out)
             is IslandVisual.Music ->
@@ -360,6 +383,7 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Score -> if (v.expanded) drawScore(canvas, v, g) else drawMiniScore(canvas, v, g)
             is IslandVisual.Message -> if (v.expanded) drawMessage(canvas, v, g) else drawMiniMessage(canvas, v, g)
             is IslandVisual.Device -> drawDevice(canvas, v, g)
+            is IslandVisual.Live -> if (v.expanded) drawLive(canvas, v, g) else drawMiniLive(canvas, v, g)
             is IslandVisual.Volume -> drawVolume(canvas, v, g)
             is IslandVisual.Mixer -> drawMixer(canvas, v, g)
             is IslandVisual.Music -> if (v.expanded) drawPlayer(canvas, v, g) else drawMiniPlayer(canvas, v, g)
@@ -603,6 +627,151 @@ class IslandView(context: Context) : View(context) {
             text.draw(canvas)
             canvas.restore()
         }
+    }
+
+    // ---------- live activities ----------
+
+    /** Sets the slim value's text size and returns its width, with every digit as wide as the widest. */
+    private fun liveValueWidth(v: IslandVisual.Live): Float {
+        val steady = v.valueAt(SystemClock.elapsedRealtime()).replace(DIGIT, "0")
+        bold.textSize = 13.5f * dp
+        val width = bold.measureText(steady)
+        val most = 50 * dp
+        if (width > most) bold.textSize *= most / width
+        return min(width, most)
+    }
+
+    private fun drawMiniLive(canvas: Canvas, v: IslandVisual.Live, g: IslandGeometry) {
+        val cy = rowCenter(g)
+        val cx = (rect.left + g.camera.left) / 2f + 2 * dp
+        if (v.icon != null) {
+            val half = min(13 * dp, g.compactHeight / 2f - 7 * dp)
+            drawBitmap(canvas, v.icon, RectF(cx - half, cy - half, cx + half, cy + half), if (v.kind == LiveKind.NAVIGATION) 0f else half)
+        } else {
+            val color = withAlpha(mix(v.glow, Color.WHITE, 0.15f), contentAlpha)
+            if (v.kind == LiveKind.PROGRESS || v.kind == LiveKind.OTHER) drawProgressRing(canvas, v.progress, cx, cy, 12 * dp, v.glow, Color.WHITE)
+            canvas.save()
+            if (v.kind == LiveKind.PROGRESS) canvas.scale(0.75f, 0.75f, cx, cy)
+            drawLiveGlyph(canvas, v.kind, cx, cy, color)
+            canvas.restore()
+        }
+        val side = (g.camera.right + rect.right) / 2f - 2 * dp
+        val value = v.valueAt(SystemClock.elapsedRealtime())
+        if (value.isNotEmpty()) {
+            liveValueWidth(v)
+            val color = if (v.clock?.isRunning == false) 0xA6FFFFFF.toInt() else mix(v.glow, Color.WHITE, 0.45f)
+            centeredText(canvas, value, side, cy, bold, color)
+        } else {
+            shape.color = withAlpha(v.glow, contentAlpha)
+            canvas.drawCircle(side, cy, 4 * dp, shape)
+        }
+    }
+
+    private fun drawProgressRing(canvas: Canvas, progress: Float?, cx: Float, cy: Float, r: Float, color: Int, ink: Int) {
+        if (progress == null) return
+        line.strokeWidth = 2.5f * dp
+        line.color = withAlpha(ink, 0.2f * contentAlpha)
+        canvas.drawCircle(cx, cy, r, line)
+        line.color = withAlpha(color, contentAlpha)
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * progress, false, line)
+    }
+
+    private fun drawLiveGlyph(canvas: Canvas, kind: LiveKind, cx: Float, cy: Float, color: Int) {
+        line.color = color
+        shape.color = color
+        line.strokeWidth = 2.2f * dp
+        when (kind) {
+            LiveKind.CALL -> drawVolumeIcon(canvas, VolumeStream.CALL, false, cx, cy, ink = color)
+            LiveKind.TIMER -> {
+                canvas.drawCircle(cx, cy + 1 * dp, 7.5f * dp, line)
+                canvas.drawLine(cx, cy + 1 * dp, cx, cy - 3 * dp, line)
+                canvas.drawLine(cx - 2.5f * dp, cy - 9.5f * dp, cx + 2.5f * dp, cy - 9.5f * dp, line)
+            }
+            LiveKind.NAVIGATION -> {
+                // A compass needle pointing the way.
+                path.rewind()
+                path.moveTo(cx, cy - 9 * dp)
+                path.lineTo(cx + 7 * dp, cy + 8 * dp)
+                path.lineTo(cx, cy + 4 * dp)
+                path.lineTo(cx - 7 * dp, cy + 8 * dp)
+                path.close()
+                canvas.drawPath(path, shape)
+            }
+            LiveKind.PROGRESS -> {
+                canvas.drawLine(cx, cy - 6 * dp, cx, cy + 5 * dp, line)
+                canvas.drawLine(cx - 4.5f * dp, cy + 0.5f * dp, cx, cy + 5 * dp, line)
+                canvas.drawLine(cx + 4.5f * dp, cy + 0.5f * dp, cx, cy + 5 * dp, line)
+            }
+            LiveKind.OTHER -> canvas.drawCircle(cx, cy, 4 * dp, shape)
+        }
+    }
+
+    private fun liveRow(v: IslandVisual.Live, cardWidth: Float): Float =
+        (if (v.text.isEmpty()) 60 * dp else 42 * dp + bodyLayout(v.text, cardWidth).height) + (if (v.progress != null) 14 * dp else 0f)
+
+    private fun liveHeight(v: IslandVisual.Live, cardWidth: Float): Float =
+        22 * dp + liveRow(v, cardWidth) + if (v.actions.isEmpty()) 0f else (ACTION_HEIGHT + 8) * dp
+
+    private fun drawLive(canvas: Canvas, v: IslandVisual.Live, g: IslandGeometry) {
+        val ink = GlowTokens.Ink.toArgb()
+        val value = v.valueAt(SystemClock.elapsedRealtime())
+        val fallback = v.kind.name.lowercase().replaceFirstChar { it.uppercase() }
+        drawHeader(canvas, g, v.appLabel.ifEmpty { fallback }, value)
+        val row = cardRow(canvas, g, liveRow(v, target.width()))
+        val textBottom = row.bottom - if (v.progress != null) 14 * dp else 0f
+        val cy = (row.top + textBottom) / 2f
+        val cx = row.left + 32 * dp
+        val size = 40 * dp
+        halo(canvas, cx, cy, size / 2f, v.glow)
+        // Turn arrows are drawn for a colored background; pictures cover it.
+        shape.color = withAlpha(v.glow, contentAlpha)
+        canvas.drawCircle(cx, cy, size / 2f, shape)
+        if (v.icon != null) {
+            val half = if (v.kind == LiveKind.NAVIGATION) 14 * dp else size / 2f
+            drawBitmap(canvas, v.icon, RectF(cx - half, cy - half, cx + half, cy + half), if (v.kind == LiveKind.NAVIGATION) 0f else half)
+        } else drawLiveGlyph(canvas, v.kind, cx, cy, withAlpha(Color.WHITE, contentAlpha))
+
+        val x = row.left + MESSAGE_TEXT_LEFT * dp
+        val end = row.right - 14 * dp
+        bold.textSize = 15.5f * dp
+        leftText(canvas, v.title.ifEmpty { v.appLabel }.ifEmpty { fallback }, x, if (v.text.isEmpty()) cy else row.top + 20 * dp, end - x, bold, ink)
+        if (v.text.isNotEmpty()) {
+            val text = bodyLayout(v.text, target.width())
+            bodyPaint.color = withAlpha(ink, 0.8f * contentAlpha)
+            canvas.save()
+            canvas.translate(x, row.top + 31 * dp)
+            text.draw(canvas)
+            canvas.restore()
+        }
+        if (v.progress != null) {
+            val y = row.bottom - 14 * dp
+            line.strokeWidth = 5 * dp
+            line.color = withAlpha(ink, 0.16f * contentAlpha)
+            canvas.drawLine(x, y, end - 3 * dp, y, line)
+            line.color = withAlpha(v.glow, contentAlpha)
+            canvas.drawLine(x, y, x + (end - 3 * dp - x) * v.progress, y, line)
+        }
+
+        val top = row.bottom + 8 * dp
+        v.actions.forEachIndexed { i, label ->
+            val box = actionBox(i, v.actions.size, row.left, row.right, top)
+            // Hanging up should look like hanging up.
+            val red = v.kind == LiveKind.CALL && (label.contains("hang", true) || label.contains("end", true))
+            if (red) {
+                shape.color = withAlpha(0xFFEF4444.toInt(), contentAlpha)
+                canvas.drawRoundRect(box, 16 * dp, 16 * dp, shape)
+            } else drawRow(canvas, box.left, box.top, box.right, box.bottom)
+            bold.textSize = 13f * dp
+            val width = min(bold.measureText(label) + 1f, box.width() - 12 * dp)
+            leftText(canvas, label, box.centerX() - width / 2f, box.centerY(), width, bold, if (red) Color.WHITE else ink)
+        }
+    }
+
+    private fun actionBox(i: Int, count: Int, left: Float, right: Float, top: Float): RectF {
+        val gap = 8 * dp
+        val width = (right - left - gap * (count - 1)) / count
+        val x = left + i * (width + gap)
+        return RectF(x, top, x + width, top + ACTION_HEIGHT * dp)
     }
 
     private fun drawDevice(canvas: Canvas, v: IslandVisual.Device, g: IslandGeometry) {
@@ -1123,6 +1292,12 @@ class IslandView(context: Context) : View(context) {
             val i = (x - switchLeft(g, target)) / segmentWidth(g, target)
             return if (i < -0.15f) IslandButton.BODY else Ringer.entries[i.toInt().coerceIn(0, 2)].button
         }
+        (visual as? IslandVisual.Live)?.let { live ->
+            if (!live.expanded || live.actions.isEmpty() || y < target.bottom - (ACTION_HEIGHT + 18) * dp) return IslandButton.BODY
+            val left = target.left + CARD_INSET * dp
+            val each = (target.width() - 2 * CARD_INSET * dp) / live.actions.size
+            return ACTIONS[((x - left) / each).toInt().coerceIn(0, live.actions.size - 1)]
+        }
         val v = visual as? IslandVisual.Music ?: return IslandButton.BODY
         if (!v.expanded || y < buttonRowY(g) - 30 * dp) return IslandButton.BODY
         val dx = (x - target.centerX()) / dp
@@ -1147,6 +1322,9 @@ class IslandView(context: Context) : View(context) {
         const val CARD_INSET = 14f
         /** Rows on the alert cards. */
         const val DEVICE_ROW = 64f
+        const val ACTION_HEIGHT = 42f
+        val ACTIONS = listOf(IslandButton.ACTION_1, IslandButton.ACTION_2, IslandButton.ACTION_3)
+        val DIGIT = Regex("\\d")
         const val MESSAGE_TEXT_LEFT = 66f
         /** Where a slider's track starts and stops, from the card's edges. */
         const val TRACK_LEFT = 68f

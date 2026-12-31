@@ -26,6 +26,12 @@ data class IslandSettings(
     val scores: Boolean = true,
     /** Keep a small score on the island for as long as a favorite team is playing. */
     val liveScore: Boolean = true,
+    /** What apps are doing right now, each kind on its own switch. */
+    val liveCalls: Boolean = true,
+    val liveNavigation: Boolean = true,
+    val liveTimers: Boolean = true,
+    val liveProgress: Boolean = true,
+    val liveOther: Boolean = true,
     val volume: Boolean = true,
     /** Take over the volume buttons so Android's own slider doesn't show as well. */
     val replaceVolumeSlider: Boolean = false,

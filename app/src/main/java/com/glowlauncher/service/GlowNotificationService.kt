@@ -21,6 +21,7 @@ import com.glowlauncher.domain.CatchUpClassifier
 import com.glowlauncher.model.CatchUpCategory
 import com.glowlauncher.model.CatchUpItem
 import com.glowlauncher.model.IncomingAlert
+import com.glowlauncher.model.LiveActivity
 import com.glowlauncher.model.WaitingAlert
 import com.glowlauncher.model.NowPlayingState
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 class GlowNotificationService : NotificationListenerService() {
 
+    private val liveReader by lazy { LiveActivityReader(this) }
     private var mediaSessionManager: MediaSessionManager? = null
     /** Keys in the shade as of the last refresh, to tell new alerts from updates. */
     @Volatile private var activeKeys: Set<String> = emptySet()
@@ -67,6 +69,7 @@ class GlowNotificationService : NotificationListenerService() {
         stopMediaSessionTracking()
         _unreadCountsFlow.value = emptyMap()
         _waitingFlow.value = emptyList()
+        _liveFlow.value = emptyList()
         _nowPlayingFlow.value = null
     }
 
@@ -81,6 +84,7 @@ class GlowNotificationService : NotificationListenerService() {
             publishIncoming(sbn)
         }
         refreshUnreadCounts()
+        refreshLive()
     }
 
     /** Tells the island about a new alert, unless it's silent, noise, or just an update. */
@@ -114,6 +118,7 @@ class GlowNotificationService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         refreshUnreadCounts()
+        refreshLive()
         sbn?.key?.let { key ->
             pendingIntents.remove(key)
         }
@@ -135,6 +140,12 @@ class GlowNotificationService : NotificationListenerService() {
             ingestStatusBarNotification(sbn)
         }
         refreshUnreadCounts()
+        refreshLive()
+    }
+
+    private fun refreshLive() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        _liveFlow.value = liveReader.read(active)
     }
 
     internal fun refreshUnreadCounts() {
@@ -431,6 +442,10 @@ class GlowNotificationService : NotificationListenerService() {
         private val _waitingFlow = MutableStateFlow<List<WaitingAlert>>(emptyList())
         val waitingFlow: StateFlow<List<WaitingAlert>> = _waitingFlow.asStateFlow()
 
+        /** Calls, directions, timers and the like, most pressing first. */
+        private val _liveFlow = MutableStateFlow<List<LiveActivity>>(emptyList())
+        val liveFlow: StateFlow<List<LiveActivity>> = _liveFlow.asStateFlow()
+
         private val _incomingFlow = MutableSharedFlow<IncomingAlert>(extraBufferCapacity = 8)
         val incomingFlow: SharedFlow<IncomingAlert> = _incomingFlow.asSharedFlow()
 
@@ -596,6 +611,15 @@ class GlowNotificationService : NotificationListenerService() {
             }
             return true
         }
+
+        /** Runs a notification's own button or opens its screen, as a tap in the shade would. */
+        fun sendIntent(context: Context, intent: PendingIntent): Boolean = runCatching {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                .toBundle()
+            intent.send(context, 0, null, null, null, null, options)
+            true
+        }.getOrDefault(false)
 
         /** Playing on another device (Cast), where the volume buttons mean that device. */
         fun isCasting(): Boolean = runCatching {

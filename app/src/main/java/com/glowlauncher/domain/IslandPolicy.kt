@@ -3,6 +3,7 @@ package com.glowlauncher.domain
 import com.glowlauncher.model.GameState
 import com.glowlauncher.model.IslandSettings
 import com.glowlauncher.model.IslandWhere
+import com.glowlauncher.model.LiveKind
 import com.glowlauncher.model.TeamGame
 import com.glowlauncher.model.WaitingAlert
 import kotlin.math.roundToInt
@@ -90,6 +91,16 @@ object IslandPolicy {
 
     fun homeShowsCharging(settings: IslandSettings, islandRunning: Boolean): Boolean =
         !(settings.enabled && islandRunning && settings.chargingWhere == IslandWhere.ISLAND)
+
+    /** Home shows none of these itself, so they stay up there too; only the app's own screen replaces them. */
+    fun showLive(settings: IslandSettings, scene: IslandScene, kind: LiveKind, packageName: String): Boolean =
+        packageName !in settings.mutedApps && !isInFront(scene, packageName) && when (kind) {
+            LiveKind.CALL -> settings.liveCalls
+            LiveKind.NAVIGATION -> settings.liveNavigation
+            LiveKind.TIMER -> settings.liveTimers
+            LiveKind.PROGRESS -> settings.liveProgress
+            LiveKind.OTHER -> settings.liveOther
+        }
 
     /** Hand-picked color first, then the one message color, then the app's own glow. */
     fun alertColor(settings: IslandSettings, packageName: String, isMessage: Boolean, appGlow: Int): Int =

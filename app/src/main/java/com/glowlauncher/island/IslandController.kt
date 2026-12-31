@@ -31,6 +31,10 @@ import com.glowlauncher.domain.ScoreWatcher
 import com.glowlauncher.model.GlowSettings
 import com.glowlauncher.model.IncomingAlert
 import com.glowlauncher.model.IslandSettings
+import com.glowlauncher.model.LiveAction
+import com.glowlauncher.model.LiveActivity
+import com.glowlauncher.model.LiveClock
+import com.glowlauncher.model.LiveKind
 import com.glowlauncher.model.NowPlayingState
 import com.glowlauncher.model.TeamGame
 import com.glowlauncher.model.WaitingAlert
@@ -123,6 +127,11 @@ class IslandController(private val service: AccessibilityService) {
     private var scoreJob: Job? = null
     private var lastScoreRefresh = 0L
 
+    private var live: List<LiveActivity> = emptyList()
+    /** Swiped away by hand; forgotten when the activity ends. */
+    private val hiddenLive = mutableSetOf<String>()
+    private var sampleLive: LiveActivity? = null
+
     private var music: NowPlayingState? = null
     private var pausedAt = 0L
     private var musicExpanded = false
@@ -180,6 +189,7 @@ class IslandController(private val service: AccessibilityService) {
                 render()
             }
         }
+        scope.launch { GlowNotificationService.liveFlow.collect(::onLive) }
         scope.launch { EspnScores.gamesFlow.collect(::onGames) }
         restartScores()
         audio.start()
@@ -314,9 +324,135 @@ class IslandController(private val service: AccessibilityService) {
         return true
     }
 
-    /** True while the island itself is showing a waiting message, not something in front of it. */
-    private fun showingHeld(): Boolean =
-        current?.takeIf { it.allowed(scene) } == null && !musicExpanded && heldNow().isNotEmpty()
+    // ---------- calls, directions, timers, downloads ----------
+
+    private suspend fun onLive(next: List<LiveActivity>) {
+        val keys = next.mapTo(HashSet()) { it.key }
+        hiddenLive.retainAll(keys)
+        next.forEach { look(it.packageName) }
+        live = next
+        // The open card's call ended or timer finished.
+        val open = current?.visual as? IslandVisual.Live
+        if (open != null && open.key != SAMPLE && open.key !in keys) next() else render()
+    }
+
+    private fun liveNow(vararg kinds: LiveKind): LiveActivity? {
+        sampleLive?.let { return it.takeIf { sample -> sample.kind in kinds } }
+        return live.firstOrNull {
+            it.kind in kinds && it.key !in hiddenLive && IslandPolicy.showLive(settings.island, scene, it.kind, it.packageName)
+        }
+    }
+
+    private fun liveByKey(key: String): LiveActivity? = if (key == SAMPLE) sampleLive else live.firstOrNull { it.key == key }
+
+    private fun liveVisual(activity: LiveActivity, expanded: Boolean): IslandVisual.Live {
+        val look = looks[activity.packageName]
+        val own = when (activity.kind) {
+            LiveKind.CALL -> 0xFF22C55E.toInt()
+            LiveKind.NAVIGATION -> 0xFF4285F4.toInt()
+            LiveKind.TIMER -> 0xFFFBBF24.toInt()
+            LiveKind.PROGRESS -> VOLUME_GLOW
+            LiveKind.OTHER -> look?.glow ?: VOLUME_GLOW
+        }
+        return IslandVisual.Live(
+            key = activity.key,
+            kind = activity.kind,
+            title = activity.title,
+            text = activity.text,
+            value = activity.value,
+            clock = activity.clock,
+            progress = activity.progress,
+            icon = activity.icon ?: look?.icon?.takeIf { activity.kind == LiveKind.OTHER },
+            glow = IslandPolicy.alertColor(settings.island, activity.packageName, false, own),
+            appLabel = look?.label.orEmpty().ifEmpty { if (activity.key == SAMPLE) "Sample" else "" },
+            actions = activity.actions.map { it.label },
+            expanded = expanded
+        )
+    }
+
+    private fun openLive(key: String) {
+        val activity = liveByKey(key) ?: return
+        pushNow(
+            Moment(
+                liveVisual(activity, expanded = true), 7_000L,
+                { key == SAMPLE || IslandPolicy.showLive(settings.island, it, activity.kind, activity.packageName) }
+            )
+        )
+    }
+
+    private fun onLiveTap(key: String, button: IslandButton) {
+        val activity = liveByKey(key)
+        val action = when (button) {
+            IslandButton.ACTION_1 -> activity?.actions?.getOrNull(0)
+            IslandButton.ACTION_2 -> activity?.actions?.getOrNull(1)
+            IslandButton.ACTION_3 -> activity?.actions?.getOrNull(2)
+            else -> null
+        }
+        if (action != null) {
+            action.intent?.let { GlowNotificationService.sendIntent(service, it) }
+            // Stay open to show what the button changed.
+            openLive(key)
+            return
+        }
+        next()
+        if (activity == null || key == SAMPLE) return
+        val opened = activity.open?.let { GlowNotificationService.sendIntent(service, it) } == true
+        if (!opened) launchPackage(activity.packageName)
+    }
+
+    private fun sampleOf(kind: IslandPreview): LiveActivity? {
+        val now = SystemClock.elapsedRealtime()
+        fun buttons(vararg labels: String) = labels.map { LiveAction(it, null) }
+        return when (kind) {
+            IslandPreview.CALL -> LiveActivity(SAMPLE, "", LiveKind.CALL, "Alex", "Ongoing call", clock = LiveClock(now - 83_000L, false), actions = buttons("Mute", "Speaker", "Hang up"))
+            IslandPreview.NAVIGATION -> LiveActivity(SAMPLE, "", LiveKind.NAVIGATION, "0.2 mi", "Turn right onto Main St", value = "0.2 mi", actions = buttons("Exit navigation"))
+            IslandPreview.TIMER -> LiveActivity(SAMPLE, "", LiveKind.TIMER, "Timer", "", clock = LiveClock(now + 299_000L, true), actions = buttons("Pause", "Add 1 min"))
+            IslandPreview.PROGRESS -> LiveActivity(SAMPLE, "", LiveKind.PROGRESS, "Vacation video.mp4", "Downloading", value = "64%", progress = 0.64f, actions = buttons("Cancel"))
+            IslandPreview.RIDE -> LiveActivity(SAMPLE, "", LiveKind.OTHER, "Your driver is 4 min away", "White Toyota Camry", value = "4 min", progress = 0.6f)
+            else -> null
+        }
+    }
+
+    // ---------- what the island settles on ----------
+
+    /** The slim item the island goes back to between alerts, most pressing first. */
+    private fun settled(): IslandVisual? {
+        if (musicExpanded) return null
+        return liveNow(LiveKind.CALL, LiveKind.NAVIGATION)?.let { liveVisual(it, expanded = false) }
+            ?: heldVisual()
+            ?: liveNow(LiveKind.TIMER)?.let { liveVisual(it, expanded = false) }
+            ?: sampleScore?.copy(expanded = false, status = "")
+            ?: liveGame()?.let { scoreVisual(it, expanded = false) }
+            ?: liveNow(LiveKind.OTHER, LiveKind.PROGRESS)?.let { liveVisual(it, expanded = false) }
+    }
+
+    /** [settled], but only while nothing is showing in front of it. */
+    private fun inView(): IslandVisual? = if (current?.takeIf { it.allowed(scene) } != null) null else settled()
+
+    /** Opens the slim item up. False when there isn't one. */
+    private fun openSettled(): Boolean {
+        when (val visual = inView()) {
+            is IslandVisual.Message -> reopenHeld()
+            is IslandVisual.Score -> openScore()
+            is IslandVisual.Live -> openLive(visual.key)
+            else -> return false
+        }
+        return true
+    }
+
+    /** Puts the slim item away, to show whatever is behind it. False when there isn't one. */
+    private fun dismissSettled(): Boolean {
+        when (val visual = inView()) {
+            is IslandVisual.Message -> { heldNow().map { it.key }.forEach(held::remove); render() }
+            is IslandVisual.Score -> hideScore()
+            is IslandVisual.Live -> {
+                if (visual.key == SAMPLE) sampleLive = null else hiddenLive += visual.key
+                render()
+            }
+            else -> return false
+        }
+        return true
+    }
 
     private fun onPlugged() {
         val homeGlow = settings.chargingGlow
@@ -355,10 +491,6 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun liveGame(): TeamGame? =
         IslandPolicy.liveGame(settings.island, scene, EspnScores.gamesFlow.value, hiddenGames, latestGame)
-
-    /** True while the slim score is what's on the island. */
-    private fun showingScore(): Boolean = current?.takeIf { it.allowed(scene) } == null && !musicExpanded &&
-        !showingHeld() && (sampleScore != null || liveGame() != null)
 
     /** Opens the slim score up to see the clock; another tap goes to the game. */
     private fun openScore() {
@@ -496,12 +628,23 @@ class IslandController(private val service: AccessibilityService) {
             IslandPreview.VOLUME -> IslandVisual.Volume(VolumeStream.MEDIA, audio.mediaPercent(), volumeGlow())
             IslandPreview.BLUETOOTH -> IslandVisual.Device("Headphones", "Connected", BLUETOOTH_GLOW, battery = 80)
             IslandPreview.LIGHT -> light(island.messageColorArgb)
+            IslandPreview.CALL, IslandPreview.NAVIGATION, IslandPreview.TIMER, IslandPreview.PROGRESS, IslandPreview.RIDE -> null
         }
         clearMoments()
         held.remove(SAMPLE)
         sampleJob?.cancel()
         sampleScore = (visual as? IslandVisual.Score)?.takeIf { island.liveScore }
-        if (sampleScore != null) sampleJob = scope.launch { delay(SAMPLE_MS); sampleScore = null; render() }
+        sampleLive = sampleOf(kind)
+        if (sampleScore != null || sampleLive != null) sampleJob = scope.launch {
+            delay(SAMPLE_MS)
+            sampleScore = null
+            sampleLive = null
+            render()
+        }
+        if (visual == null) {
+            render()
+            return
+        }
         if (visual is IslandVisual.Message && island.messageMinutes >= 0) {
             hold(SAMPLE, Held(visual, "", SystemClock.elapsedRealtime(), { held.remove(SAMPLE); render() }, sample = true))
         }
@@ -604,20 +747,17 @@ class IslandController(private val service: AccessibilityService) {
             }
             return
         }
+        (moment?.visual as? IslandVisual.Live)?.let {
+            onLiveTap(it.key, button)
+            return
+        }
         if (moment != null) {
             clearMoments()
             render()
             moment.onTap()
             return
         }
-        if (showingHeld()) {
-            reopenHeld()
-            return
-        }
-        if (showingScore()) {
-            openScore()
-            return
-        }
+        if (openSettled()) return
         val np = music ?: return
         if (!musicExpanded) {
             expandMusic()
@@ -696,8 +836,7 @@ class IslandController(private val service: AccessibilityService) {
             // A message card tucks into the island first; the next swipe puts the message away.
             current != null -> next()
             musicExpanded -> { musicExpanded = false; render() }
-            showingScore() -> hideScore()
-            showingHeld() -> { heldNow().map { it.key }.forEach(held::remove); render() }
+            dismissSettled() -> Unit
             else -> { musicDismissed = music?.title; render() }
         }
     }
@@ -705,8 +844,7 @@ class IslandController(private val service: AccessibilityService) {
     private fun onSwipeDown() {
         if (current?.visual is IslandVisual.Mixer) return
         if (current?.visual is IslandVisual.Volume) openMixer()
-        else if (showingHeld()) reopenHeld()
-        else if (showingScore()) openScore()
+        else if (openSettled()) return
         else if (current == null && music != null && !musicExpanded) expandMusic()
         else GlowAccessibilityService.expandNotificationShade()
     }
@@ -747,13 +885,12 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private fun activeVisual(island: IslandSettings): IslandVisual? {
-        current?.takeIf { it.allowed(scene) }?.let { return it.visual }
-        // Unread messages, then a live game, sit in front of the music pill, but not in front of an open player.
-        if (!musicExpanded) {
-            heldVisual()?.let { return it }
-            sampleScore?.let { return it.copy(expanded = false, status = "") }
-            liveGame()?.let { return scoreVisual(it, expanded = false) }
+        current?.takeIf { it.allowed(scene) }?.let { moment ->
+            // An open live card keeps up with its app.
+            val open = moment.visual as? IslandVisual.Live ?: return moment.visual
+            return liveByKey(open.key)?.let { liveVisual(it, expanded = true) } ?: open
         }
+        settled()?.let { return it }
 
         val np = music ?: return null
         val lingering = np.isPlaying || musicExpanded || SystemClock.elapsedRealtime() - pausedAt < PAUSED_LINGER_MS
