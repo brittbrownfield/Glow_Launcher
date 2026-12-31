@@ -334,7 +334,7 @@ class LauncherViewModel(
         }
     }
 
-    /** Gives one app its own icon: a picture from a pack, [IconRef.OWN], or null to follow the pack again. */
+    /** Gives one app its own icon: see [GlowSettings.iconOverrides]; null follows the rest again. */
     fun setAppIcon(appKey: String, icon: String?) = updateSettings {
         it.copy(iconOverrides = if (icon == null) it.iconOverrides - appKey else it.iconOverrides + (appKey to icon))
     }

@@ -82,7 +82,7 @@ class InstalledAppsRepository(
         val image: ImageBitmap? = bitmap?.asImageBitmap()
     }
 
-    private class IconPlan(val stamp: String, val chosen: Pair<IconPack, String>?, val pack: IconPack?, val onlyIcon: Boolean, val day: Int)
+    private class IconPlan(val stamp: String, val chosen: Pair<IconPack, String>?, val pack: IconPack?, val onlyIcon: Boolean, val day: Int, val dark: Boolean = false)
 
     private val lookCache = ConcurrentHashMap<String, Look>()
     private var openedPacks: Map<String, IconPack> = emptyMap()
@@ -239,7 +239,7 @@ class InstalledAppsRepository(
     private fun openPacks(wanted: IconChoice, entries: List<AppEntry>): Map<String, IconPack> {
         val packages = entries.mapTo(HashSet()) { it.packageName }
         val names = wanted.overrides.values.mapNotNull { IconRef.parse(it)?.pack } + wanted.pack
-        return names.filter { it.isNotEmpty() }.distinct().mapNotNull { name ->
+        return names.filter { it.isNotEmpty() && it != IconChoice.DARK }.distinct().mapNotNull { name ->
             val fresh = IconPacks.open(appContext, name, packages) ?: return@mapNotNull null
             openedPacks[name]?.takeIf { it.id == fresh.id && it.packages.containsAll(packages) } ?: fresh
         }.associateBy { it.packageName }.also { openedPacks = it }
@@ -247,6 +247,9 @@ class InstalledAppsRepository(
 
     private fun planIcon(entry: AppEntry, wanted: IconChoice, packs: Map<String, IconPack>?, entries: List<AppEntry>): IconPlan {
         val override = wanted.overrides[entry.key]
+        if (override == IconChoice.DARK || (override == null && wanted.pack == IconChoice.DARK)) {
+            return IconPlan("${entry.versionCode}|dark", null, null, false, 0, dark = true)
+        }
         if (packs.isNullOrEmpty() || override == IconRef.OWN) return IconPlan("${entry.versionCode}", null, null, false, 0)
         val chosen = override?.let(IconRef::parse)?.let { ref -> packs[ref.pack]?.let { it to ref.picture } }
         val pack = packs[wanted.pack]
@@ -260,6 +263,10 @@ class InstalledAppsRepository(
         val own by lazy { runCatching { info.getBadgedIcon(0) }.getOrNull() }
         val ownBitmap by lazy { own?.let { runCatching { IconArt.raster(it, IconArt.SIZE) }.getOrNull() } }
         val ownGlow by lazy { BrandGlowColors.selectGlowColor(entry.packageName, ownBitmap?.let(::glowCandidates).orEmpty()) }
+        if (plan.dark) {
+            val dark = own?.let { runCatching { IconArt.dark(it) }.getOrNull() }
+            return Look(plan.stamp, dark ?: ownBitmap, ownGlow, changed = dark != null)
+        }
         val dressed = runCatching {
             plan.chosen?.let { (pack, name) -> pack.picture(name)?.let { raw -> IconArt.fit(raw)?.let { PackIcon(raw, it, framed = false) } } }
                 ?: plan.pack?.iconFor(entry.key, plan.onlyIcon, plan.day) { own }

@@ -12,10 +12,13 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
+import android.graphics.LinearGradient
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.util.Xml
 import com.glowlauncher.domain.AppFilter
+import com.glowlauncher.domain.DarkIcon
 import com.glowlauncher.domain.IconShape
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.xmlpull.v1.XmlPullParser
@@ -157,7 +160,7 @@ object IconArt {
      * a dark or light disc, whichever shows it best. Null when the picture is empty.
      */
     fun fit(raw: Bitmap, sizePx: Int = SIZE): Bitmap? {
-        val pixels = IntArray(raw.width * raw.height).also { raw.getPixels(it, 0, raw.width, 0, 0, raw.width, raw.height) }
+        val pixels = raw.pixels()
         val shape = IconShape.measure(pixels, raw.width) ?: return null
         val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -178,6 +181,61 @@ object IconArt {
         }
         return out
     }
+
+    /** The app's icon on black, like iOS dark icons. A picture with no logo to lift is dimmed instead. */
+    fun dark(own: Drawable, sizePx: Int = SIZE): Bitmap? {
+        val layers = (own.constantState?.newDrawable()?.mutate() ?: own) as? AdaptiveIconDrawable
+        val back = layers?.background?.let(::layer)
+        val front = layers?.foreground?.let(::layer)
+        val flat = if (back != null && front != null) {
+            back.copy(Bitmap.Config.ARGB_8888, true).also { Canvas(it).drawBitmap(front, 0f, 0f, null) }
+        } else {
+            val raw = raster(own, WORK)
+            val shape = IconShape.measure(raw.pixels(), WORK) ?: return null
+            // An older icon that is only a logo is ready to go on black as it is.
+            if (!shape.fillsCircle) return onBlack(place(raw, shape, 0.64f), sizePx)
+            place(raw, shape, 1.03f)
+        }
+        val logo = DarkIcon.lift(flat.pixels(), WORK, back?.pixels(), front?.pixels())
+            ?: return fit(flat, sizePx)?.also { Canvas(it).drawColor(0x40000000, PorterDuff.Mode.SRC_ATOP) }
+        return onBlack(Bitmap.createBitmap(logo, WORK, WORK, Bitmap.Config.ARGB_8888), sizePx)
+    }
+
+    /** One layer of an icon, cut to the part that shows: the middle two thirds. */
+    private fun layer(drawable: Drawable): Bitmap {
+        val bitmap = Bitmap.createBitmap(WORK, WORK, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(-WORK / 4, -WORK / 4, WORK + WORK / 4, WORK + WORK / 4)
+        drawable.draw(Canvas(bitmap))
+        return bitmap
+    }
+
+    private fun place(raw: Bitmap, shape: IconShape, share: Float): Bitmap {
+        val out = Bitmap.createBitmap(WORK, WORK, Bitmap.Config.ARGB_8888)
+        val scale = WORK * share / shape.side
+        Canvas(out).drawBitmap(raw, Matrix().apply {
+            setTranslate(-shape.centerX, -shape.centerY)
+            postScale(scale, scale)
+            postTranslate(WORK / 2f, WORK / 2f)
+        }, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private fun onBlack(logo: Bitmap, sizePx: Int): Bitmap {
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val half = sizePx / 2f
+        canvas.drawCircle(half, half, half, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 0f, sizePx.toFloat(), 0xFF2B2C30.toInt(), 0xFF101114.toInt(), Shader.TileMode.CLAMP)
+        })
+        canvas.drawCircle(half, half, half, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(logo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply { setScale(sizePx / logo.width.toFloat(), sizePx / logo.height.toFloat()) })
+            }
+        })
+        return out
+    }
+
+    private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
     private fun isDark(pixels: IntArray): Boolean {
         var sum = 0L

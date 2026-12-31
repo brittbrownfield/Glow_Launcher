@@ -1,7 +1,12 @@
 package com.glowlauncher.model
 
-/** Which icons Glow draws: a pack ("" for none) and any apps with their own choice. */
-data class IconChoice(val pack: String = "", val overrides: Map<String, String> = emptyMap())
+/** Which icons Glow draws: a pack ("" for none, [DARK] for dark icons) and any apps with their own choice. */
+data class IconChoice(val pack: String = "", val overrides: Map<String, String> = emptyMap()) {
+    companion object {
+        /** In place of a pack or a picture: Glow's own dark icons. No app can have this name. */
+        const val DARK = "dark"
+    }
+}
 
 val GlowSettings.iconChoice: IconChoice get() = IconChoice(iconPack, iconOverrides)
 
