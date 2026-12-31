@@ -108,6 +108,8 @@ internal fun IslandSection(
             "Score" to IslandPreview.SCORE,
             "Charging" to IslandPreview.CHARGING,
             "Music" to IslandPreview.MUSIC,
+            "Volume" to IslandPreview.VOLUME,
+            "Bluetooth" to IslandPreview.BLUETOOTH,
             "Always-on light" to IslandPreview.LIGHT
         ).forEach { (label, kind) ->
             SegmentedChip(label = label, selected = false, onClick = { IslandHost.preview(kind) })
@@ -142,6 +144,36 @@ internal fun IslandSection(
         checked = island.scores,
         onCheckedChange = { on -> update { it.copy(scores = on) } }
     )
+
+    Divider()
+    SectionHeader("VOLUME & BLUETOOTH")
+    ToggleRow(
+        title = "Volume",
+        subtitle = "Shows the level on the island when it changes",
+        checked = island.volume,
+        onCheckedChange = { on -> update { it.copy(volume = on) } }
+    )
+    if (island.volume) {
+        ToggleRow(
+            title = "Replace Android's slider",
+            subtitle = "The volume buttons change media volume and only the island shows. Android still handles calls, casting, the camera and the lock screen",
+            checked = island.replaceVolumeSlider,
+            onCheckedChange = { on -> update { it.copy(replaceVolumeSlider = on) } }
+        )
+    }
+    ToggleRow(
+        title = "Bluetooth audio",
+        subtitle = "Headphones, speakers and cars connecting or disconnecting",
+        checked = island.bluetooth,
+        onCheckedChange = { on -> update { it.copy(bluetooth = on) } }
+    )
+    if (island.bluetooth) {
+        RuntimePermissionRow(
+            title = "Show battery level (optional)",
+            subtitle = "Uses Nearby devices access to read your headphones' charge",
+            permission = android.Manifest.permission.BLUETOOTH_CONNECT
+        )
+    }
 
     Divider()
     SectionHeader("ALWAYS-ON DISPLAY LIGHT")

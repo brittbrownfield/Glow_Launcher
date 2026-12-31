@@ -1,6 +1,7 @@
 package com.glowlauncher.island
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.NotificationManager
@@ -15,6 +16,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
@@ -60,7 +62,7 @@ class IslandController(private val service: AccessibilityService) {
         val onTap: () -> Unit = {}
     )
 
-    private data class AppLook(val icon: Bitmap?, val glow: Int)
+    private data class AppLook(val icon: Bitmap?, val glow: Int, val label: String)
 
     /** A fault in one alert shouldn't take the launcher and this service down with it. */
     private val onFault = CoroutineExceptionHandler { _, e ->
@@ -74,6 +76,7 @@ class IslandController(private val service: AccessibilityService) {
     private val alarms = service.getSystemService(AlarmManager::class.java)
     private val window = IslandWindow(service, ::onTap, ::onSwipeUp, ::onSwipeDown)
     private val scores = ScoreWatcher()
+    private val audio = IslandAudio(service, scope, ::onVolume, ::onDevice)
     private val looks = mutableMapOf<String, AppLook>()
 
     private var settings = GlowSettings()
@@ -149,11 +152,13 @@ class IslandController(private val service: AccessibilityService) {
         }
         scope.launch { EspnScores.gamesFlow.collect(::onGames) }
         scope.launch { pollScores() }
+        audio.start()
     }
 
     fun stop() {
         runCatching { service.unregisterReceiver(receiver) }
         alarms.cancel(lightAlarm)
+        audio.stop()
         scope.cancel()
         window.destroy()
     }
@@ -179,6 +184,7 @@ class IslandController(private val service: AccessibilityService) {
             before.heightAdjustDp != after.heightAdjustDp || before.maxWidthPercent != after.maxWidthPercent
         val switchedOn = !before.enabled && after.enabled
         if (switchedOn) window.reset()
+        listenForVolumeKeys(after.enabled && after.volume && after.replaceVolumeSlider)
         if (!after.enabled) clearMoments()
         else if (loaded && (moved || switchedOn)) {
             clearMoments()
@@ -266,7 +272,53 @@ class IslandController(private val service: AccessibilityService) {
         }
     }
 
-    private fun onMusic(next: NowPlayingState?) {
+    private fun onVolume(stream: VolumeStream, percent: Int) {
+        if (!canPeek() || !settings.island.volume) return
+        // The bar moves in place while it's up, and cuts in front of anything else.
+        pushNow(Moment(IslandVisual.Volume(stream, percent, VOLUME_GLOW), 1_600L, { settings.island.volume }))
+    }
+
+    private fun onDevice(name: String, connected: Boolean, battery: Int?) {
+        if (!canPeek() || !settings.island.bluetooth) return
+        val detail = when {
+            !connected -> "Disconnected"
+            battery != null -> "Connected · $battery% battery"
+            else -> "Connected"
+        }
+        val moment = Moment(
+            IslandVisual.Device(name, detail, if (connected) BLUETOOTH_GLOW else 0xFF94A3B8.toInt()),
+            if (connected) 4_000L else 2_500L,
+            { settings.island.bluetooth }
+        )
+        val showing = current?.visual
+        if (showing is IslandVisual.Volume || (showing is IslandVisual.Device && showing.name == name)) {
+            current = null
+            pushNow(moment)
+        } else push(moment)
+    }
+
+    /** Returns true when the island dealt with the button and Android shouldn't. */
+    fun onKey(event: KeyEvent): Boolean = audio.onKey(event) {
+        IslandPolicy.takesVolumeKeys(
+            settings.island, scene,
+            islandVisible = canPeek() && window.isPortrait,
+            inCall = audio.inCall,
+            casting = GlowNotificationService.isCasting()
+        )
+    }
+
+    /** Buttons are only routed here while the slider replacement is on. */
+    private fun listenForVolumeKeys(on: Boolean) {
+        val info = service.serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        val flags = if (on) info.flags or flag else info.flags and flag.inv()
+        if (flags != info.flags) {
+            info.flags = flags
+            service.serviceInfo = info
+        }
+    }
+
+    private suspend fun onMusic(next: NowPlayingState?) {
         val before = music
         music = next
         if (next?.title != before?.title) musicDismissed = null
@@ -278,6 +330,10 @@ class IslandController(private val service: AccessibilityService) {
             pauseJob = scope.launch { delay(PAUSED_LINGER_MS + 100L); render() }
         }
         render()
+        if (next != null && next.packageName !in looks) {
+            look(next.packageName)
+            render()
+        }
     }
 
     private fun onPreview(kind: IslandPreview) {
@@ -294,6 +350,8 @@ class IslandController(private val service: AccessibilityService) {
                 val np = music ?: NowPlayingState("", "Song title", "Artist", isPlaying = true, positionAtMs = SystemClock.elapsedRealtime())
                 IslandVisual.Music(np, expanded = false, glow = np.artColor ?: 0xFF8B5CFF.toInt())
             }
+            IslandPreview.VOLUME -> IslandVisual.Volume(VolumeStream.MEDIA, audio.mediaPercent(), VOLUME_GLOW)
+            IslandPreview.BLUETOOTH -> IslandVisual.Device("Headphones", "Connected · 80% battery", BLUETOOTH_GLOW)
             IslandPreview.LIGHT -> light(island.messageColorArgb)
         }
         clearMoments()
@@ -338,6 +396,16 @@ class IslandController(private val service: AccessibilityService) {
             val left = currentShownAt + 1_800L - SystemClock.elapsedRealtime()
             scheduleNext(left.coerceIn(0L, showing.durationMs))
         }
+    }
+
+    /** Shows [moment] at once. Same kind: updates in place. Otherwise what was up waits its turn. */
+    private fun pushNow(moment: Moment) {
+        val showing = current
+        if (showing != null && showing.visual::class != moment.visual::class) queue.addFirst(showing)
+        current = moment
+        currentShownAt = SystemClock.elapsedRealtime()
+        scheduleNext(moment.durationMs)
+        render()
     }
 
     private fun next() {
@@ -450,7 +518,7 @@ class IslandController(private val service: AccessibilityService) {
         if (!lingering || musicDismissed == np.title) return null
         if (!IslandPolicy.showMusic(island, scene, np.packageName)) return null
         val glow = np.artColor ?: BrandGlowColors.selectGlowColor(np.packageName, emptyList())
-        return IslandVisual.Music(np, musicExpanded, glow)
+        return IslandVisual.Music(np, musicExpanded, glow, looks[np.packageName]?.label.orEmpty())
     }
 
     private fun light(glow: Int): IslandVisual.Light {
@@ -508,7 +576,11 @@ class IslandController(private val service: AccessibilityService) {
                 )
             }.getOrNull()
         }.orEmpty()
-        AppLook(icon, BrandGlowColors.selectGlowColor(packageName, swatches))
+        val label = runCatching {
+            val pm = service.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault("")
+        AppLook(icon, BrandGlowColors.selectGlowColor(packageName, swatches), label)
     }.also { looks[packageName] = it }
 
     private fun launchPackage(packageName: String): Boolean = runCatching {
@@ -525,5 +597,7 @@ class IslandController(private val service: AccessibilityService) {
 
     private companion object {
         const val PAUSED_LINGER_MS = 8_000L
+        val VOLUME_GLOW = 0xFF38BDF8.toInt()
+        val BLUETOOTH_GLOW = 0xFF60A5FA.toInt()
     }
 }

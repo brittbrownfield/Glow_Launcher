@@ -775,7 +775,7 @@ internal fun PermissionRow(
 
 /** A permission row for normal runtime permissions (calendar, contacts): asks in place. */
 @Composable
-private fun RuntimePermissionRow(title: String, subtitle: String, permission: String) {
+internal fun RuntimePermissionRow(title: String, subtitle: String, permission: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var granted by remember {
         mutableStateOf(

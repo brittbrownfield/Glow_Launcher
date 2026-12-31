@@ -5,6 +5,7 @@ import com.glowlauncher.model.IslandSettings
 import com.glowlauncher.model.IslandWhere
 import com.glowlauncher.model.TeamGame
 import com.glowlauncher.model.WaitingAlert
+import kotlin.math.roundToInt
 
 /** What's on screen right now, as far as the island cares. */
 data class IslandScene(
@@ -44,6 +45,24 @@ object IslandPolicy {
     /** The Home pill flashes scores itself. */
     fun showScore(settings: IslandSettings, scene: IslandScene): Boolean =
         settings.scores && !scene.homeVisible
+
+    /** 0-100 for a volume step, counting from the stream's quietest setting. */
+    fun volumePercent(level: Int, min: Int, max: Int): Int =
+        if (max <= min) 0 else ((level - min) * 100f / (max - min)).roundToInt().coerceIn(0, 100)
+
+    /**
+     * Whether a volume button press is the island's to handle. Anything out of the ordinary goes
+     * to Android untouched: calls, casting, the camera's shutter, or when the island can't be seen.
+     */
+    fun takesVolumeKeys(
+        settings: IslandSettings,
+        scene: IslandScene,
+        islandVisible: Boolean,
+        inCall: Boolean,
+        casting: Boolean
+    ): Boolean = settings.enabled && settings.volume && settings.replaceVolumeSlider &&
+        islandVisible && !inCall && !casting &&
+        (scene.launcherVisible || scene.foregroundPackage?.contains("camera", ignoreCase = true) != true)
 
     private fun isInFront(scene: IslandScene, packageName: String): Boolean =
         !scene.launcherVisible && scene.foregroundPackage == packageName

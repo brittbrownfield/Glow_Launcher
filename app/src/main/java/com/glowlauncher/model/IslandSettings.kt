@@ -22,6 +22,10 @@ data class IslandSettings(
     /** Show what a message says, or only who it's from. */
     val showMessageText: Boolean = true,
     val scores: Boolean = true,
+    val volume: Boolean = true,
+    /** Take over the volume buttons so Android's own slider doesn't show as well. */
+    val replaceVolumeSlider: Boolean = false,
+    val bluetooth: Boolean = true,
     /** Solid light around the camera on the always-on display. */
     val aodLight: Boolean = true,
     /** Light up for every alert, or only for messages. */

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class IslandPreview { MESSAGE, SCORE, CHARGING, MUSIC, LIGHT }
+enum class IslandPreview { MESSAGE, SCORE, CHARGING, MUSIC, VOLUME, BLUETOOTH, LIGHT }
 
 /** Where the launcher and the island (which lives in the accessibility service) meet. */
 object IslandHost {

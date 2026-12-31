@@ -3,5 +3,5 @@
     <string name="app_name">Glow Launcher</string>
     <string name="notification_service_label">Glow Unread &amp; Now Playing</string>
     <string name="accessibility_service_label">Glow gestures &amp; island</string>
-    <string name="accessibility_service_description">Lets you swipe down on Home for notifications and double-tap to sleep, and draws the Glow island around the camera. It sees which app is open so the island doesn\'t repeat it, but never reads what\'s on your screen.</string>
+    <string name="accessibility_service_description">Lets you swipe down on Home for notifications and double-tap to sleep, and draws the Glow island around the camera. If you let the island replace the volume slider, it handles the volume buttons too. It sees which app is open so the island doesn\'t repeat it, but never reads what\'s on your screen.</string>
 </resources>

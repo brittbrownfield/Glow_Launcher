@@ -8,10 +8,15 @@ import com.glowlauncher.model.NowPlayingState
 sealed interface IslandVisual {
     val glow: Int
 
-    data class Music(val np: NowPlayingState, val expanded: Boolean, override val glow: Int) : IslandVisual
+    data class Music(val np: NowPlayingState, val expanded: Boolean, override val glow: Int, val appLabel: String = "") : IslandVisual
     data class Charging(val percent: Int, override val glow: Int) : IslandVisual
     data class Message(val title: String, val body: String, val icon: Bitmap?, override val glow: Int) : IslandVisual
     data class Score(val left: String, val right: String, override val glow: Int) : IslandVisual
+
+    data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
+
+    /** A Bluetooth speaker, headset or car coming or going. */
+    data class Device(val name: String, val detail: String, override val glow: Int) : IslandVisual
 
     /** Nothing to say: a small, plain black island with no glow. */
     data object Resting : IslandVisual {
@@ -36,5 +41,7 @@ data class IslandGeometry(
     val centerX: Float get() = camera.centerX()
     val top: Float get() = (camera.centerY() - compactHeight / 2f).coerceAtLeast(0f)
 }
+
+enum class VolumeStream { MEDIA, RING, ALARM, CALL }
 
 enum class IslandButton { PREVIOUS, PLAY_PAUSE, NEXT, BODY }

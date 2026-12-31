@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.glowlauncher.island.IslandController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,9 @@ class GlowAccessibilityService : AccessibilityService() {
         val cls = event.className?.toString() ?: return
         island?.onWindowChanged(pkg, cls)
     }
+
+    /** Volume buttons only, and only while "Replace Android's slider" is on. */
+    override fun onKeyEvent(event: KeyEvent?): Boolean = event != null && island?.onKey(event) == true
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

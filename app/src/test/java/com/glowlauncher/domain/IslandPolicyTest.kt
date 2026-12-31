@@ -112,6 +112,31 @@ class IslandPolicyTest {
         assertEquals(IslandSettings(), GlowPreferencesSerializer.decodeSettings("""{"dockSlotCount":5}""").island)
     }
 
+    @Test
+    fun volumePercentCountsFromTheQuietestStep() {
+        assertEquals(0, IslandPolicy.volumePercent(0, 0, 25))
+        assertEquals(48, IslandPolicy.volumePercent(12, 0, 25))
+        assertEquals(100, IslandPolicy.volumePercent(25, 0, 25))
+        assertEquals(0, IslandPolicy.volumePercent(1, 1, 7))
+        assertEquals(0, IslandPolicy.volumePercent(3, 5, 5))
+    }
+
+    @Test
+    fun volumeButtonsStayWithAndroidUnlessAskedAndSafe() {
+        fun takes(s: IslandSettings, scene: IslandScene = browsing, visible: Boolean = true, call: Boolean = false, cast: Boolean = false) =
+            IslandPolicy.takesVolumeKeys(s, scene, visible, call, cast)
+        val replacing = on.copy(replaceVolumeSlider = true)
+        assertFalse(takes(on))
+        assertTrue(takes(replacing))
+        assertTrue(takes(replacing, home))
+        assertFalse(takes(replacing.copy(volume = false)))
+        assertFalse(takes(replacing.copy(enabled = false)))
+        assertFalse(takes(replacing, visible = false))
+        assertFalse(takes(replacing, call = true))
+        assertFalse(takes(replacing, cast = true))
+        assertFalse(takes(replacing, browsing.copy(foregroundPackage = "com.google.android.GoogleCamera")))
+    }
+
     private fun game(score: String) = TeamGame(
         team = FavoriteTeam("football/nfl", "6", "DAL", "Dallas Cowboys", "002a5c"),
         eventId = "1", teamScore = score, opponentAbbreviation = "PHI", opponentScore = "3",

@@ -21,6 +21,7 @@ import android.text.TextPaint
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -43,6 +44,8 @@ class IslandView(context: Context) : View(context) {
     private var glowLevel = 0f
     /** Kept while the island settles back to resting, so its light fades out in its own color. */
     private var lastGlow = 0
+    /** Volume bar position on its way to the real level; below zero when it isn't showing. */
+    private var shownLevel = -1f
     private var shapeAnimator: ValueAnimator? = null
     private var glowAnimator: ValueAnimator? = null
     private var isClosing = false
@@ -125,12 +128,13 @@ class IslandView(context: Context) : View(context) {
             contentAlpha = 0f
         }
         visual = next
+        if (next !is IslandVisual.Volume) shownLevel = -1f
         if (next !is IslandVisual.Resting) lastGlow = next.glow
         layoutFor(next, geo, target)
         // A new playback position redraws in place; only a real change of shape animates.
         val settled = sameKind && rect == target && contentAlpha >= 1f
         if (!settled) animateShape(closing = false)
-        if (!sameKind || next !is IslandVisual.Music) playGlow(next)
+        if (!sameKind || (next !is IslandVisual.Music && next !is IslandVisual.Volume)) playGlow(next)
         scheduleTicker()
         invalidate()
     }
@@ -206,7 +210,8 @@ class IslandView(context: Context) : View(context) {
         glowAnimator?.cancel()
         val steps = when (next) {
             is IslandVisual.Score -> floatArrayOf(glowLevel, 1f, 0.45f, 1f, 0.45f, 0.9f, 0.6f)
-            is IslandVisual.Message -> floatArrayOf(glowLevel, 1f, 0.6f)
+            is IslandVisual.Message, is IslandVisual.Device -> floatArrayOf(glowLevel, 1f, 0.6f)
+            is IslandVisual.Volume -> floatArrayOf(glowLevel, 0.5f)
             is IslandVisual.Charging -> floatArrayOf(glowLevel, 0.9f, 0.4f)
             is IslandVisual.Music -> floatArrayOf(glowLevel, 0.3f)
             is IslandVisual.Outline -> floatArrayOf(glowLevel, 0.8f)
@@ -216,7 +221,7 @@ class IslandView(context: Context) : View(context) {
         glowAnimator = ValueAnimator.ofFloat(*steps).apply {
             duration = when (next) {
                 is IslandVisual.Score -> 2_600L
-                is IslandVisual.Message, is IslandVisual.Charging -> 1_300L
+                is IslandVisual.Message, is IslandVisual.Device, is IslandVisual.Charging -> 1_300L
                 else -> 400L
             }
             addUpdateListener { glowLevel = it.animatedValue as Float; invalidate() }
@@ -253,17 +258,23 @@ class IslandView(context: Context) : View(context) {
                 place(g, cam + 2 * side, h, out)
             }
             is IslandVisual.Message -> place(g, g.maxWidth, h + (if (v.body.isEmpty()) 34 else 52) * dp, out)
+            is IslandVisual.Device -> place(g, g.maxWidth, h + 52 * dp, out)
+            is IslandVisual.Volume -> placeWide(g, out)
             is IslandVisual.Music ->
-                if (v.expanded) place(g, g.maxWidth, h + 160 * dp, out)
-                else {
-                    // Reach left into the gap after the clock for the song title, and stay
-                    // tight on the right, where the status icons are.
-                    val left = 77 * dp
-                    val right = g.camera.right + 27 * dp
-                    if (g.camera.left - left >= h + 30 * dp && right < g.screenWidth - 6 * dp) out.set(left, g.top, right, g.top + h)
-                    else place(g, cam + 2 * (h + 4 * dp), h, out)
-                }
+                if (v.expanded) place(g, g.maxWidth, h + 176 * dp, out) else placeWide(g, out)
         }
+    }
+
+    /**
+     * A one-line island that reaches left into the gap after the clock, and stays tight on the
+     * right, where the status icons are.
+     */
+    private fun placeWide(g: IslandGeometry, out: RectF) {
+        val h = g.compactHeight
+        val left = 77 * dp
+        val right = g.camera.right + 27 * dp
+        if (g.camera.left - left >= h + 30 * dp && right < g.screenWidth - 6 * dp) out.set(left, g.top, right, g.top + h)
+        else place(g, g.camera.width() + 2 * (h + 4 * dp), h, out)
     }
 
     private fun place(g: IslandGeometry, width: Float, height: Float, out: RectF) {
@@ -304,6 +315,8 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Charging -> drawCharging(canvas, v, g)
             is IslandVisual.Score -> drawScore(canvas, v, g)
             is IslandVisual.Message -> drawMessage(canvas, v, g)
+            is IslandVisual.Device -> drawDevice(canvas, v, g)
+            is IslandVisual.Volume -> drawVolume(canvas, v, g)
             is IslandVisual.Music -> if (v.expanded) drawPlayer(canvas, v, g) else drawMiniPlayer(canvas, v, g)
             is IslandVisual.Resting, is IslandVisual.Outline, is IslandVisual.Light -> Unit
         }
@@ -373,6 +386,100 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun drawDevice(canvas: Canvas, v: IslandVisual.Device, g: IslandGeometry) {
+        val size = 36 * dp
+        val cy = g.top + g.compactHeight + 20 * dp
+        val cx = rect.left + 18 * dp + size / 2f
+        shape.color = withAlpha(v.glow, 0.24f * contentAlpha)
+        canvas.drawCircle(cx, cy, size / 2f, shape)
+        // Headphones: a band and two cups.
+        line.strokeWidth = 2.2f * dp
+        line.color = withAlpha(mix(v.glow, Color.WHITE, 0.42f), contentAlpha)
+        val r = 7.5f * dp
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 180f, 180f, false, line)
+        shape.color = line.color
+        for (side in intArrayOf(-1, 1)) {
+            val x = cx + side * r
+            canvas.drawRoundRect(x - 2.4f * dp, cy - 0.5f * dp, x + 2.4f * dp, cy + 7.5f * dp, 2 * dp, 2 * dp, shape)
+        }
+        val x = cx + size / 2f + 12 * dp
+        val width = rect.right - 16 * dp - x
+        bold.textSize = 15f * dp
+        plain.textSize = 13.5f * dp
+        leftText(canvas, v.name, x, cy - 9.5f * dp, width, bold, Color.WHITE)
+        leftText(canvas, v.detail, x, cy + 10 * dp, width, plain, 0xCCFFFFFF.toInt())
+    }
+
+    private fun drawVolume(canvas: Canvas, v: IslandVisual.Volume, g: IslandGeometry) {
+        val cy = rowCenter(g)
+        val level = v.percent / 100f
+        if (shownLevel < 0f) shownLevel = level
+        if (abs(level - shownLevel) > 0.004f) {
+            // Glide between steps instead of jumping.
+            shownLevel += (level - shownLevel) * 0.3f
+            postInvalidateOnAnimation()
+        } else shownLevel = level
+
+        drawVolumeIcon(canvas, v.stream, v.percent == 0, rect.left + 21 * dp, cy)
+        val start = rect.left + 39 * dp
+        val stop = g.camera.left - 8 * dp
+        if (stop - start > 16 * dp) {
+            line.strokeWidth = 6 * dp
+            line.color = withAlpha(Color.WHITE, 0.2f * contentAlpha)
+            canvas.drawLine(start, cy, stop, cy, line)
+            if (shownLevel > 0.01f) {
+                line.color = withAlpha(v.glow, contentAlpha)
+                canvas.drawLine(start, cy, start + (stop - start) * shownLevel, cy, line)
+            }
+        }
+        bold.textSize = (if (v.percent == 100) 10.5f else 12f) * dp
+        centeredText(canvas, "${v.percent}", (g.camera.right + rect.right) / 2f - 1.5f * dp, cy, bold, Color.WHITE)
+    }
+
+    private fun drawVolumeIcon(canvas: Canvas, stream: VolumeStream, muted: Boolean, cx: Float, cy: Float) {
+        val white = withAlpha(Color.WHITE, contentAlpha)
+        shape.color = white
+        line.color = white
+        line.strokeWidth = 1.8f * dp
+        when (stream) {
+            VolumeStream.MEDIA, VolumeStream.CALL -> {
+                path.rewind()
+                path.moveTo(cx - 8 * dp, cy - 2.8f * dp)
+                path.lineTo(cx - 4.5f * dp, cy - 2.8f * dp)
+                path.lineTo(cx, cy - 6.5f * dp)
+                path.lineTo(cx, cy + 6.5f * dp)
+                path.lineTo(cx - 4.5f * dp, cy + 2.8f * dp)
+                path.lineTo(cx - 8 * dp, cy + 2.8f * dp)
+                path.close()
+                canvas.drawPath(path, shape)
+                if (!muted) {
+                    canvas.drawArc(cx - 3.5f * dp, cy - 3.5f * dp, cx + 3.5f * dp, cy + 3.5f * dp, -50f, 100f, false, line)
+                    canvas.drawArc(cx - 7 * dp, cy - 7 * dp, cx + 7 * dp, cy + 7 * dp, -50f, 100f, false, line)
+                }
+            }
+            VolumeStream.RING -> {
+                path.rewind()
+                path.moveTo(cx - 6 * dp, cy + 4 * dp)
+                path.quadTo(cx - 4.5f * dp, cy + 2 * dp, cx - 4.5f * dp, cy - 2 * dp)
+                path.quadTo(cx - 4.5f * dp, cy - 7 * dp, cx, cy - 7 * dp)
+                path.quadTo(cx + 4.5f * dp, cy - 7 * dp, cx + 4.5f * dp, cy - 2 * dp)
+                path.quadTo(cx + 4.5f * dp, cy + 2 * dp, cx + 6 * dp, cy + 4 * dp)
+                path.close()
+                canvas.drawPath(path, shape)
+                canvas.drawCircle(cx, cy + 6 * dp, 1.7f * dp, shape)
+            }
+            VolumeStream.ALARM -> {
+                canvas.drawCircle(cx, cy, 6.5f * dp, line)
+                canvas.drawLine(cx, cy, cx, cy - 3.5f * dp, line)
+                canvas.drawLine(cx, cy, cx + 2.5f * dp, cy + 1.5f * dp, line)
+            }
+        }
+        if (muted) {
+            line.color = withAlpha(0xFFF87171.toInt(), contentAlpha)
+            canvas.drawLine(cx - 8 * dp, cy - 7 * dp, cx + 7 * dp, cy + 7 * dp, line)
+        }
+    }
+
     private fun drawMiniPlayer(canvas: Canvas, v: IslandVisual.Music, g: IslandGeometry) {
         val cy = rowCenter(g)
         val size = g.compactHeight - 10 * dp
@@ -424,16 +531,20 @@ class IslandView(context: Context) : View(context) {
         val x = art.right + 16 * dp
         val width = rect.right - pad - x
         serif.textSize = 19f * dp
-        val titleY = if (np.artist.isBlank()) top + 18 * dp else top + 10 * dp
+        val titleY = if (np.artist.isBlank()) top + 14 * dp else top + 8 * dp
         leftText(canvas, np.title, x, titleY, width, serif, Color.WHITE)
         serif.textSize = 15f * dp
-        if (np.artist.isNotBlank()) leftText(canvas, np.artist, x, top + 33 * dp, width, serif, pastel)
+        if (np.artist.isNotBlank()) leftText(canvas, np.artist, x, top + 30 * dp, width, serif, pastel)
+        plain.textSize = 11.5f * dp
+        if (v.appLabel.isNotEmpty()) {
+            leftText(canvas, v.appLabel, x, top + (if (np.artist.isBlank()) 38 else 48) * dp, width, plain, 0x80FFFFFF.toInt())
+        }
         drawBars(canvas, v, rect.right - pad - 8 * dp, rowCenter(g), 18 * dp)
 
         if (np.durationMs > 0L) {
             val at = if (np.isPlaying) np.positionMs + ((SystemClock.elapsedRealtime() - np.positionAtMs) * np.speed).toLong() else np.positionMs
             val pos = at.coerceIn(0L, np.durationMs)
-            val y = top + 67 * dp
+            val y = top + 75 * dp
             drawWave(canvas, rect.left + pad, rect.right - pad, y, pos.toFloat() / np.durationMs, np.isPlaying, v.glow, pastel)
             plain.textSize = 12f * dp
             val timeY = y + 19 * dp
@@ -505,11 +616,14 @@ class IslandView(context: Context) : View(context) {
         lerp(Color.blue(a).toFloat(), Color.blue(b).toFloat(), t).toInt()
     )
 
-    private fun buttonRowY(g: IslandGeometry) = g.top + g.compactHeight + 120 * dp
+    private fun buttonRowY(g: IslandGeometry) = g.top + g.compactHeight + 135 * dp
 
+    /** Two arrows and a bar, the same skip icon the Home player uses. */
     private fun skipGlyph(canvas: Canvas, cx: Float, cy: Float, dir: Float) {
-        triangle(canvas, cx - dir * 9 * dp, cy, 9 * dp, dir)
-        triangle(canvas, cx, cy, 9 * dp, dir)
+        triangle(canvas, cx - dir * 9 * dp, cy, 8 * dp, dir)
+        triangle(canvas, cx - dir * 1 * dp, cy, 8 * dp, dir)
+        val bar = cx + dir * 8 * dp
+        canvas.drawRoundRect(bar - 1.1f * dp, cy - 5 * dp, bar + 1.1f * dp, cy + 5 * dp, 1 * dp, 1 * dp, shape)
     }
 
     private fun triangle(canvas: Canvas, baseX: Float, cy: Float, len: Float, dir: Float) {

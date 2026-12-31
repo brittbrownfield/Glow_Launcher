@@ -597,6 +597,11 @@ class GlowNotificationService : NotificationListenerService() {
             return true
         }
 
+        /** Playing on another device (Cast), where the volume buttons mean that device. */
+        fun isCasting(): Boolean = runCatching {
+            currentControllerRef?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
+        }.getOrDefault(false)
+
         fun skipNext() { runCatching { currentControllerRef?.transportControls?.skipToNext() } }
 
         fun skipPrevious() { runCatching { currentControllerRef?.transportControls?.skipToPrevious() } }
