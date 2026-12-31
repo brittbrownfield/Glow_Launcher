@@ -9,6 +9,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -53,7 +54,13 @@ class IslandView(context: Context) : View(context) {
     private val shape = Paint(Paint.ANTI_ALIAS_FLAG)
     private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
+    private val serif = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SERIF, 500, false) }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val plain = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    private val tint = Paint()
+    private var tintFor = 0
+    private var tintBottom = -1f
+    private val soft = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowBlur = BlurMaskFilter(12f * dp, BlurMaskFilter.Blur.NORMAL)
     private val lightBlur = BlurMaskFilter(5f * dp, BlurMaskFilter.Blur.NORMAL)
     private val path = Path()
@@ -159,8 +166,11 @@ class IslandView(context: Context) : View(context) {
 
     private fun scheduleTicker() {
         removeCallbacks(ticker)
-        // Only playing music moves on its own; four frames a second is plenty for its bars.
-        if ((visual as? IslandVisual.Music)?.np?.isPlaying == true && isAttachedToWindow) postDelayed(ticker, 250L)
+        // Only playing music moves on its own. Four frames a second is plenty for the small bars;
+        // the open card's wave gets smooth motion for the few seconds it's up.
+        if ((visual as? IslandVisual.Music)?.np?.isPlaying == true && isAttachedToWindow) {
+            postDelayed(ticker, if ((visual as? IslandVisual.Music)?.expanded == true) 33L else 250L)
+        }
     }
 
     private fun animateShape(closing: Boolean) {
@@ -230,8 +240,8 @@ class IslandView(context: Context) : View(context) {
         val cam = g.camera.width()
         when (v) {
             // Narrow enough to stay clear of the status bar icons on either side.
-            is IslandVisual.Resting -> place(g, h * 2.1f, h, out)
-            is IslandVisual.Light -> place(g, h * 2.1f, h, out).also { out.offset(v.shiftX, v.shiftY) }
+            is IslandVisual.Resting -> place(g, h * 1.95f, h, out)
+            is IslandVisual.Light -> place(g, h * 1.95f, h, out).also { out.offset(v.shiftX, v.shiftY) }
             is IslandVisual.Outline -> place(g, cam + 2 * (h + 8 * dp), h, out)
             is IslandVisual.Charging -> {
                 bold.textSize = 13f * dp
@@ -244,8 +254,15 @@ class IslandView(context: Context) : View(context) {
             }
             is IslandVisual.Message -> place(g, g.maxWidth, h + (if (v.body.isEmpty()) 34 else 52) * dp, out)
             is IslandVisual.Music ->
-                if (v.expanded) place(g, g.maxWidth, h + 104 * dp, out)
-                else place(g, cam + 2 * (h + 4 * dp), h, out)
+                if (v.expanded) place(g, g.maxWidth, h + 160 * dp, out)
+                else {
+                    // Reach left into the gap after the clock for the song title, and stay
+                    // tight on the right, where the status icons are.
+                    val left = 77 * dp
+                    val right = g.camera.right + 27 * dp
+                    if (g.camera.left - left >= h + 30 * dp && right < g.screenWidth - 6 * dp) out.set(left, g.top, right, g.top + h)
+                    else place(g, cam + 2 * (h + 4 * dp), h, out)
+                }
         }
     }
 
@@ -361,62 +378,137 @@ class IslandView(context: Context) : View(context) {
         val size = g.compactHeight - 10 * dp
         val left = rect.left + 5 * dp
         drawArt(canvas, v, RectF(left, cy - size / 2f, left + size, cy + size / 2f), size / 2f)
-        val cx = rect.right - 5 * dp - size / 2f
+        val textLeft = left + size + 6 * dp
+        serif.textSize = 12f * dp
+        val room = g.camera.left - 3 * dp - textLeft
+        if (room > 24 * dp) leftText(canvas, v.np.title, textLeft, cy, room, serif, Color.WHITE)
+        drawBars(canvas, v, (g.camera.right + rect.right) / 2f - 1 * dp, cy, size * 0.5f)
+    }
+
+    private fun drawBars(canvas: Canvas, v: IslandVisual.Music, cx: Float, cy: Float, height: Float) {
         shape.color = withAlpha(v.glow, contentAlpha)
         val t = SystemClock.uptimeMillis() / 250f
         for (i in -1..1) {
             val lively = if (v.np.isPlaying) 0.55f + 0.45f * sin(t * (1.3f + 0.4f * i) + i * 1.9f) else 0.25f
-            val h = max(3 * dp, size * 0.55f * lively)
+            val h = max(3 * dp, height * lively)
             val x = cx + i * 5 * dp
             canvas.drawRoundRect(x - 1.5f * dp, cy - h / 2f, x + 1.5f * dp, cy + h / 2f, 1.5f * dp, 1.5f * dp, shape)
         }
     }
 
+    /** The open card, styled after the Home pill's player so the two feel like one. */
     private fun drawPlayer(canvas: Canvas, v: IslandVisual.Music, g: IslandGeometry) {
-        val pad = 18 * dp
+        val np = v.np
+        val pad = 20 * dp
         val top = g.top + g.compactHeight
-        val size = 46 * dp
-        drawArt(canvas, v, RectF(rect.left + pad, top, rect.left + pad + size, top + size), 12 * dp)
-        val x = rect.left + pad + size + 12 * dp
-        val width = rect.right - pad - x
-        bold.textSize = 15f * dp
-        plain.textSize = 13f * dp
-        if (v.np.artist.isBlank()) leftText(canvas, v.np.title, x, top + size / 2f, width, bold, Color.WHITE)
-        else {
-            leftText(canvas, v.np.title, x, top + 13 * dp, width, bold, Color.WHITE)
-            leftText(canvas, v.np.artist, x, top + 33 * dp, width, plain, 0xB3FFFFFF.toInt())
-        }
+        val pastel = mix(v.glow, Color.WHITE, 0.42f)
 
-        val lineY = top + size + 11 * dp
-        if (v.np.durationMs > 0L) {
-            val np = v.np
-            val pos = if (np.isPlaying) np.positionMs + ((SystemClock.elapsedRealtime() - np.positionAtMs) * np.speed).toLong() else np.positionMs
-            val done = (pos.toFloat() / np.durationMs).coerceIn(0f, 1f)
-            val l = rect.left + pad
-            val w = rect.width() - 2 * pad
-            shape.color = withAlpha(Color.WHITE, 0.2f * contentAlpha)
-            canvas.drawRoundRect(l, lineY - 1.5f * dp, l + w, lineY + 1.5f * dp, 2 * dp, 2 * dp, shape)
-            shape.color = withAlpha(v.glow, contentAlpha)
-            canvas.drawRoundRect(l, lineY - 1.5f * dp, l + w * done, lineY + 1.5f * dp, 2 * dp, 2 * dp, shape)
+        // Black around the camera, warming into the album's color toward the bottom.
+        if (tintFor != v.glow || tintBottom != target.bottom) {
+            tintFor = v.glow
+            tintBottom = target.bottom
+            tint.shader = LinearGradient(
+                0f, top, 0f, target.bottom, v.glow and 0x00FFFFFF, withAlpha(v.glow, 0.26f), Shader.TileMode.CLAMP
+            )
+        }
+        tint.alpha = (255 * contentAlpha).toInt()
+        canvas.drawRect(rect, tint)
+
+        // Artwork sits left of the camera, using the row the status bar would.
+        val art = RectF(rect.left + 18 * dp, g.top + 18 * dp, rect.left + 18 * dp + ART * dp, g.top + (18 + ART) * dp)
+        soft.maskFilter = glowBlur
+        soft.color = withAlpha(v.glow, 0.55f * contentAlpha)
+        canvas.drawRoundRect(art, 18 * dp, 18 * dp, soft)
+        drawArt(canvas, v, art, 18 * dp)
+
+        val x = art.right + 16 * dp
+        val width = rect.right - pad - x
+        serif.textSize = 19f * dp
+        val titleY = if (np.artist.isBlank()) top + 18 * dp else top + 10 * dp
+        leftText(canvas, np.title, x, titleY, width, serif, Color.WHITE)
+        serif.textSize = 15f * dp
+        if (np.artist.isNotBlank()) leftText(canvas, np.artist, x, top + 33 * dp, width, serif, pastel)
+        drawBars(canvas, v, rect.right - pad - 8 * dp, rowCenter(g), 18 * dp)
+
+        if (np.durationMs > 0L) {
+            val at = if (np.isPlaying) np.positionMs + ((SystemClock.elapsedRealtime() - np.positionAtMs) * np.speed).toLong() else np.positionMs
+            val pos = at.coerceIn(0L, np.durationMs)
+            val y = top + 67 * dp
+            drawWave(canvas, rect.left + pad, rect.right - pad, y, pos.toFloat() / np.durationMs, np.isPlaying, v.glow, pastel)
+            plain.textSize = 12f * dp
+            val timeY = y + 19 * dp
+            leftText(canvas, trackTime(pos), rect.left + pad, timeY, 90 * dp, plain, pastel)
+            val left = "−" + trackTime(np.durationMs - pos)
+            leftText(canvas, left, rect.right - pad - plain.measureText(left) - 1f, timeY, 90 * dp, plain, pastel)
         }
 
         val by = buttonRowY(g)
         val cx = rect.centerX()
-        shape.color = withAlpha(Color.WHITE, contentAlpha)
-        skipGlyph(canvas, cx - BUTTON_GAP * dp, by, -1f)
-        skipGlyph(canvas, cx + BUTTON_GAP * dp, by, 1f)
-        if (v.np.isPlaying) {
-            canvas.drawRoundRect(cx - 7 * dp, by - 9 * dp, cx - 2.5f * dp, by + 9 * dp, 1.5f * dp, 1.5f * dp, shape)
-            canvas.drawRoundRect(cx + 2.5f * dp, by - 9 * dp, cx + 7 * dp, by + 9 * dp, 1.5f * dp, 1.5f * dp, shape)
+        for (dir in intArrayOf(-1, 1)) {
+            val bx = cx + dir * BUTTON_GAP * dp
+            shape.color = withAlpha(Color.WHITE, 0.10f * contentAlpha)
+            canvas.drawCircle(bx, by, 22 * dp, shape)
+            line.strokeWidth = 1 * dp
+            line.color = withAlpha(Color.WHITE, 0.22f * contentAlpha)
+            canvas.drawCircle(bx, by, 22 * dp, line)
+            shape.color = withAlpha(Color.WHITE, contentAlpha)
+            skipGlyph(canvas, bx, by, dir.toFloat())
+        }
+        soft.color = withAlpha(v.glow, 0.5f * contentAlpha)
+        canvas.drawCircle(cx, by, 27 * dp, soft)
+        shape.color = withAlpha(pastel, contentAlpha)
+        canvas.drawCircle(cx, by, 27 * dp, shape)
+        shape.color = withAlpha(mix(v.glow, Color.BLACK, 0.78f), contentAlpha)
+        if (np.isPlaying) {
+            canvas.drawRoundRect(cx - 7.5f * dp, by - 9 * dp, cx - 2.5f * dp, by + 9 * dp, 1.5f * dp, 1.5f * dp, shape)
+            canvas.drawRoundRect(cx + 2.5f * dp, by - 9 * dp, cx + 7.5f * dp, by + 9 * dp, 1.5f * dp, 1.5f * dp, shape)
         } else {
-            triangle(canvas, cx - 6 * dp, by, 14 * dp, 1f)
+            triangle(canvas, cx - 5.5f * dp, by, 16 * dp, 1f)
         }
     }
 
-    private fun buttonRowY(g: IslandGeometry) = g.top + g.compactHeight + 80 * dp
+    /** The played part is a travelling wave, like the Home player; it lies flat when paused. */
+    private fun drawWave(canvas: Canvas, start: Float, stop: Float, y: Float, fraction: Float, playing: Boolean, color: Int, marker: Int) {
+        val stroke = 4.5f * dp
+        val end = (start + (stop - start) * fraction).coerceIn(start + stroke / 2f, stop - stroke / 2f)
+        line.strokeWidth = stroke * 0.8f
+        line.color = withAlpha(color, 0.28f * contentAlpha)
+        canvas.drawLine(end, y, stop - stroke / 2f, y, line)
+        val amp = if (playing) 3.2f * dp else 0f
+        val length = 26 * dp
+        val phase = (SystemClock.uptimeMillis() % 1600L) / 1600f * length
+        path.rewind()
+        var x = start + stroke / 2f
+        fun waveY(at: Float) = y + amp * ((end - at) / (length / 2f)).coerceIn(0f, 1f) *
+            sin((at - start - phase) / length * 2f * Math.PI.toFloat())
+        path.moveTo(x, waveY(x))
+        while (x < end) {
+            x = (x + 2f).coerceAtMost(end)
+            path.lineTo(x, waveY(x))
+        }
+        line.strokeWidth = stroke
+        line.color = withAlpha(color, contentAlpha)
+        canvas.drawPath(path, line)
+        shape.color = withAlpha(marker, contentAlpha)
+        canvas.drawRoundRect(end - 2 * dp, y - 9 * dp, end + 2 * dp, y + 9 * dp, 2 * dp, 2 * dp, shape)
+    }
+
+    private fun trackTime(ms: Long): String {
+        val total = (ms / 1000L).coerceAtLeast(0L)
+        val h = total / 3600; val m = total % 3600 / 60; val sec = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
+        lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), t).toInt(),
+        lerp(Color.green(a).toFloat(), Color.green(b).toFloat(), t).toInt(),
+        lerp(Color.blue(a).toFloat(), Color.blue(b).toFloat(), t).toInt()
+    )
+
+    private fun buttonRowY(g: IslandGeometry) = g.top + g.compactHeight + 120 * dp
 
     private fun skipGlyph(canvas: Canvas, cx: Float, cy: Float, dir: Float) {
-        triangle(canvas, cx - dir * 8 * dp, cy, 9 * dp, dir)
+        triangle(canvas, cx - dir * 9 * dp, cy, 9 * dp, dir)
         triangle(canvas, cx, cy, 9 * dp, dir)
     }
 
@@ -470,7 +562,7 @@ class IslandView(context: Context) : View(context) {
     fun buttonAt(x: Float, y: Float): IslandButton {
         val g = geometry ?: return IslandButton.BODY
         val v = visual as? IslandVisual.Music ?: return IslandButton.BODY
-        if (!v.expanded || y < buttonRowY(g) - 22 * dp) return IslandButton.BODY
+        if (!v.expanded || y < buttonRowY(g) - 30 * dp) return IslandButton.BODY
         val dx = (x - target.centerX()) / dp
         return when {
             dx < -BUTTON_GAP * 1.6f || dx > BUTTON_GAP * 1.6f -> IslandButton.BODY
@@ -486,6 +578,8 @@ class IslandView(context: Context) : View(context) {
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     private companion object {
-        const val BUTTON_GAP = 64f
+        const val BUTTON_GAP = 72f
+        /** Album art on the open card, in dp. */
+        const val ART = 72f
     }
 }
