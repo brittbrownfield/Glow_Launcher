@@ -512,7 +512,7 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private fun onRingerPicked(to: Ringer) {
-        if (to == audio.ringer() || (to != Ringer.SILENT && audio.setRinger(to))) {
+        if (to == audio.ringer() || audio.setRinger(to)) {
             refreshMixer()
             return
         }
@@ -605,6 +605,7 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun doNotDisturb(): Boolean = when (notifications.currentInterruptionFilter) {
         NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> false
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY -> !IslandHost.silencedHere
         else -> true
     }
 

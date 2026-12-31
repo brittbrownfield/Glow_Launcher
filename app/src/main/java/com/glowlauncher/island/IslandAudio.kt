@@ -33,6 +33,7 @@ class IslandAudio(
     private val onDevice: (name: String, connected: Boolean, battery: Int?) -> Unit
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val prefs = context.getSharedPreferences("glow_island", Context.MODE_PRIVATE)
     private var deviceNames: Set<String> = emptySet()
     private var deviceJob: Job? = null
     private var batteryJob: Job? = null
@@ -46,6 +47,7 @@ class IslandAudio(
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.RINGER_MODE_CHANGED_ACTION) {
+                forgetEndedSilence()
                 onRinger()
                 return
             }
@@ -72,6 +74,8 @@ class IslandAudio(
     }
 
     fun start() {
+        IslandHost.silencedHere = prefs.getBoolean(SILENCED_HERE, false)
+        forgetEndedSilence()
         // Already-connected devices are where we begin, not news.
         deviceNames = currentNames()
         audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
@@ -183,17 +187,42 @@ class IslandAudio(
         else -> Ringer.RING
     }
 
-    /** Switches between ringing and vibrating; false if Android wouldn't have it. */
-    fun setRinger(to: Ringer): Boolean = runCatching {
-        audio.ringerMode = if (to == Ringer.VIBRATE) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
-    }.isSuccess
-
     /**
-     * Android's own slider, with its bell button. An app that asks for silent gets Do Not Disturb
-     * switched on instead, which would hold back alerts and the message light.
+     * Switches the ringer; false if Android wouldn't have it. When an app asks for silent, Android
+     * also turns on Do Not Disturb, and turns it off again on the way back to ring or vibrate. We
+     * remember that this one was ours, so alerts and the message light carry on.
      */
+    fun setRinger(to: Ringer): Boolean {
+        if (to == Ringer.SILENT) markSilence(true)
+        val done = runCatching {
+            if (to == Ringer.SILENT && audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
+                // Straight from vibrate, Android would say silent but keep buzzing.
+                audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+            }
+            audio.ringerMode = when (to) {
+                Ringer.RING -> AudioManager.RINGER_MODE_NORMAL
+                Ringer.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
+                Ringer.SILENT -> AudioManager.RINGER_MODE_SILENT
+            }
+        }.isSuccess && ringer() == to
+        forgetEndedSilence()
+        return done
+    }
+
+    private fun markSilence(ours: Boolean) {
+        if (IslandHost.silencedHere == ours) return
+        IslandHost.silencedHere = ours
+        prefs.edit().putBoolean(SILENCED_HERE, ours).apply()
+    }
+
+    /** However silent ended (our switch, Android's, a phone restart), it stops being ours. */
+    private fun forgetEndedSilence() {
+        if (ringer() != Ringer.SILENT) markSilence(false)
+    }
+
+    /** Android's own slider, for when it won't let us switch the ringer. */
     fun showSystemSlider() {
-        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
     }
 
     fun openSoundSettings() {
@@ -268,5 +297,6 @@ class IslandAudio(
 
     private companion object {
         const val SETTLE_MS = 2_500L
+        const val SILENCED_HERE = "silenced_here"
     }
 }

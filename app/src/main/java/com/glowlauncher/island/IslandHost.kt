@@ -13,6 +13,10 @@ enum class IslandPreview { MESSAGE, SCORE, CHARGING, MUSIC, VOLUME, BLUETOOTH, L
 
 /** Where the launcher and the island (which lives in the accessibility service) meet. */
 object IslandHost {
+    /** Silent was picked on the volume card, so the Do Not Disturb that came with it isn't a wish for no alerts. */
+    @Volatile
+    var silencedHere = false
+
     private val _scene = MutableStateFlow(IslandScene())
     val scene: StateFlow<IslandScene> = _scene.asStateFlow()
 

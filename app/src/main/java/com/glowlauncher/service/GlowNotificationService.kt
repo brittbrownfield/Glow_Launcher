@@ -95,7 +95,7 @@ class GlowNotificationService : NotificationListenerService() {
         if (ranking != null && ranking.getRanking(key, r)) {
             if (r.isAmbient || r.importance <= android.app.NotificationManager.IMPORTANCE_LOW) return
             // Do Not Disturb is holding this one back.
-            if (!r.matchesInterruptionFilter()) return
+            if (!r.matchesInterruptionFilter() && !com.glowlauncher.island.IslandHost.silencedHere) return
         }
         // Replying from the shade re-posts the chat with your own message last.
         val style = messagingStyle(notification)
