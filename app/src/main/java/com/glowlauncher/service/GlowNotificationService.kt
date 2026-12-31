@@ -158,7 +158,7 @@ class GlowNotificationService : NotificationListenerService() {
             val item = items[id]
             if (item != null && (item.isCaughtUp || item.isNoise)) continue
             counts[pkg] = (counts[pkg] ?: 0) + 1
-            waiting += WaitingAlert(pkg, sbn.notification?.let(::isMessage) == true, sbn.postTime)
+            waiting += WaitingAlert(pkg, sbn.notification?.let(::isMessage) == true, sbn.postTime, sbn.key.orEmpty())
         }
         _unreadCountsFlow.value = counts
         _waitingFlow.value = waiting

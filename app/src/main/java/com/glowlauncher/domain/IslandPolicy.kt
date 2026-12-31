@@ -42,6 +42,16 @@ object IslandPolicy {
         settings.notifications && packageName !in settings.mutedApps &&
             !scene.launcherVisible && !isInFront(scene, packageName)
 
+    /** Whether an unread message stays on the island once its card has closed. */
+    fun holdMessage(settings: IslandSettings, isMessage: Boolean, arrivedAtMs: Long, nowMs: Long): Boolean =
+        isMessage && settings.messageMinutes >= 0 &&
+            (settings.messageMinutes == 0 || nowMs - arrivedAtMs < settings.messageMinutes * 60_000L)
+
+    /** The part of the game, short enough to sit beside the camera: "4:12 - 3rd" becomes "3rd". */
+    fun gamePart(status: String): String = GAME_PART.find(status)?.value.orEmpty()
+
+    private val GAME_PART = Regex("Q\\d|\\d?OT|Half|\\d+(st|nd|rd|th)|\\d+'")
+
     /** The Home pill flashes scores itself. */
     fun showScore(settings: IslandSettings, scene: IslandScene): Boolean =
         settings.scores && !scene.homeVisible

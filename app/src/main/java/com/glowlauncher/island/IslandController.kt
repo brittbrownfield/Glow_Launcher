@@ -64,6 +64,20 @@ class IslandController(private val service: AccessibilityService) {
         val onTap: () -> Unit = {}
     )
 
+    /** A message whose card has closed but which hasn't been read. */
+    private class Held(
+        val visual: IslandVisual.Message,
+        val packageName: String,
+        /** On the clock that never jumps, [SystemClock.elapsedRealtime]. */
+        val arrivedAtMs: Long,
+        val open: () -> Unit,
+        /** A sample from Settings: gone after a few seconds, whatever is in front. */
+        val sample: Boolean = false
+    ) {
+        /** Seen among the phone's unread alerts, so its absence later means it was read. */
+        var wasWaiting = false
+    }
+
     private data class AppLook(val icon: Bitmap?, val glow: Int, val label: String)
 
     /** A fault in one alert shouldn't take the launcher and this service down with it. */
@@ -96,6 +110,10 @@ class IslandController(private val service: AccessibilityService) {
     private var current: Moment? = null
     private var currentShownAt = 0L
     private var momentJob: Job? = null
+
+    /** Unread messages by notification, newest last. */
+    private val held = LinkedHashMap<String, Held>()
+    private var heldJob: Job? = null
 
     private var music: NowPlayingState? = null
     private var pausedAt = 0L
@@ -146,6 +164,7 @@ class IslandController(private val service: AccessibilityService) {
         scope.launch {
             GlowNotificationService.waitingFlow.collect {
                 waiting = it
+                dropReadMessages()
                 it.forEach { alert -> look(alert.packageName) }
                 // The phone may be about to doze again: stay awake long enough to draw the light.
                 if (!interactive && settings.island.enabled && settings.island.aodLight) holdAwakeBriefly()
@@ -201,24 +220,93 @@ class IslandController(private val service: AccessibilityService) {
         if (!canPeek() || !IslandPolicy.showNotification(settings.island, scene, pkg)) return
         val look = look(pkg)
         val island = settings.island
-        push(
+        val visual = IslandVisual.Message(
+            title = alert.item.title,
+            body = if (island.showMessageText) alert.item.body else "New from ${alert.item.appLabel}",
+            icon = look.icon,
+            glow = IslandPolicy.alertColor(island, pkg, alert.isMessage, look.glow),
+            appLabel = look.label.ifEmpty { alert.item.appLabel }
+        )
+        val key = alert.item.notificationKey.orEmpty()
+        val open = {
+            held.remove(key)
+            render()
+            val opened = GlowNotificationService.openItemOrFallback(service, alert.item, ::launchPackage)
+            if (opened) GlowNotificationService.markCaughtUp(alert.item.id)
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (key.isNotEmpty() && IslandPolicy.holdMessage(island, alert.isMessage, now, now)) hold(key, Held(visual, pkg, now, open))
+        push(Moment(visual, 5_000L, { IslandPolicy.showNotification(settings.island, it, pkg) }, open))
+    }
+
+    // ---------- messages waiting to be read ----------
+
+    private fun hold(key: String, message: Held) {
+        // Back in as the newest.
+        held.remove(key)
+        held[key] = message
+        while (held.size > 9) held.remove(held.keys.first())
+        message.wasWaiting = waiting.any { it.key == key }
+    }
+
+    private fun dropReadMessages() {
+        val unread = waiting.mapTo(HashSet()) { it.key }
+        held.entries.removeAll { (key, message) ->
+            if (key in unread) message.wasWaiting = true
+            message.wasWaiting && key !in unread
+        }
+    }
+
+    /** The messages that may show right now, newest last. */
+    private fun heldNow(): List<Map.Entry<String, Held>> {
+        val now = SystemClock.elapsedRealtime()
+        held.entries.removeAll { (_, message) ->
+            if (message.sample) now - message.arrivedAtMs >= SAMPLE_MS
+            else !IslandPolicy.holdMessage(settings.island, true, message.arrivedAtMs, now)
+        }
+        return held.entries.filter { (_, message) ->
+            message.sample || IslandPolicy.showNotification(settings.island, scene, message.packageName)
+        }
+    }
+
+    private fun heldVisual(): IslandVisual? {
+        val showing = heldNow()
+        val newest = showing.lastOrNull()?.value ?: return null
+        watchHeld()
+        return newest.visual.copy(expanded = false, count = showing.size)
+    }
+
+    /** Looks again when the next one is due to go. */
+    private fun watchHeld() {
+        if (heldJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        val minutes = settings.island.messageMinutes
+        val due = held.values.mapNotNull {
+            when {
+                it.sample -> it.arrivedAtMs + SAMPLE_MS
+                minutes > 0 -> it.arrivedAtMs + minutes * 60_000L
+                else -> null
+            }
+        }.minOrNull() ?: return
+        heldJob = scope.launch { delay((due - now).coerceAtLeast(0L) + 100L); heldJob = null; render() }
+    }
+
+    /** Opens the waiting message's card again. */
+    private fun reopenHeld(): Boolean {
+        val message = heldNow().lastOrNull()?.value ?: return false
+        pushNow(
             Moment(
-                visual = IslandVisual.Message(
-                    title = alert.item.title,
-                    body = if (island.showMessageText) alert.item.body else "New from ${alert.item.appLabel}",
-                    icon = look.icon,
-                    glow = IslandPolicy.alertColor(island, pkg, alert.isMessage, look.glow),
-                    appLabel = look.label.ifEmpty { alert.item.appLabel }
-                ),
-                durationMs = 4_500L,
-                allowed = { IslandPolicy.showNotification(settings.island, it, pkg) },
-                onTap = {
-                    val opened = GlowNotificationService.openItemOrFallback(service, alert.item, ::launchPackage)
-                    if (opened) GlowNotificationService.markCaughtUp(alert.item.id)
-                }
+                message.visual, 6_000L,
+                { message.sample || IslandPolicy.showNotification(settings.island, it, message.packageName) },
+                message.open
             )
         )
+        return true
     }
+
+    /** True while the island itself is showing a waiting message, not something in front of it. */
+    private fun showingHeld(): Boolean =
+        current?.takeIf { it.allowed(scene) } == null && !musicExpanded && heldNow().isNotEmpty()
 
     private fun onPlugged() {
         val homeGlow = settings.chargingGlow
@@ -245,7 +333,7 @@ class IslandController(private val service: AccessibilityService) {
                         teamScore = game.teamScore,
                         opponent = game.opponentAbbreviation,
                         opponentScore = game.opponentScore,
-                        status = game.statusDetail,
+                        part = IslandPolicy.gamePart(game.statusDetail),
                         glow = teamColor(game.team.colorHex).toArgb()
                     ),
                     durationMs = 7_000L,
@@ -358,7 +446,7 @@ class IslandController(private val service: AccessibilityService) {
             IslandPreview.SCORE -> {
                 val team = settings.favoriteTeams.firstOrNull()
                 IslandVisual.Score(
-                    team?.abbreviation?.ifEmpty { null } ?: "HOME", "21", "AWAY", "17", "Q3 4:12",
+                    team?.abbreviation?.ifEmpty { null } ?: "HOME", "21", "PHI", "17", "Q3",
                     teamColor(team?.colorHex ?: "2563EB").toArgb()
                 )
             }
@@ -372,7 +460,14 @@ class IslandController(private val service: AccessibilityService) {
             IslandPreview.LIGHT -> light(island.messageColorArgb)
         }
         clearMoments()
-        push(Moment(visual, 4_500L, { true }, onTap = { if (kind == IslandPreview.MUSIC && music != null) expandMusic() }))
+        held.remove(SAMPLE)
+        if (visual is IslandVisual.Message && island.messageMinutes >= 0) {
+            hold(SAMPLE, Held(visual, "", SystemClock.elapsedRealtime(), { held.remove(SAMPLE); render() }, sample = true))
+        }
+        push(Moment(visual, 4_500L, { true }, onTap = {
+            if (kind == IslandPreview.MUSIC && music != null) expandMusic()
+            if (held.remove(SAMPLE) != null) render()
+        }))
     }
 
     // ---------- queue ----------
@@ -474,6 +569,10 @@ class IslandController(private val service: AccessibilityService) {
             moment.onTap()
             return
         }
+        if (showingHeld()) {
+            reopenHeld()
+            return
+        }
         val np = music ?: return
         if (!musicExpanded) {
             expandMusic()
@@ -549,8 +648,10 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun onSwipeUp() {
         when {
+            // A message card tucks into the island first; the next swipe puts the message away.
             current != null -> next()
             musicExpanded -> { musicExpanded = false; render() }
+            showingHeld() -> { heldNow().map { it.key }.forEach(held::remove); render() }
             else -> { musicDismissed = music?.title; render() }
         }
     }
@@ -558,6 +659,7 @@ class IslandController(private val service: AccessibilityService) {
     private fun onSwipeDown() {
         if (current?.visual is IslandVisual.Mixer) return
         if (current?.visual is IslandVisual.Volume) openMixer()
+        else if (showingHeld()) reopenHeld()
         else if (current == null && music != null && !musicExpanded) expandMusic()
         else GlowAccessibilityService.expandNotificationShade()
     }
@@ -597,6 +699,8 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun activeVisual(island: IslandSettings): IslandVisual? {
         current?.takeIf { it.allowed(scene) }?.let { return it.visual }
+        // An unread message waits in front of the music pill, but not in front of an open player.
+        if (!musicExpanded) heldVisual()?.let { return it }
 
         val np = music ?: return null
         val lingering = np.isPlaying || musicExpanded || SystemClock.elapsedRealtime() - pausedAt < PAUSED_LINGER_MS
@@ -682,6 +786,8 @@ class IslandController(private val service: AccessibilityService) {
     }
 
     private companion object {
+        const val SAMPLE = "sample"
+        const val SAMPLE_MS = 14_000L
         const val PAUSED_LINGER_MS = 8_000L
         val VOLUME_GLOW = 0xFF38BDF8.toInt()
         val BLUETOOTH_GLOW = 0xFF60A5FA.toInt()

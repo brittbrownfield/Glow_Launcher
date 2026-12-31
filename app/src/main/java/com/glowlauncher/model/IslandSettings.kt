@@ -21,6 +21,8 @@ data class IslandSettings(
     val notifications: Boolean = true,
     /** Show what a message says, or only who it's from. */
     val showMessageText: Boolean = true,
+    /** Minutes an unread message stays on the island after its card closes: 0 until read, -1 not at all. */
+    val messageMinutes: Int = 0,
     val scores: Boolean = true,
     val volume: Boolean = true,
     /** Take over the volume buttons so Android's own slider doesn't show as well. */
@@ -56,7 +58,9 @@ data class IslandSettings(
 data class WaitingAlert(
     val packageName: String,
     val isMessage: Boolean,
-    val postedAtMs: Long
+    val postedAtMs: Long,
+    /** Which notification it is; a chat keeps its key as new messages arrive. */
+    val key: String = ""
 )
 
 /** A notification that just arrived and is worth a peek. */

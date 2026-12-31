@@ -84,6 +84,25 @@ class IslandPolicyTest {
     }
 
     @Test
+    fun messageStaysForAsLongAsChosen() {
+        val hour = 3_600_000L
+        assertTrue(IslandPolicy.holdMessage(on, true, 0, hour))
+        assertFalse(IslandPolicy.holdMessage(on, false, 0, 1))
+        assertTrue(IslandPolicy.holdMessage(on.copy(messageMinutes = 5), true, 0, 4 * 60_000L))
+        assertFalse(IslandPolicy.holdMessage(on.copy(messageMinutes = 5), true, 0, 5 * 60_000L))
+        assertFalse(IslandPolicy.holdMessage(on.copy(messageMinutes = -1), true, 0, 1))
+    }
+
+    @Test
+    fun gamePartFitsBesideTheCamera() {
+        assertEquals("3rd", IslandPolicy.gamePart("4:12 - 3rd"))
+        assertEquals("5th", IslandPolicy.gamePart("Top 5th"))
+        assertEquals("Half", IslandPolicy.gamePart("Halftime"))
+        assertEquals("OT", IslandPolicy.gamePart("2:01 - OT"))
+        assertEquals("", IslandPolicy.gamePart("In Progress"))
+    }
+
+    @Test
     fun scoreWatcherReportsOnlyNewPoints() {
         val watcher = ScoreWatcher()
         assertTrue(watcher.update(listOf(game("7")), 0).isEmpty())

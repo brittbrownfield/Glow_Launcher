@@ -70,6 +70,8 @@ class IslandView(context: Context) : View(context) {
     private val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); textSize = 14f * dp }
     private var body: StaticLayout? = null
     private var bodyFor = ""
+    private var slideFor = ""
+    private var slideFrom = 0L
     private val tint = Paint()
     private var tintFor = 0
     private var tintBottom = -1f
@@ -144,6 +146,7 @@ class IslandView(context: Context) : View(context) {
             contentAlpha = 0f
         }
         visual = next
+        if (!sameKind) slideFor = ""
         if (next !is IslandVisual.Volume) shownLevel = -1f
         if (next !is IslandVisual.Mixer) {
             sliderLevels.fill(-1f)
@@ -273,8 +276,8 @@ class IslandView(context: Context) : View(context) {
                 bold.textSize = 13f * dp
                 place(g, cam + 2 * max(h, bold.measureText("${v.percent}%") + 20 * dp), h, out)
             }
-            is IslandVisual.Score -> place(g, g.maxWidth, h + (SCORE_ROW + 22) * dp, out)
-            is IslandVisual.Message -> place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
+            is IslandVisual.Score -> placeWide(g, out)
+            is IslandVisual.Message -> if (!v.expanded) placeWide(g, out) else place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + (DEVICE_ROW + 22) * dp, out)
             is IslandVisual.Volume -> placeWide(g, out)
             is IslandVisual.Mixer -> place(g, g.maxWidth, h + (v.levels.size * SLIDER_PITCH + 18f) * dp, out)
@@ -342,7 +345,7 @@ class IslandView(context: Context) : View(context) {
         when (v) {
             is IslandVisual.Charging -> drawCharging(canvas, v, g)
             is IslandVisual.Score -> drawScore(canvas, v, g)
-            is IslandVisual.Message -> drawMessage(canvas, v, g)
+            is IslandVisual.Message -> if (v.expanded) drawMessage(canvas, v, g) else drawMiniMessage(canvas, v, g)
             is IslandVisual.Device -> drawDevice(canvas, v, g)
             is IslandVisual.Volume -> drawVolume(canvas, v, g)
             is IslandVisual.Mixer -> drawMixer(canvas, v, g)
@@ -448,30 +451,78 @@ class IslandView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy, radius, soft)
     }
 
+    /** Both scores to the left of the camera, and the part of the game to its right. */
     private fun drawScore(canvas: Canvas, v: IslandVisual.Score, g: IslandGeometry) {
-        val ink = GlowTokens.Ink.toArgb()
-        drawHeader(canvas, g, "${v.team} scored", v.status)
-        val row = cardRow(canvas, g, SCORE_ROW * dp)
-        val cy = row.centerY()
-        val mid = row.centerX()
-        // Their side of the row is lit in the team's color.
-        glass.alpha = (255 * contentAlpha).toInt()
-        glass.shader = LinearGradient(row.left, 0f, mid, 0f, withAlpha(v.glow, 0.45f), withAlpha(v.glow, 0f), Shader.TileMode.CLAMP)
-        canvas.save()
-        canvas.clipRect(row.left, row.top, mid, row.bottom)
-        canvas.drawRoundRect(row, 16 * dp, 16 * dp, glass)
-        canvas.restore()
+        val cy = rowCenter(g)
+        val ours = "${v.team} ${v.teamScore}"
+        val theirs = "${v.opponentScore} ${v.opponent}"
+        val start = rect.left + 14 * dp
+        val room = g.camera.left - 5 * dp - start
+        val gap = 9 * dp
+        bold.textSize = 13.5f * dp
+        val wide = bold.measureText(ours) + bold.measureText(theirs) + gap
+        if (wide > room) bold.textSize = max(9f * dp, bold.textSize * room / wide)
+        val left = start + max(0f, room - bold.measureText(ours) - bold.measureText(theirs) - gap) / 2f
+        leftText(canvas, ours, left, cy, room, bold, Color.WHITE)
+        leftText(canvas, theirs, left + bold.measureText(ours) + gap, cy, room, bold, 0xA6FFFFFF.toInt())
+        val side = (g.camera.right + rect.right) / 2f - 1.5f * dp
+        if (v.part.isNotEmpty()) {
+            bold.textSize = (if (v.part.length > 3) 9f else 10.5f) * dp
+            centeredText(canvas, v.part, side, cy, bold, mix(v.glow, Color.WHITE, 0.6f))
+        } else {
+            shape.color = withAlpha(mix(v.glow, Color.WHITE, 0.3f), contentAlpha)
+            canvas.drawCircle(side, cy, 4 * dp, shape)
+        }
+    }
 
-        val room = mid - row.left - 82 * dp
-        bold.textSize = 17f * dp
-        leftText(canvas, v.team, row.left + 18 * dp, cy, room, bold, ink)
-        val away = min(room, bold.measureText(v.opponent) + 1f)
-        leftText(canvas, v.opponent, row.right - 18 * dp - away, cy, away, bold, withAlpha(ink, 0.6f))
-        bold.textSize = 30f * dp
-        centeredText(canvas, v.teamScore, mid - 38 * dp, cy, bold, ink)
-        centeredText(canvas, v.opponentScore, mid + 38 * dp, cy, bold, withAlpha(ink, 0.6f))
-        shape.color = withAlpha(ink, 0.35f * contentAlpha)
-        canvas.drawRoundRect(mid - 4 * dp, cy - 1 * dp, mid + 4 * dp, cy + 1 * dp, 1 * dp, 1 * dp, shape)
+    /** An unread message on the black island. Long ones slide past once, then rest at the start. */
+    private fun drawMiniMessage(canvas: Canvas, v: IslandVisual.Message, g: IslandGeometry) {
+        val cy = rowCenter(g)
+        val size = min(28 * dp, g.compactHeight - 12 * dp)
+        val left = rect.left + 8 * dp
+        if (v.icon != null) drawBitmap(canvas, v.icon, RectF(left, cy - size / 2f, left + size, cy + size / 2f), size / 2f)
+        else {
+            shape.color = withAlpha(v.glow, contentAlpha)
+            canvas.drawCircle(left + size / 2f, cy, size / 2f, shape)
+            bold.textSize = 13f * dp
+            centeredText(canvas, v.title.take(1).uppercase(), left + size / 2f, cy, bold, Color.WHITE)
+        }
+
+        val start = left + size + 6 * dp
+        val stop = g.camera.left - 3 * dp
+        if (stop - start > 20 * dp) {
+            val body = v.body.replace('\n', ' ').take(140)
+            bold.textSize = 12.5f * dp
+            plain.textSize = 12.5f * dp
+            val name = v.title + if (body.isEmpty()) "" else "  "
+            val length = bold.measureText(name) + plain.measureText(body)
+            if (slideFor != v.title + body) {
+                slideFor = v.title + body
+                slideFrom = SystemClock.uptimeMillis() + 1_400L
+            }
+            val travelled = (SystemClock.uptimeMillis() - slideFrom).coerceAtLeast(0L) / 1000f * 42 * dp
+            val sliding = length > stop - start && travelled < length
+            if (sliding) {
+                canvas.save()
+                canvas.clipRect(start, rect.top, stop, rect.bottom)
+                leftText(canvas, name, start - travelled, cy, length, bold, Color.WHITE)
+                leftText(canvas, body, start - travelled + bold.measureText(name), cy, length, plain, 0xCCFFFFFF.toInt())
+                canvas.restore()
+                postInvalidateOnAnimation()
+            } else {
+                leftText(canvas, name.trimEnd(), start, cy, stop - start, bold, Color.WHITE)
+                val after = start + bold.measureText(name)
+                if (stop - after > 24 * dp) leftText(canvas, body, after, cy, stop - after, plain, 0xCCFFFFFF.toInt())
+            }
+        }
+
+        val side = (g.camera.right + rect.right) / 2f - 1.5f * dp
+        shape.color = withAlpha(v.glow, contentAlpha)
+        if (v.count > 1) {
+            canvas.drawCircle(side, cy, 8.5f * dp, shape)
+            bold.textSize = 11f * dp
+            centeredText(canvas, "${v.count}", side, cy, bold, Color.WHITE)
+        } else canvas.drawCircle(side, cy, 4 * dp, shape)
     }
 
     /** What a message says, wrapped to two lines at most. */
@@ -1056,7 +1107,6 @@ class IslandView(context: Context) : View(context) {
         const val CARD_HEIGHT = 44f
         const val CARD_INSET = 14f
         /** Rows on the alert cards. */
-        const val SCORE_ROW = 66f
         const val DEVICE_ROW = 64f
         const val MESSAGE_TEXT_LEFT = 66f
         /** Where a slider's track starts and stops, from the card's edges. */

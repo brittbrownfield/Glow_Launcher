@@ -180,6 +180,10 @@ private fun ShowsPage(island: IslandSettings, update: ((IslandSettings) -> Islan
             checked = island.showMessageText,
             onCheckedChange = { on -> update { it.copy(showMessageText = on) } }
         )
+        ChoiceRow(
+            "Keep unread messages on the island",
+            listOf(-1 to "Off", 1 to "1 min", 5 to "5 min", 0 to "Until read"), island.messageMinutes
+        ) { v -> update { it.copy(messageMinutes = v) } }
     }
     ToggleRow(
         title = "Score flashes",

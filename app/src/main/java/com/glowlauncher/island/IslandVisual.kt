@@ -16,18 +16,20 @@ sealed interface IslandVisual {
     }
     data class Charging(val percent: Int, override val glow: Int) : IslandVisual
     data class Message(
-        val title: String, val body: String, val icon: Bitmap?, override val glow: Int, val appLabel: String = ""
+        val title: String, val body: String, val icon: Bitmap?, override val glow: Int, val appLabel: String = "",
+        /** The full card, or one line on the black island while it waits to be read. */
+        val expanded: Boolean = true,
+        /** How many are waiting. */
+        val count: Int = 1
     ) : IslandVisual {
-        override val isCard: Boolean get() = true
+        override val isCard: Boolean get() = expanded
     }
 
     data class Score(
         val team: String, val teamScore: String, val opponent: String, val opponentScore: String,
-        /** Where the game stands, e.g. "Q3 4:12". */
-        val status: String, override val glow: Int
-    ) : IslandVisual {
-        override val isCard: Boolean get() = true
-    }
+        /** The part of the game, e.g. "3rd"; may be empty. */
+        val part: String, override val glow: Int
+    ) : IslandVisual
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual
 
