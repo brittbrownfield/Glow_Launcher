@@ -15,6 +15,8 @@ import kotlin.math.sqrt
 object DarkIcon {
     /** How many pixels wide a blended edge can be, each way. */
     private const val EDGE = 2
+    /** This many loose details in one closed-in area make it a face or a drawing, not a hole in a logo. */
+    private const val DRAWING_DETAILS = 8
 
     /** Null when there's no logo to lift, like a photo or a busy pattern. The result is see-through around the logo. */
     fun lift(flat: IntArray, size: Int, background: IntArray? = null, foreground: IntArray? = null): IntArray? {
@@ -30,6 +32,7 @@ object DarkIcon {
             withAlpha(p, (p ushr 24) * ramp(distance(p, background[i]), 18f, 60f))
         }
         softenEdges(logo, foreground, background, size)
+        keepDrawings(logo, background, size)
         return recolor(logo, background, size)
     }
 
@@ -40,6 +43,7 @@ object DarkIcon {
             withAlpha(p, (p ushr 24) * ramp(distance(p, behind[i]), 18f, 60f))
         }
         softenEdges(logo, flat, behind, size)
+        keepDrawings(logo, behind, size)
         return recolor(logo, behind, size)
     }
 
@@ -64,6 +68,71 @@ object DarkIcon {
             val a = far[i] / far[best]
             val blend = mix(background[i], picture[best], a)
             if (distance(blend, picture[i]) < 24f) logo[i] = withAlpha(picture[best], 255f * a)
+        }
+    }
+
+    /**
+     * A white face on a white background would be cut out with it, leaving eyes and a mouth on black. When a closed-in
+     * light area is full of loose details, such areas get their color back.
+     */
+    private fun keepDrawings(logo: IntArray, background: IntArray, size: Int) {
+        val behind = background.average()
+        if (!isNeutral(behind) || light(behind) < 0.75f) return
+        val r = size / 2f
+        fun inCircle(i: Int): Boolean {
+            val dx = i % size + 0.5f - r
+            val dy = i / size + 0.5f - r
+            return dx * dx + dy * dy < (r - 1f) * (r - 1f)
+        }
+        val solid = BooleanArray(logo.size) { logo[it] ushr 24 >= 128 }
+        val part = IntArray(logo.size) { if (inCircle(it)) 0 else -1 }
+        val queue = IntArray(logo.size)
+        val closed = HashSet<Int>()
+        val details = HashMap<Int, Int>()
+        val areas = HashMap<Int, Int>()
+        var id = 0
+        // Spread through each empty area, then each piece of logo, noting which single area a piece is loose in.
+        for (wantSolid in listOf(false, true)) for (start in logo.indices) {
+            if (part[start] != 0 || solid[start] != wantSolid) continue
+            id++
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            part[start] = id
+            var touchesRim = false
+            var neighbor = 0
+            var neighbors = 0
+            while (head < tail) {
+                val i = queue[head++]
+                for (step in intArrayOf(-1, 1, -size, size)) {
+                    val j = i + step
+                    if (j !in logo.indices || part[j] == -1) {
+                        touchesRim = true
+                    } else if (solid[j] == wantSolid) {
+                        if (part[j] == 0) { part[j] = id; queue[tail++] = j }
+                    } else if (wantSolid && part[j] != neighbor) {
+                        neighbor = part[j]
+                        neighbors++
+                    }
+                }
+            }
+            if (!wantSolid) {
+                areas[id] = tail
+                if (!touchesRim) closed += id
+            } else if (!touchesRim && neighbors == 1 && neighbor in closed && tail >= 3) {
+                details[neighbor] = (details[neighbor] ?: 0) + 1
+            }
+        }
+        val found = details.any { (area, count) -> count >= DRAWING_DETAILS && areas.getValue(area) > logo.size * 0.03f }
+        if (!found) return
+        val filled = BooleanArray(logo.size) { part[it] in closed }
+        for (i in logo.indices) {
+            val alpha = logo[i] ushr 24
+            // The logo's soft edges facing a filled area blend into it rather than into black.
+            val facesFill = !filled[i] && solid[i] && alpha < 255 && (1..EDGE).any { d ->
+                intArrayOf(-d, d, -d * size, d * size).any { filled.getOrElse(i + it) { false } }
+            }
+            if (filled[i] || facesFill) logo[i] = mix(background[i], logo[i], alpha / 255f)
         }
     }
 

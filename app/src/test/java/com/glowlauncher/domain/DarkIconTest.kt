@@ -67,6 +67,22 @@ class DarkIconTest {
         assertEquals(0, px[mid] ushr 24)
     }
 
+    /** A red ring with [dots] red dots inside it, on white. */
+    private fun ring(dots: Int) = DarkIcon.lift(paint { x, y ->
+        val d = (x - 48) * (x - 48) + (y - 48) * (y - 48)
+        val dot = y in 46..49 && (x - 24) % 6 in 0..2 && x >= 24 && (x - 24) / 6 < dots
+        if (d in 900..1300 || dot) red else white
+    }, n)!!
+
+    @Test
+    fun aFaceKeepsItsWhiteButAHoleInALogoDoesNot() {
+        val above = 30 * n + 48
+        assertEquals(white, ring(8)[above])
+        assertEquals("outside stays black", 0, ring(8)[edge] ushr 24)
+        assertEquals(0, ring(1)[above] ushr 24)
+        assertEquals("a few letters in a badge", 0, ring(5)[above] ushr 24)
+    }
+
     @Test
     fun picturesWithoutALogoAreLeftAlone() {
         assertNull(DarkIcon.lift(paint { x, y -> (0xFF shl 24) or ((x * 37 xor y * 91) * 7919 and 0xFFFFFF) }, n))
