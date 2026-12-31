@@ -115,6 +115,14 @@ class IslandController(private val service: AccessibilityService) {
     private val held = LinkedHashMap<String, Held>()
     private var heldJob: Job? = null
 
+    /** Games swiped away, by [IslandPolicy.scoreKey], so the next score brings one back. */
+    private val hiddenGames = mutableSetOf<String>()
+    private var latestGame: String? = null
+    private var sampleScore: IslandVisual.Score? = null
+    private var sampleJob: Job? = null
+    private var scoreJob: Job? = null
+    private var lastScoreRefresh = 0L
+
     private var music: NowPlayingState? = null
     private var pausedAt = 0L
     private var musicExpanded = false
@@ -136,6 +144,7 @@ class IslandController(private val service: AccessibilityService) {
                     clearMoments()
                     musicExpanded = false
                 }
+                Intent.ACTION_USER_PRESENT -> restartScores()
                 Intent.ACTION_TIME_TICK -> shiftStep++
                 Intent.ACTION_POWER_CONNECTED -> onPlugged()
             }
@@ -172,7 +181,7 @@ class IslandController(private val service: AccessibilityService) {
             }
         }
         scope.launch { EspnScores.gamesFlow.collect(::onGames) }
-        scope.launch { pollScores() }
+        restartScores()
         audio.start()
     }
 
@@ -324,24 +333,53 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun onGames(games: List<TeamGame>) {
         val scored = scores.update(games, System.currentTimeMillis())
-        if (!canPeek() || !IslandPolicy.showScore(settings.island, scene)) return
-        scored.forEach { game ->
-            push(
-                Moment(
-                    visual = IslandVisual.Score(
-                        team = game.team.abbreviation.ifEmpty { game.team.name },
-                        teamScore = game.teamScore,
-                        opponent = game.opponentAbbreviation,
-                        opponentScore = game.opponentScore,
-                        status = game.statusDetail,
-                        glow = teamColor(game.team.colorHex).toArgb()
-                    ),
-                    durationMs = 7_000L,
-                    allowed = { IslandPolicy.showScore(settings.island, it) },
-                    onTap = { openUrl(game.linkUrl.ifEmpty { "https://www.espn.com/" }) }
-                )
-            )
+        scored.lastOrNull()?.let { latestGame = it.eventId }
+        if (canPeek() && IslandPolicy.showScore(settings.island, scene)) scored.forEach { game ->
+            push(Moment(scoreVisual(game, expanded = true), 7_000L, { IslandPolicy.showScore(settings.island, it) }, { openGame(game) }))
         }
+        render()
+    }
+
+    private fun scoreVisual(game: TeamGame, expanded: Boolean) = IslandVisual.Score(
+        team = game.team.abbreviation.ifEmpty { game.team.name },
+        teamScore = game.teamScore,
+        opponent = game.opponentAbbreviation,
+        opponentScore = game.opponentScore,
+        status = if (expanded) game.statusDetail else "",
+        glow = teamColor(game.team.colorHex).toArgb(),
+        expanded = expanded
+    )
+
+    private fun openGame(game: TeamGame) = openUrl(game.linkUrl.ifEmpty { "https://www.espn.com/" })
+
+    private fun liveGame(): TeamGame? =
+        IslandPolicy.liveGame(settings.island, scene, EspnScores.gamesFlow.value, hiddenGames, latestGame)
+
+    /** True while the slim score is what's on the island. */
+    private fun showingScore(): Boolean = current?.takeIf { it.allowed(scene) } == null && !musicExpanded &&
+        !showingHeld() && (sampleScore != null || liveGame() != null)
+
+    /** Opens the slim score up to see the clock; another tap goes to the game. */
+    private fun openScore() {
+        val sample = sampleScore
+        if (sample != null) {
+            pushNow(Moment(sample, 5_000L, { true }))
+            return
+        }
+        val game = liveGame() ?: return
+        pushNow(Moment(scoreVisual(game, expanded = true), 6_000L, { IslandPolicy.showScore(settings.island, it) }, { openGame(game) }))
+    }
+
+    private fun hideScore() {
+        if (sampleScore != null) sampleScore = null
+        else liveGame()?.let { hiddenGames += IslandPolicy.scoreKey(it) }
+        render()
+    }
+
+    /** Checks scores now instead of at the next half minute: after an unlock they may be old. */
+    private fun restartScores() {
+        scoreJob?.cancel()
+        scoreJob = scope.launch { pollScores() }
     }
 
     /**
@@ -349,15 +387,14 @@ class IslandController(private val service: AccessibilityService) {
      * minute during a favorite team's game and otherwise just often enough to know when one starts.
      */
     private suspend fun pollScores() {
-        var lastRefresh = 0L
         while (true) {
             val island = settings.island
             if (island.enabled && island.scores && settings.favoriteTeams.isNotEmpty() && interactive && !locked) {
                 val gap = if (IslandPolicy.shouldPollScores(EspnScores.gamesFlow.value, System.currentTimeMillis())) 60_000L
                 else 45 * 60_000L
                 val now = SystemClock.elapsedRealtime()
-                if (!scene.launcherVisible && (lastRefresh == 0L || now - lastRefresh >= gap)) {
-                    lastRefresh = now
+                if (!scene.launcherVisible && (lastScoreRefresh == 0L || now - lastScoreRefresh >= gap)) {
+                    lastScoreRefresh = now
                     runCatching { EspnScores.refresh(settings.favoriteTeams) }
                 }
                 onGames(EspnScores.gamesFlow.value)
@@ -461,6 +498,9 @@ class IslandController(private val service: AccessibilityService) {
         }
         clearMoments()
         held.remove(SAMPLE)
+        sampleJob?.cancel()
+        sampleScore = (visual as? IslandVisual.Score)?.takeIf { island.liveScore }
+        if (sampleScore != null) sampleJob = scope.launch { delay(SAMPLE_MS); sampleScore = null; render() }
         if (visual is IslandVisual.Message && island.messageMinutes >= 0) {
             hold(SAMPLE, Held(visual, "", SystemClock.elapsedRealtime(), { held.remove(SAMPLE); render() }, sample = true))
         }
@@ -573,6 +613,10 @@ class IslandController(private val service: AccessibilityService) {
             reopenHeld()
             return
         }
+        if (showingScore()) {
+            openScore()
+            return
+        }
         val np = music ?: return
         if (!musicExpanded) {
             expandMusic()
@@ -651,6 +695,7 @@ class IslandController(private val service: AccessibilityService) {
             // A message card tucks into the island first; the next swipe puts the message away.
             current != null -> next()
             musicExpanded -> { musicExpanded = false; render() }
+            showingScore() -> hideScore()
             showingHeld() -> { heldNow().map { it.key }.forEach(held::remove); render() }
             else -> { musicDismissed = music?.title; render() }
         }
@@ -660,6 +705,7 @@ class IslandController(private val service: AccessibilityService) {
         if (current?.visual is IslandVisual.Mixer) return
         if (current?.visual is IslandVisual.Volume) openMixer()
         else if (showingHeld()) reopenHeld()
+        else if (showingScore()) openScore()
         else if (current == null && music != null && !musicExpanded) expandMusic()
         else GlowAccessibilityService.expandNotificationShade()
     }
@@ -701,8 +747,12 @@ class IslandController(private val service: AccessibilityService) {
 
     private fun activeVisual(island: IslandSettings): IslandVisual? {
         current?.takeIf { it.allowed(scene) }?.let { return it.visual }
-        // An unread message waits in front of the music pill, but not in front of an open player.
-        if (!musicExpanded) heldVisual()?.let { return it }
+        // Unread messages, then a live game, sit in front of the music pill, but not in front of an open player.
+        if (!musicExpanded) {
+            heldVisual()?.let { return it }
+            sampleScore?.let { return it.copy(expanded = false, status = "") }
+            liveGame()?.let { return scoreVisual(it, expanded = false) }
+        }
 
         val np = music ?: return null
         val lingering = np.isPlaying || musicExpanded || SystemClock.elapsedRealtime() - pausedAt < PAUSED_LINGER_MS

@@ -94,6 +94,20 @@ class IslandPolicyTest {
     }
 
     @Test
+    fun liveGameStaysUntilItEndsOrIsSwipedAway() {
+        val dal = game("7")
+        val nyg = game("3").copy(eventId = "2")
+        assertEquals(dal, IslandPolicy.liveGame(on, browsing, listOf(dal, nyg), emptySet(), null))
+        assertEquals(nyg, IslandPolicy.liveGame(on, browsing, listOf(dal, nyg), emptySet(), "2"))
+        assertNull(IslandPolicy.liveGame(on, home, listOf(dal), emptySet(), null))
+        assertNull(IslandPolicy.liveGame(on.copy(liveScore = false), browsing, listOf(dal), emptySet(), null))
+        assertNull(IslandPolicy.liveGame(on, browsing, listOf(dal.copy(state = GameState.FINAL)), emptySet(), null))
+        val swiped = setOf(IslandPolicy.scoreKey(dal))
+        assertNull(IslandPolicy.liveGame(on, browsing, listOf(dal), swiped, null))
+        assertEquals("14", IslandPolicy.liveGame(on, browsing, listOf(game("14")), swiped, null)?.teamScore)
+    }
+
+    @Test
     fun scoreWatcherReportsOnlyNewPoints() {
         val watcher = ScoreWatcher()
         assertTrue(watcher.update(listOf(game("7")), 0).isEmpty())

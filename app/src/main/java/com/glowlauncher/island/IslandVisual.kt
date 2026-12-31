@@ -28,7 +28,9 @@ sealed interface IslandVisual {
     data class Score(
         val team: String, val teamScore: String, val opponent: String, val opponentScore: String,
         /** Where the game stands, e.g. "4:12 - 3rd"; may be empty. */
-        val status: String, override val glow: Int
+        val status: String, override val glow: Int,
+        /** Opened up because someone scored, or the slim one that stays up during the game. */
+        val expanded: Boolean = true
     ) : IslandVisual
 
     data class Volume(val stream: VolumeStream, val percent: Int, override val glow: Int) : IslandVisual

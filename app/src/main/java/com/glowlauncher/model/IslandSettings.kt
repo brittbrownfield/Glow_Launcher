@@ -24,6 +24,8 @@ data class IslandSettings(
     /** Minutes an unread message stays on the island after its card closes: 0 until read, -1 not at all. */
     val messageMinutes: Int = 0,
     val scores: Boolean = true,
+    /** Keep a small score on the island for as long as a favorite team is playing. */
+    val liveScore: Boolean = true,
     val volume: Boolean = true,
     /** Take over the volume buttons so Android's own slider doesn't show as well. */
     val replaceVolumeSlider: Boolean = false,

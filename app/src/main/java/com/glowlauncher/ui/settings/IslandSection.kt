@@ -191,6 +191,14 @@ private fun ShowsPage(island: IslandSettings, update: ((IslandSettings) -> Islan
         checked = island.scores,
         onCheckedChange = { on -> update { it.copy(scores = on) } }
     )
+    if (island.scores) {
+        ToggleRow(
+            title = "Live score during games",
+            subtitle = "A small score stays on the island while your team plays. Swipe it up to hide it until the next score",
+            checked = island.liveScore,
+            onCheckedChange = { on -> update { it.copy(liveScore = on) } }
+        )
+    }
 }
 
 @Composable

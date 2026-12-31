@@ -112,7 +112,8 @@ class IslandView(context: Context) : View(context) {
         if (next == null && isClosing) return
         isClosing = next == null
         val sameKind = !reopening && previous != null && next != null &&
-            previous::class == next::class && previous.isCard == next.isCard
+            previous::class == next::class && previous.isCard == next.isCard &&
+            (previous as? IslandVisual.Score)?.expanded == (next as? IslandVisual.Score)?.expanded
         geometry = geo
 
         if (next is IslandVisual.Light) {
@@ -232,7 +233,7 @@ class IslandView(context: Context) : View(context) {
     private fun playGlow(next: IslandVisual) {
         glowAnimator?.cancel()
         val steps = when (next) {
-            is IslandVisual.Score -> floatArrayOf(glowLevel, 1.3f, 0.5f, 1.3f, 0.5f, 1.2f, 0.9f)
+            is IslandVisual.Score -> if (!next.expanded) floatArrayOf(glowLevel, 0.4f) else floatArrayOf(glowLevel, 1.3f, 0.5f, 1.3f, 0.5f, 1.2f, 0.9f)
             is IslandVisual.Message, is IslandVisual.Device -> floatArrayOf(glowLevel, 1.2f, 0.85f)
             is IslandVisual.Volume -> floatArrayOf(glowLevel, 0.5f)
             is IslandVisual.Mixer -> floatArrayOf(glowLevel, 0.9f)
@@ -244,7 +245,7 @@ class IslandView(context: Context) : View(context) {
         }
         glowAnimator = ValueAnimator.ofFloat(*steps).apply {
             duration = when (next) {
-                is IslandVisual.Score -> 2_600L
+                is IslandVisual.Score -> if (next.expanded) 2_600L else 500L
                 is IslandVisual.Message, is IslandVisual.Device, is IslandVisual.Charging -> 1_300L
                 else -> 400L
             }
@@ -276,7 +277,10 @@ class IslandView(context: Context) : View(context) {
                 bold.textSize = 13f * dp
                 place(g, cam + 2 * max(h, bold.measureText("${v.percent}%") + 20 * dp), h, out)
             }
-            is IslandVisual.Score -> placeScore(g, h + (if (v.status.isEmpty()) 0 else 17) * dp, out)
+            is IslandVisual.Score -> if (v.expanded) placeScore(g, h + (if (v.status.isEmpty()) 0 else 17) * dp, out) else {
+                // As wide as the longer side needs, on both sides, so the camera stays in the middle.
+                place(g, cam + 2 * (miniScoreSide(v) + 19 * dp), h, out)
+            }
             is IslandVisual.Message -> if (!v.expanded) placeWide(g, out) else place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + (DEVICE_ROW + 22) * dp, out)
             is IslandVisual.Volume -> placeWide(g, out)
@@ -303,7 +307,7 @@ class IslandView(context: Context) : View(context) {
      * up, but leaves the clock and the battery.
      */
     private fun placeScore(g: IslandGeometry, height: Float, out: RectF) {
-        val half = min(g.centerX - 67 * dp, g.screenWidth - 67.5f * dp - g.centerX)
+        val half = min(g.centerX - 61 * dp, g.screenWidth - 61 * dp - g.centerX)
         place(g, 2 * max(half, g.camera.width() / 2f + 80 * dp), height, out)
     }
 
@@ -353,7 +357,7 @@ class IslandView(context: Context) : View(context) {
         canvas.clipPath(path)
         when (v) {
             is IslandVisual.Charging -> drawCharging(canvas, v, g)
-            is IslandVisual.Score -> drawScore(canvas, v, g)
+            is IslandVisual.Score -> if (v.expanded) drawScore(canvas, v, g) else drawMiniScore(canvas, v, g)
             is IslandVisual.Message -> if (v.expanded) drawMessage(canvas, v, g) else drawMiniMessage(canvas, v, g)
             is IslandVisual.Device -> drawDevice(canvas, v, g)
             is IslandVisual.Volume -> drawVolume(canvas, v, g)
@@ -474,6 +478,26 @@ class IslandView(context: Context) : View(context) {
             val width = min(bold.measureText(v.status) + 1f, 84 * dp)
             leftText(canvas, v.status, g.centerX - width / 2f, g.top + g.compactHeight + 5 * dp, width, bold, mix(v.glow, Color.WHITE, 0.6f))
         }
+    }
+
+    /**
+     * Sets the slim score's text size and returns its longer side. Three-digit scores get smaller
+     * text instead of a wider island, which would run into the signal icon for the whole game.
+     */
+    private fun miniScoreSide(v: IslandVisual.Score): Float {
+        fun longest() = max(bold.measureText("${v.team} ${v.teamScore}"), bold.measureText("${v.opponentScore} ${v.opponent}"))
+        bold.textSize = 13.5f * dp
+        val most = 47 * dp
+        if (longest() > most) bold.textSize *= most / longest()
+        return longest()
+    }
+
+    private fun drawMiniScore(canvas: Canvas, v: IslandVisual.Score, g: IslandGeometry) {
+        val cy = rowCenter(g)
+        miniScoreSide(v)
+        // Nudged toward the camera: the rounded ends need more room than its edge does.
+        centeredText(canvas, "${v.team} ${v.teamScore}", (rect.left + g.camera.left) / 2f + 2.5f * dp, cy, bold, Color.WHITE)
+        centeredText(canvas, "${v.opponentScore} ${v.opponent}", (g.camera.right + rect.right) / 2f - 2.5f * dp, cy, bold, 0xA6FFFFFF.toInt())
     }
 
     /** The score sits next to the camera and the team's name outside it; [side] is -1 on the left. */

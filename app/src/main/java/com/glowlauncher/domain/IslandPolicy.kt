@@ -51,6 +51,18 @@ object IslandPolicy {
     fun showScore(settings: IslandSettings, scene: IslandScene): Boolean =
         settings.scores && !scene.homeVisible
 
+    /**
+     * The game to keep on the island: a live one that hasn't been swiped away at its current score,
+     * preferring [latest], the one that last had a score.
+     */
+    fun liveGame(settings: IslandSettings, scene: IslandScene, games: List<TeamGame>, hidden: Set<String>, latest: String?): TeamGame? {
+        if (!settings.liveScore || !showScore(settings, scene)) return null
+        val live = games.filter { it.state == GameState.LIVE && scoreKey(it) !in hidden }
+        return live.firstOrNull { it.eventId == latest } ?: live.firstOrNull()
+    }
+
+    fun scoreKey(game: TeamGame): String = "${game.eventId} ${game.teamScore}-${game.opponentScore}"
+
     /** 0-100 for a volume step, counting from the stream's quietest setting. */
     fun volumePercent(level: Int, min: Int, max: Int): Int =
         if (max <= min) 0 else ((level - min) * 100f / (max - min)).roundToInt().coerceIn(0, 100)
