@@ -159,12 +159,14 @@ class IslandWindow(
             else hole.set(bounds.width() / 2f - 14 * dp, 12 * dp, bounds.width() / 2f + 14 * dp, 40 * dp)
         }
         hole.offset(settings.offsetXDp * dp, settings.offsetYDp * dp)
+        val height = (hole.height() + 10 * dp).coerceIn(32 * dp, 52 * dp) + settings.heightAdjustDp * dp
         return IslandGeometry(
             screenWidth = bounds.width(),
             camera = hole,
-            compactHeight = (hole.height() + 10 * dp).coerceIn(32 * dp, 52 * dp) + settings.heightAdjustDp * dp,
+            compactHeight = height,
             maxWidth = bounds.width() * settings.maxWidthPercent.coerceIn(50, 100) / 100f,
-            density = dp
+            density = dp,
+            restWidth = (height * IslandGeometry.REST_SHAPE + settings.widthAdjustDp * dp).coerceAtLeast(hole.width() + 8 * dp)
         )
     }
 

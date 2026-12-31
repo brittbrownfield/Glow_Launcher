@@ -210,15 +210,16 @@ class IslandController(private val service: AccessibilityService) {
         val before = settings.island
         val after = next.island
         settings = next
+        val cardResized = before.maxWidthPercent != after.maxWidthPercent
         val moved = before.offsetXDp != after.offsetXDp || before.offsetYDp != after.offsetYDp ||
-            before.heightAdjustDp != after.heightAdjustDp || before.maxWidthPercent != after.maxWidthPercent
+            before.heightAdjustDp != after.heightAdjustDp || before.widthAdjustDp != after.widthAdjustDp
         val switchedOn = !before.enabled && after.enabled
         if (switchedOn) window.reset()
         listenForVolumeKeys(after.enabled && after.volume && after.replaceVolumeSlider)
         if (!after.enabled) clearMoments()
-        else if (loaded && (moved || switchedOn)) {
+        else if (loaded && (moved || cardResized || switchedOn)) {
             clearMoments()
-            push(Moment(IslandVisual.Outline(after.messageColorArgb), 2_500L, { true }))
+            push(Moment(IslandVisual.Outline(after.messageColorArgb, card = cardResized && !moved), 2_500L, { true }))
         }
         loaded = true
         render()

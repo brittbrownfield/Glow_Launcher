@@ -48,7 +48,9 @@ data class IslandSettings(
     val offsetXDp: Int = 0,
     val offsetYDp: Int = 0,
     val heightAdjustDp: Int = 0,
-    /** Widest the island may open, as a percent of the screen. */
+    /** Added to the black island's own width. */
+    val widthAdjustDp: Int = 0,
+    /** Widest the cards may open, as a percent of the screen. */
     val maxWidthPercent: Int = 94
 ) {
     companion object {

@@ -269,17 +269,16 @@ class IslandView(context: Context) : View(context) {
         val h = g.compactHeight
         val cam = g.camera.width()
         when (v) {
-            // Narrow enough to stay clear of the status bar icons on either side.
-            is IslandVisual.Resting -> place(g, h * 1.95f, h, out)
-            is IslandVisual.Light -> place(g, h * 1.95f, h, out).also { out.offset(v.shiftX, v.shiftY) }
-            is IslandVisual.Outline -> place(g, cam + 2 * (h + 8 * dp), h, out)
+            is IslandVisual.Resting -> place(g, g.restWidth, h, out)
+            is IslandVisual.Light -> place(g, g.restWidth, h, out).also { out.offset(v.shiftX, v.shiftY) }
+            is IslandVisual.Outline -> if (v.card) place(g, g.maxWidth, h + 90 * dp, out) else place(g, g.restWidth, h, out)
             is IslandVisual.Charging -> {
                 bold.textSize = 13f * dp
-                place(g, cam + 2 * max(h, bold.measureText("${v.percent}%") + 20 * dp), h, out)
+                place(g, max(g.restWidth, cam + 2 * max(h, bold.measureText("${v.percent}%") + 20 * dp)), h, out)
             }
             is IslandVisual.Score -> if (v.expanded) placeScore(g, h + (if (v.status.isEmpty()) 0 else 17) * dp, out) else {
                 // As wide as the longer side needs, on both sides, so the camera stays in the middle.
-                place(g, cam + 2 * (miniScoreSide(v) + 19 * dp), h, out)
+                place(g, max(g.restWidth, cam + 2 * (miniScoreSide(v) + 19 * dp)), h, out)
             }
             is IslandVisual.Message -> if (!v.expanded) placeWide(g, out) else place(g, g.maxWidth, h + 22 * dp + messageRow(v, min(g.maxWidth, g.screenWidth - 12 * dp)), out)
             is IslandVisual.Device -> place(g, g.maxWidth, h + (DEVICE_ROW + 22) * dp, out)
@@ -296,8 +295,9 @@ class IslandView(context: Context) : View(context) {
      */
     private fun placeWide(g: IslandGeometry, out: RectF) {
         val h = g.compactHeight
-        val left = 77 * dp
-        val right = g.camera.right + 27 * dp
+        // Never tighter than the plain island it grows out of.
+        val left = min(77 * dp, g.centerX - g.restWidth / 2f)
+        val right = max(g.camera.right + 27 * dp, g.centerX + g.restWidth / 2f)
         if (g.camera.left - left >= h + 30 * dp && right < g.screenWidth - 6 * dp) out.set(left, g.top, right, g.top + h)
         else place(g, g.camera.width() + 2 * (h + 4 * dp), h, out)
     }
@@ -363,7 +363,8 @@ class IslandView(context: Context) : View(context) {
             is IslandVisual.Volume -> drawVolume(canvas, v, g)
             is IslandVisual.Mixer -> drawMixer(canvas, v, g)
             is IslandVisual.Music -> if (v.expanded) drawPlayer(canvas, v, g) else drawMiniPlayer(canvas, v, g)
-            is IslandVisual.Resting, is IslandVisual.Outline, is IslandVisual.Light -> Unit
+            is IslandVisual.Outline -> if (v.card) drawPill(canvas, g)
+            is IslandVisual.Resting, is IslandVisual.Light -> Unit
         }
         canvas.restore()
     }
@@ -436,7 +437,8 @@ class IslandView(context: Context) : View(context) {
         leftText(canvas, note, rect.right - 20 * dp - width, cy, width, plain, withAlpha(ink, 0.65f))
     }
 
-    private fun pillHalf(g: IslandGeometry) = g.compactHeight * 1.95f / 2f
+    /** Inside a card a widened island goes back to its usual size, leaving room for what's beside it. */
+    private fun pillHalf(g: IslandGeometry) = min(g.restWidth, g.compactHeight * IslandGeometry.REST_SHAPE) / 2f
 
     private fun drawPill(canvas: Canvas, g: IslandGeometry) {
         shape.color = withAlpha(Color.BLACK, contentAlpha)
@@ -814,7 +816,7 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun segmentWidth(g: IslandGeometry, card: RectF): Float {
-        val room = card.right - 20 * dp - (g.centerX + g.compactHeight * 0.975f)
+        val room = card.right - 20 * dp - (g.centerX + g.compactHeight * IslandGeometry.REST_SHAPE / 2f)
         return min(38 * dp, room / 3f)
     }
 

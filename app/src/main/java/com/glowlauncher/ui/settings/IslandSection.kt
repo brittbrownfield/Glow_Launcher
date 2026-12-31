@@ -259,13 +259,25 @@ private fun LightPage(island: IslandSettings, update: ((IslandSettings) -> Islan
 @Composable
 private fun SizePage(island: IslandSettings, update: ((IslandSettings) -> IslandSettings) -> Unit) {
     Text(
-        "The outline shows while you adjust, so you can line it up with the camera.",
+        "The island lights up at its real size while you adjust it.",
         color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
     )
     StepRow("Left / right", island.offsetXDp, -40..40) { v -> update { it.copy(offsetXDp = v) } }
     StepRow("Up / down", island.offsetYDp, -20..20) { v -> update { it.copy(offsetYDp = v) } }
     StepRow("Height", island.heightAdjustDp, -10..16) { v -> update { it.copy(heightAdjustDp = v) } }
-    StepRow("Widest", island.maxWidthPercent, 60..100, step = 2, unit = "%") { v -> update { it.copy(maxWidthPercent = v) } }
+    StepRow("Island width", island.widthAdjustDp, -40..60, step = 4) { v -> update { it.copy(widthAdjustDp = v) } }
+    Divider()
+    Text(
+        "How wide messages, music and volume open.",
+        color = GlowTokens.Ink.copy(alpha = 0.62f), fontSize = 11.5.sp
+    )
+    StepRow("Open card width", island.maxWidthPercent, 60..100, step = 2, unit = "%") { v -> update { it.copy(maxWidthPercent = v) } }
+    val usual = IslandSettings()
+    val reset = island.copy(
+        offsetXDp = usual.offsetXDp, offsetYDp = usual.offsetYDp, heightAdjustDp = usual.heightAdjustDp,
+        widthAdjustDp = usual.widthAdjustDp, maxWidthPercent = usual.maxWidthPercent
+    )
+    if (island != reset) SegmentedChip("Reset size & position", selected = false, onClick = { update { reset } })
 }
 
 /** Chips that make the island show a sample. */

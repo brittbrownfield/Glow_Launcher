@@ -50,8 +50,10 @@ sealed interface IslandVisual {
         override val glow: Int = 0
     }
 
-    /** Outline used while the position sliders move. */
-    data class Outline(override val glow: Int) : IslandVisual
+    /** Shown while the size and position settings change: the island itself, or an empty [card]. */
+    data class Outline(override val glow: Int, val card: Boolean = false) : IslandVisual {
+        override val isCard: Boolean get() = card
+    }
 
     /**
      * The solid always-on display light. Never animates. [onIsland] draws the black island inside it,
@@ -68,10 +70,17 @@ data class IslandGeometry(
     val camera: RectF,
     val compactHeight: Float,
     val maxWidth: Float,
-    val density: Float
+    val density: Float,
+    /** The black island when nothing is going on. */
+    val restWidth: Float = compactHeight * REST_SHAPE
 ) {
     val centerX: Float get() = camera.centerX()
     val top: Float get() = (camera.centerY() - compactHeight / 2f).coerceAtLeast(0f)
+
+    companion object {
+        /** The plain island's width for its height: narrow enough to stay clear of the status icons. */
+        const val REST_SHAPE = 1.95f
+    }
 }
 
 /** [canMute] is off where a stray tap could cost someone a wake-up or a call. */
